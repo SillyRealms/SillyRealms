@@ -17,11 +17,12 @@ const presentation=[
 ];
 const product={...webTypes,ui:presentation,client:['index','world','plugins','presets','appearance','world-sessions','model-types','preset-editor','request']};
 export const modules = [
+  {path:'branding/splash',name:'splash',imports:{}},
   {path:'tools/cli',name:'cli',imports:{}},
   {path:'tools/release',name:'release',imports:{plugins:['snapshot'],main:['resources']}},
   ...['android','desktop'].flatMap(app=>[
     {path:'apps/'+app+'/scripts',name:app+'-build',imports:{}},
-    {path:'apps/'+app+'/'+(app==='android'?'runtime':'src'),name:app,imports:{contracts:['native','type:app-update'],main:['index']}},
+    {path:'apps/'+app+'/'+(app==='android'?'runtime':'src'),name:app,imports:{contracts:['native',app==='desktop'?'app-update':'type:app-update'],main:['index']}},
   ]),
   {path:'apps/desktop/tests',name:'desktop-tests',imports:{main:['index'],desktop:['config','credentials','speech'],contracts:['native']}},
   ...Object.keys(controls).map(name=>({path:web+'host/'+name,name,imports:product})),
@@ -36,7 +37,7 @@ export const modules = [
   {path:web+'host/stage',imports:{...product,...controls,contracts:[...webTypes.contracts,'type:trace','type:observation'],transport:['channel','http'],client:[...product.client,'session','agent','sdk','trace']}},
   {path:web+'host/shell',imports:{...product,...pages,...controls,transport:['http']}},
   {path:server+'infra/bootstrap-assets',name:'infra/bootstrap-assets',imports:{}},
-  {path:server+'platform/app-update',imports:{contracts:['type:app-update']}},
+  {path:server+'platform/app-update',imports:{contracts:['app-update']}},
   {path:server+'api',imports:{'app-update':['type:index'],contracts:['type:session-events','type:deployment','type:http','type:observation'],trace:['type:index'],threads:['type:index'],'session-runtime':['type:index'],
     settings:['type:index'],models:['type:index'],presets:['type:index'],plugins:['type:index'],appearance:['type:index'],
     'world/read':['type:index'],'world/state':['type:index'],'world/sessions':['type:index'],media:['type:index'],

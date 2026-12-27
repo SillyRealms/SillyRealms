@@ -6,7 +6,7 @@ import {source} from './github.js';
 export type UpdateHost={
   build:UpdateBuild;
   interrupted?:boolean;
-  install?:(request:InstallRequest)=>Promise<never>;
+  install?:(request:InstallRequest)=>Promise<void>;
 };
 type Options={
   signal:AbortSignal;host:UpdateHost;schema:number;path:string;
@@ -30,12 +30,14 @@ export function createUpdates(options:Options,remote=source(options.host.build,o
   let lastRequest:string|undefined;
   let interrupted=host.interrupted;
   function check(){
+    if(!base.installable)return Promise.resolve(state);
     if(checking)return checking;
     if(transfer)throw Error('UPDATE_BUSY');
     const previous=state.candidate;
+    const downloaded=state.phase==='downloaded';
     state={...base,phase:'checking',...previous&&{candidate:previous}};
     checking=remote.check(AbortSignal.any([signal,AbortSignal.timeout(8000)])).then(({candidate,listed})=>{
-      state=candidate?{...base,phase:'available',candidate}:{...base,phase:listed?'current':'empty'};
+      state=candidate?{...base,phase:downloaded&&candidate.id===previous?.id?'downloaded':'available',candidate}:{...base,phase:listed?'current':'empty'};
       if(interrupted){state={...state,error:'install'};interrupted=false;}
       return state;
     }).catch(error=>{
@@ -45,13 +47,18 @@ export function createUpdates(options:Options,remote=source(options.host.build,o
     }).finally(()=>{checking=undefined;});
     return checking;
   }
-  async function execute(controller:AbortController,request:Pick<InstallRequest,'task'>){
+  async function execute(controller:AbortController,request:Pick<InstallRequest,'task'>,opening:boolean){
     const candidate=state.candidate!;
     const running=AbortSignal.any([controller.signal,signal,AbortSignal.timeout(15*60_000)]);
     try{
-      await rm(path,{force:true});
-      const proof=await remote.download(candidate,path,running,received=>{state={...state,received};});
+      if(!opening)await rm(path,{force:true});
+      const proof=opening?await remote.revalidate(candidate,running):
+        await remote.download(candidate,path,running,received=>{state={...state,received};});
       running.throwIfAborted();
+      if(candidate.manual&&!opening){
+        state={...base,phase:'downloaded',candidate};
+        return;
+      }
       if(options.busy())throw Error('busy');
       state={...state,phase:'preparing'};
       try{await options.backup();}catch(e){
@@ -60,6 +67,7 @@ export function createUpdates(options:Options,remote=source(options.host.build,o
       running.throwIfAborted();
       state={...state,phase:'installing'};
       await host.install!({type:'install',...request,...proof}).catch(e=>{throw Error('install',{cause:e});});
+      state={...base,phase:'available',candidate};
     }catch(error){
       await rm(path,{force:true}).catch(()=>{});
       const code=reason(error);
@@ -73,15 +81,16 @@ export function createUpdates(options:Options,remote=source(options.host.build,o
     ready(){if(!ready){ready=true;void check();}},
     read:async(wait=false)=>wait&&checking?checking:state,
     check,
-    upgrade(id:string,requestId:string){
+    upgrade(id:string,requestId:string,opening=false){
       if(!base.installable||state.candidate?.id!==id)throw Error('UPDATE_CONFLICT');
       if(lastRequest===requestId)return state;
       if(checking||transfer)throw Error('UPDATE_BUSY');
+      if(opening!==(state.phase==='downloaded')||opening&&!state.candidate.manual)throw Error('UPDATE_CONFLICT');
       if(options.busy())return state={...base,candidate:state.candidate,phase:'failed',error:'busy'};
       lastRequest=requestId;
       const task=randomUUID(),controller=new AbortController();
-      state={...base,candidate:state.candidate,phase:'downloading',task,received:0};
-      transfer={controller,done:execute(controller,{task})};
+      state={...base,candidate:state.candidate,phase:opening?'preparing':'downloading',task,received:opening?state.candidate.size??0:0};
+      transfer={controller,done:execute(controller,{task},opening)};
       return state;
     },
     async cancel(task:string){

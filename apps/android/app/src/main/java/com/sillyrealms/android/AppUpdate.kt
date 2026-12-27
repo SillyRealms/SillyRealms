@@ -85,9 +85,14 @@ class AppUpdate : Activity() {
                 verifier.update(manifest.toByteArray())
                 check(verifier.verify(Base64.decode(intent.getStringExtra("signature"), Base64.DEFAULT)))
                 val data = JSONObject(manifest)
-                check(data.getString("appId") == packageName && data.getString("channel") == "stable")
-                val target = data.getJSONArray("targets").getJSONObject(0)
-                check(target.getString("platform") == "android-arm64" && target.getLong("size") == file.length())
+                check(data.getInt("schema") == 2 && data.getString("repository") == "SillyRealms/SillyRealms")
+                val version = data.getString("version")
+                check(data.getString("tag") == "v$version")
+                val targets = data.getJSONArray("targets")
+                val target = (0 until targets.length()).map { targets.getJSONObject(it) }
+                    .single { it.getString("platform") == "android-arm64" }
+                check(target.getString("appId") == packageName && target.getLong("size") == file.length())
+                check(target.getString("name") == "SillyRealms-$version-android-arm64.apk")
                 val flags = PackageManager.GET_SIGNING_CERTIFICATES
                 val current = packageManager.getPackageInfo(packageName, flags)
                 val pkg = requireNotNull(packageManager.getPackageArchiveInfo(file.path, flags))

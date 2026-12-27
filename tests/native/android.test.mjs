@@ -30,7 +30,7 @@ test('service in a clean directory, startup, host authentication, frame, package
   send({type:'start',root:join(temp,'data'),resources,token});
   const {event,phases}=await Promise.race([reply,result]);
   assert.deepEqual(event,{type:'ready'});
-  assert.deepEqual(phases,['初始化工作区','检查内置资源','检查预装资源']);
+  assert.deepEqual(phases,['workspace','themes','plugins','preinstall','content']);
   const api=webOrigin+'/api/v1/',headers={[authHeader]:token};
   assert.equal((await fetch(api+'deployment')).status,403);
   assert.equal((await fetch(stageOrigin+'/api/v1/deployment',{headers})).status,404);

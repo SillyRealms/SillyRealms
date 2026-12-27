@@ -6,8 +6,8 @@ import {prepareWorkspace,worklist} from '../platform/initialization/index.js';
 import {syncThemes} from '../platform/appearance/index.js';
 import {bootstrap} from './bootstrap.js';
 
-export async function openWorkspace(root:string,progress?:(phase:string)=>void,assets=join(import.meta.dirname,'../bootstrap')){
-  progress?.('初始化工作区');
+export async function openWorkspace(root:string,progress?:(phase:import('@sillyrealms/contracts/native').LaunchPhase)=>void,assets=join(import.meta.dirname,'../bootstrap')){
+  progress?.('workspace');
   const files=await bootstrapAssets(assets,root);
   const manifest=resourceIndex.parse(await files.json('index.json'));
   async function verified(group:string,entry:{file:string;sha256:string}){
@@ -21,7 +21,7 @@ export async function openWorkspace(root:string,progress?:(phase:string)=>void,a
     plugins:manifest.preinstalledPlugins.map(p=>p.id),worlds:manifest.worlds.map(w=>w.id),
   }));
   try{
-    progress?.('检查内置资源');
+    progress?.('themes');
     const themes=manifest.themes.map(t=>({...t,open:()=>verified('builtin/themes',t)}));
     await syncThemes(root,themes);
     const tasks=worklist(root);
@@ -32,8 +32,9 @@ export async function openWorkspace(root:string,progress?:(phase:string)=>void,a
         hasCandidate:(id:string,name:string)=>boolean;
         builtin:(input:{format:'zip';bytes:Buffer},expected:{id:string;name:string})=>Promise<unknown>;
       }){
-        progress?.('检查预装资源');
+        if(tasks.hasPending('plugins'))progress?.('preinstall');
         await tasks.run('plugins',plugin);
+        if(tasks.hasPending('worlds'))progress?.('content');
         await tasks.run('worlds',async id=>{
           const entry=manifest.worlds.find(w=>w.id===id);
           if(!entry||world.hasCandidate(id,entry.name))return;

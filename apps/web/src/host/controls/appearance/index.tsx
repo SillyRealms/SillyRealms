@@ -21,7 +21,7 @@ export async function deleteInterfaceTheme(id:string,fallback:string){
 }
 type State={deployment:Deployment;items:Palette[];theme:Theme;defaults:Record<'dark'|'light',string>};
 const Context=createContext<State|null>(null);
-export function AppearanceProvider({children}:{children:ReactNode}){
+export function AppearanceProvider({children,onFailure}:{children:ReactNode;onFailure?:ReactNode}){
   const [data,set]=useState<State>(),[error,fail]=useState<unknown>();
   useTranslation();
   useEffect(()=>{
@@ -49,7 +49,7 @@ export function AppearanceProvider({children}:{children:ReactNode}){
     return ()=>{style.remove();for(const k of Object.keys(theme.colors))el.style.removeProperty('--'+k);};
   },[data]);
   return <Context.Provider value={data??null}><LocaleContext.Provider value={currentLocale()}>
-    {!!error&&<ErrorNotice message={error} onRetry={()=>location.reload()}/>}{data&&children}
+    {!!error&&<>{onFailure}<ErrorNotice message={error} onRetry={()=>location.reload()}/></>}{data&&children}
   </LocaleContext.Provider></Context.Provider>;
 }
 export function useTheme(){

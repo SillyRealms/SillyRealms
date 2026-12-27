@@ -1,4 +1,4 @@
-import {session,save} from './android.js';
+import {session,save,reportVisible} from './android.js';
 import {authHeader,webOrigin} from '@sillyrealms/contracts/native';
 export class ServerError extends Error {}
 export type RequestOptions={signal?:AbortSignal;keepalive?:boolean;token?:string;trace?:boolean};
@@ -37,3 +37,9 @@ export function http(api:string){
   return {api:base.href,request,call,save:base.origin===webOrigin?save:()=>undefined};
 }
 export type Client=ReturnType<typeof http>;
+
+export function reportFirstFrame(language:string){
+  if(window!==window.top||location.origin!==webOrigin)return;
+  reportVisible(language);
+  (window as Window & {SRDesktopLaunch?:{visible:(lang:string)=>void}}).SRDesktopLaunch?.visible(language);
+}

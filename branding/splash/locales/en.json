@@ -1,0 +1,21 @@
+{
+  "opening": "Opening SillyRealms…",
+  "workspace": "Preparing your saves…",
+  "themes": "Preparing themes and reading styles…",
+  "plugins": "Loading plugins…",
+  "preinstall": "Preparing included plugins…",
+  "content": "Preparing worlds…",
+  "updates": "Checking for updates…",
+  "ready": "Opening your worlds…",
+  "restore": {
+    "opening": "Reconnecting…",
+    "workspace": "Reading your progress…",
+    "themes": "Restoring your reading view…",
+    "ready": "Returning to your page…"
+  },
+  "slow": "This is taking a little longer…",
+  "service": "Unable to connect",
+  "page": "Unable to open this page",
+  "reconnect": "Reconnect",
+  "reload": "Reload"
+}

@@ -65,6 +65,6 @@ export function useAppUpdate(){
     return undefined;
   }
   return {view,manual,offline,posting,check:()=>send('check',{}),
-    upgrade:(candidate:string)=>send('upgrade',{candidate,requestId:randomId()}),
+    upgrade:(candidate:string,open=false)=>send('upgrade',{candidate,open,requestId:randomId()}),
     cancel:(task:string)=>send('cancel',{task})};
 }

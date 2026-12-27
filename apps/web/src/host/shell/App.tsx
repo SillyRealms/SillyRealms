@@ -1,3 +1,6 @@
+import {useEffect} from 'react';
+import {reportFirstFrame} from '../transport/http.js';
+import {currentLocale} from '../../ui/i18n/instance.js';
 import {createRoutesFromElements,Navigate,Route,useRouteError} from 'react-router-dom';
 import {ErrorNotice,Loading} from '../../ui/app/ui.js';
 import {NotificationProvider} from '../../ui/components/ui/Notifications.js';
@@ -5,12 +8,27 @@ import {ManagementProvider} from '../controls/management/ManagementData.js';
 import {WorldLibraryPage,loadWorldDetailPage} from '../pages/worlds/index.js';
 import {AppShell} from './AppShell.js';
 
+let sent=false;
+export function FirstFrame(){
+  useEffect(()=>{
+    if(sent)return;
+    let frame=requestAnimationFrame(()=>{
+      frame=requestAnimationFrame(()=>{
+        if(!sent)reportFirstFrame(currentLocale());
+        sent=true;
+      });
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[]);
+  return null;
+}
+
 function App(){
-  return <NotificationProvider><ManagementProvider><AppShell/></ManagementProvider></NotificationProvider>;
+  return <NotificationProvider><ManagementProvider ready={<FirstFrame/>}><AppShell/></ManagementProvider></NotificationProvider>;
 }
 
 function RouteError(){
-  return <ErrorNotice message={useRouteError()} onRetry={()=>location.reload()}/>;
+  return <><FirstFrame/><ErrorNotice message={useRouteError()} onRetry={()=>location.reload()}/></>;
 }
 
 const plugins=async()=>({Component:(await import('../pages/plugins/index.js')).PluginsPage});

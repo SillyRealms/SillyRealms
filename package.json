@@ -28,6 +28,7 @@
     "test:release": "node --test --test-concurrency 1 tools/release/*.test.mjs tests/release/*.test.mjs && vitest run --no-file-parallelism --reporter verbose tests/release/*.test.ts && node tools/release/verify.mjs"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@sillyrealms/contracts": "workspace:*",
     "@sillyrealms/server": "workspace:*",
     "@types/node": "26.6.6",

@@ -8,15 +8,19 @@ const digest=text=>createHash('sha256').update(text).digest('hex');
 
 export async function signDraft({release,commit,dir,versionCode,secret,publicKey}){
   const tag=release.tag_name;
-  const match=/^(android-)?v(\d+\.\d+\.\d+)$/.exec(tag);
-  assert(match&&release.draft&&!release.prerelease&&release.body?.trim(),'Expected a stable draft with release notes');
+  const match=/^v((?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})(-beta)?)$/.exec(tag);
+  assert(match&&release.draft&&release.prerelease===!!match[2]&&release.body?.trim(),'Expected matching release draft with notes');
   assert.match(commit,/^[a-f0-9]{40}$/);
-  const android=!!match[1],version=match[2];
-  if(android)assert(Number.isSafeInteger(versionCode)&&versionCode>0,'Invalid APK versionCode');
+  const version=match[1];
+  assert(Number.isSafeInteger(versionCode)&&versionCode>0,'Invalid APK versionCode');
   const targets=[];
-  for(const platform of android?['android-arm64']:['win-x64','mac-x64','mac-arm64']){
-    const ext=android?'apk':platform==='win-x64'?'exe':'zip';
-    const name='SillyRealms-'+version+'-'+platform+'.'+ext;
+  const formats=['android-arm64.apk','win-x64.exe','mac-x64.dmg','mac-arm64.dmg'];
+  if(!release.prerelease)formats.push('mac-x64.zip','mac-arm64.zip');
+  for(const format of formats){
+    const platform=format.split('.')[0];
+    const android=platform==='android-arm64';
+    const appId=android?'com.sillyrealms.next':'com.sillyrealms.next.desktop';
+    const name='SillyRealms-'+version+'-'+format;
     const matches=release.assets.filter(a=>a.name===name);
     assert.equal(matches.length,1,name);
     const {id,size,digest:remote,state}=matches[0];
@@ -27,11 +31,11 @@ export async function signDraft({release,commit,dir,versionCode,secret,publicKey
     const sha256=hash.digest('hex');
     assert.equal(size,length);
     assert.equal(remote,'sha256:'+sha256,'Release asset digest mismatch: '+name);
-    targets.push({platform,name,id,size,sha256,...android&&{versionCode}});
+    targets.push({appId,platform,name,id,size,sha256,...android&&{versionCode}});
   }
-  const manifest=JSON.stringify({schema:1,repository,channel:'stable',releaseId:release.id,tag,version,commit,
-    appId:android?'com.sillyrealms.next':'com.sillyrealms.next.desktop',notesHash:digest(release.body),
-    minVersion:'0.1.0',minSchema:8,maxSchema:8,targets})+'\n';
+  const manifest=JSON.stringify({schema:2,repository,releaseId:release.id,tag,version,commit,
+    notesHash:digest(release.body),
+    minVersion:'0.1.2-beta',minSchema:8,maxSchema:8,targets})+'\n';
   const key=secret.type==='private'?secret:createPrivateKey(secret);
   assert.equal(key.asymmetricKeyDetails?.namedCurve,'prime256v1');
   const signature=sign('sha256',Buffer.from(manifest),key);

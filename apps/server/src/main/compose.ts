@@ -94,6 +94,7 @@ export async function compose(options:Launch,adapters:Adapters={},includeWorld=t
       existingModelId:models.existingModelId,publish:hub.publish},undefined,id=>tasks.finish('worlds',id));
     const state=createState(store,stateNotifications(store,hub.deliver));
     const styles=appearance(root,workspace.themes);
+    progress?.('plugins');
     await plugins.start();
     await workspace.install(plugins.preinstall,library);
 

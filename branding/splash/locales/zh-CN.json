@@ -1,0 +1,21 @@
+{
+  "opening": "正在打开 SillyRealms…",
+  "workspace": "正在准备你的存档…",
+  "themes": "正在准备主题和阅读样式…",
+  "plugins": "正在加载插件…",
+  "preinstall": "正在准备预装插件…",
+  "content": "正在准备世界内容…",
+  "updates": "正在检查新版本…",
+  "ready": "正在打开世界库…",
+  "restore": {
+    "opening": "正在重新连接…",
+    "workspace": "正在读取上次的进度…",
+    "themes": "正在恢复阅读界面…",
+    "ready": "正在回到上次的页面…"
+  },
+  "slow": "这次需要多一点时间，请稍候",
+  "service": "暂时无法连接",
+  "page": "页面暂时无法打开",
+  "reconnect": "重新连接",
+  "reload": "重新加载"
+}

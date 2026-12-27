@@ -5,12 +5,9 @@ import android.content.*
 import android.net.Uri
 import android.os.*
 import android.view.View
-import android.graphics.Color
 import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.*
-import android.widget.Button
-import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
@@ -32,7 +29,22 @@ class MainActivity : Activity() {
     private var pageFailed = false
     private var pageVisible = false
     private var lastRendererExit: Long? = null
-    private var overlay: LinearLayout? = null
+    private var overlay: LaunchOverlay? = null
+    private var language = ""
+    private var generation = 0L
+    private var committed = false
+    private var mounted = false
+    private var drawing = false
+    private val pendingWatch = Runnable {
+        if (visible && pageVisible && overlay == null) windowContent.confirming = true
+    }
+    private fun endWatch() {
+        windowContent.removeCallbacks(pendingWatch)
+        windowContent.confirming = false
+    }
+    private val pageTimeout = Runnable {
+        if (visible && !pageVisible && token != null && web != null && !pageFailed) pageFailure()
+    }
     private lateinit var runtime: RuntimeConnection
     private var supported = false
     private var chooser: ValueCallback<Array<Uri>>? = null
@@ -49,26 +61,40 @@ class MainActivity : Activity() {
         }
         savedInstanceState?.getString("workspaceRoute")?.let { rememberRoute(it) }
         supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-        runtime = RuntimeConnection(this, ::waitForRuntime, ::runtimeReady, { phase -> showStatus("$phase…") }) { reason ->
+        runtime = RuntimeConnection(this, ::waitForRuntime, ::runtimeReady, { phase ->
+            if (web != null && token != null) waitForRuntime()
+            ensureOverlay().progress(phase)
+        }) {
+            endWatch()
             token = null
             pageFailed = false
+            ensureOverlay().failure("service")
             destroyWeb()
-            showStatus(reason, retry = { showRecovery(); runtime.retry() })
         }
-        if (supported) showStatus("正在打开 SillyRealms…")
-        else showStatus("请更新 Android System WebView 或 Chrome 后重新打开 SillyRealms。")
+        if (supported) ensureOverlay(restore = savedInstanceState != null).cover()
+        else windowContent.addView(TextView(this).apply {
+            text = "请更新 Android System WebView 或 Chrome 后重新打开 SillyRealms。"
+            gravity = Gravity.CENTER
+        })
     }
 
     override fun onStart() {
         super.onStart()
         visible = true
-        if (supported) runtime.foreground()
+        if (supported) {
+            if (pageVisible && overlay == null) windowContent.postDelayed(pendingWatch,600)
+            runtime.foreground()
+            overlay?.foreground(true)
+        }
     }
 
     override fun onStop() {
         rememberRoute(web?.url)
         visible = false
+        endWatch()
         speech.leave()
+        windowContent.removeCallbacks(pageTimeout)
+        overlay?.foreground(false)
         runtime.background()
         super.onStop()
     }
@@ -80,57 +106,83 @@ class MainActivity : Activity() {
     }
 
     private fun clearStatus() {
-        overlay?.let { windowContent.removeView(it) }
+        overlay?.dispose()
         overlay = null
         web?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
 
-    private fun showStatus(text: String, delayed: Boolean = false, retry: (() -> Unit)? = null) {
-        clearStatus()
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusableInTouchMode = true
-            setBackgroundColor(if (web == null) Color.TRANSPARENT else 0xcc202020.toInt())
-            addView(TextView(context).apply { this.text = text; gravity = Gravity.CENTER })
-            if (retry != null) addView(Button(context).apply {
-                this.text = "重新连接"
-                setOnClickListener { retry() }
-            }, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        overlay = panel
+    private fun ensureOverlay(restore: Boolean = true): LaunchOverlay {
+        overlay?.let { return it }
         web?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        windowContent.addView(panel)
-        panel.requestFocus()
-        if (delayed && web != null) {
-            panel.alpha = 0f
-            panel.postDelayed({ if (overlay === panel) panel.alpha = 1f }, 500)
+        return LaunchOverlay(windowContent,restore,language) { kind ->
+            clearStatus()
+            ensureOverlay().cover()
+            if (kind == "service") runtime.retry()
+            else {
+                pageFailed = false
+                lastRendererExit = null
+                destroyWeb()
+                token?.let(::runtimeReady)
+            }
+        }.also { overlay = it; it.foreground(visible) }
+    }
+
+    private fun reveal() {
+        if (token == null || token != webSession || pageFailed || !pageVisible) return
+        windowContent.removeCallbacks(pageTimeout)
+        val current = overlay ?: return
+        current.dismiss {
+            if (overlay === current && pageVisible && token == webSession && !pageFailed) {
+                clearStatus()
+                web?.requestFocus()
+            }
         }
     }
 
-    private fun showRecovery() = showStatus("正在恢复工作区…", delayed = true)
+    private fun checkFrame(view: WebView) {
+        if (!committed || !mounted || pageFailed || pageVisible || drawing || view !== web) return
+        drawing = true
+        view.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (generation != requestId || web !== view || pageFailed) return
+                pageVisible = true
+                reveal()
+            }
+        })
+    }
+
+    private fun awaitFrame() {
+        windowContent.removeCallbacks(pageTimeout)
+        if (visible && token != null && !pageFailed) windowContent.postDelayed(pageTimeout,15_000)
+    }
 
     private fun waitForRuntime() {
+        endWatch()
         rememberRoute(web?.url)
         speech.leave()
         token = null
+        if (pageFailed || overlay?.ending == true) clearStatus()
+        if (pageFailed) destroyWeb()
         pageFailed = false
-        showRecovery()
+        ensureOverlay()
     }
 
     private fun runtimeReady(session: String) {
+        endWatch()
         token = session
         if (pageFailed) return
         if (web != null && webSession == session) {
-            if (pageVisible) clearStatus()
+            if (pageVisible) reveal() else awaitFrame()
             return
         }
+        ensureOverlay().apply { cover(); progress("ready") }
         destroyWeb()
         openWeb(session)
+        awaitFrame()
     }
 
     private fun destroyWeb() {
+        windowContent.removeCallbacks(pageTimeout)
         speech.cancel()
         chooser?.onReceiveValue(null)
         chooser = null
@@ -143,15 +195,12 @@ class MainActivity : Activity() {
         old?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
     }
 
-    private fun pageFailure(reason: String) {
+    private fun pageFailure() {
+        if (pageFailed) return
         pageFailed = true
-        showStatus(reason, retry = {
-            pageFailed = false
-            lastRendererExit = null
-            destroyWeb()
-            showRecovery()
-            token?.let(::runtimeReady)
-        })
+        windowContent.removeCallbacks(pageTimeout)
+        if (overlay?.ending == true) clearStatus()
+        ensureOverlay().failure("page")
     }
 
     private fun rememberRoute(raw: String?) {
@@ -160,11 +209,9 @@ class MainActivity : Activity() {
         if (!management(uri)) return
         val path = uri.encodedPath ?: return
         if (path != "/" && path != "/index.html") return
-        val saved = Uri.parse(WEB).buildUpon().encodedPath(path)
-        for (key in listOf("page", "id", "sessionId")) {
-            uri.getQueryParameter(key)?.let { saved.appendQueryParameter(key, it) }
-        }
-        route = saved.build().toString()
+        val rawHash = uri.encodedFragment.orEmpty()
+        val hash = if (rawHash.startsWith("/presets?")) rawHash else rawHash.substringBefore('?')
+        route = if (hash.length <= 512 && ROUTE.matches(hash)) "$WEB/#$hash" else WEB
     }
 
     private fun management(uri: Uri): Boolean {
@@ -193,7 +240,16 @@ class MainActivity : Activity() {
                         uri.encodedPath == "/frame.html")
             }
             override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                if (web === v) speech.cancel()
+                if (web !== v) return
+                speech.cancel()
+                generation++
+                committed = false
+                mounted = false
+                drawing = false
+                pageVisible = false
+                if (overlay?.ending == true) clearStatus()
+                ensureOverlay().apply { cover(); progress("ready") }
+                awaitFrame()
             }
 
             override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) {
@@ -202,27 +258,28 @@ class MainActivity : Activity() {
 
             override fun onPageCommitVisible(v: WebView, url: String) {
                 if (web === v && management(Uri.parse(url))) {
-                    pageVisible = true
-                    if (session == token && !pageFailed) clearStatus()
+                    committed = true
+                    checkFrame(v)
                 }
             }
 
             override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (web === v && request.isForMainFrame && session == token) {
-                    pageFailure("无法打开工作区（${error.description}）")
+                    pageFailure()
                 }
             }
 
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (web !== v) return true
+                if (overlay?.ending == true) clearStatus()
+                ensureOverlay().cover()
                 destroyWeb()
                 val now = SystemClock.elapsedRealtime()
                 val repeated = lastRendererExit?.let { now - it < 30_000 } == true
                 lastRendererExit = now
                 if (repeated) {
-                    pageFailure("页面连续退出，重新连接后将打开原页面。")
+                    pageFailure()
                 } else {
-                    showRecovery()
                     if (visible) token?.let(::runtimeReady)
                 }
                 return true
@@ -234,7 +291,17 @@ class MainActivity : Activity() {
                 val data = try { JSONObject(msg.data ?: "") } catch (_: Exception) { return@addWebMessageListener }
                 val id = data.optLong("id")
                 when (data.optString("action")) {
-                    "session" -> reply.postMessage(JSONObject().put("id", id).put("value", token).toString())
+                    "session" -> reply.postMessage(JSONObject().put("id",id).put("value",token)
+                        .put("page",generation.toString()).toString())
+                    "uiVisible" -> {
+                        if (data.optString("generation") == generation.toString() &&
+                            Uri.parse(v.url).encodedPath in listOf("/", "/index.html")) {
+                            language = data.optString("language").takeIf { it in listOf("zh-CN","en","ja") }.orEmpty()
+                            mounted = true
+                            checkFrame(v)
+                        }
+                        reply.postMessage(JSONObject().put("id",id).toString())
+                    }
                     "openLink" -> {
                         val uri = Uri.parse(data.optString("url"))
                         val result = JSONObject().put("id", id)
@@ -385,5 +452,14 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object { const val PICK_FILE = 11; const val SAVE_FILE = 12 }
+    override fun onLowMemory() {
+        super.onLowMemory()
+        overlay?.useStatic()
+    }
+
+    private companion object {
+        const val PICK_FILE = 11
+        const val SAVE_FILE = 12
+        val ROUTE = Regex("""/(?:settings|(?:worlds|models)(?:/[\w.-]+)?|sessions/[\w.-]+|plugins(?:/[\w.-]+/[\w.-]+)?|presets(?:\?id=[\w.-]+)?)""")
+    }
 }

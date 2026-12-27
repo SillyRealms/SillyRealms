@@ -10,23 +10,24 @@ type Desktop='mac-x64'|'mac-arm64'|'win-x64';
 const tag=(name:string)=>({tag_name:name,id:11,body:'## 修复\n- 窄屏',draft:false,prerelease:false,published_at:'2026-12-26',assets:[]});
 const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const build={version:'0.1.0',platform:'android-arm64' as const,versionCode:4,publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64')};
-function fixture(platform:Desktop|'android-arm64'=build.platform){
+function fixture(platform:Desktop|'android-arm64'=build.platform,version='0.1.1',manual=false){
   const android=platform===build.platform;
-  const label=android?'android-v0.1.1':'v0.1.1';
+  const label='v'+version;
+  const prerelease=version.includes('-beta');
   const rootUrl='https://github.com/SillyRealms/SillyRealms/releases/download/'+label+'/';
-  const file='SillyRealms-0.1.1-'+platform+(android?'.apk':platform==='win-x64'?'.exe':'.zip');
+  const file='SillyRealms-'+version+'-'+platform+(android?'.apk':platform==='win-x64'?'.exe':prerelease||manual?'.dmg':'.zip');
   const payload='signed fixture bytes';
-  const row={...tag(label),assets:[file,'sr-update.json','sr-update.sig'].map((name,i)=>({
+  const row={...tag(label),prerelease,assets:[file,'sr-update.json','sr-update.sig'].map((name,i)=>({
     name,id:i+1,browser_download_url:rootUrl+name,size:payload.length}))};
-  const manifest=JSON.stringify({schema:1,repository:'SillyRealms/SillyRealms',channel:'stable',releaseId:11,
-    appId:android?'com.sillyrealms.next':'com.sillyrealms.next.desktop',commit:'a'.repeat(40),tag:row.tag_name,version:'0.1.1',notesHash:hash(row.body),
-    minVersion:'0.1.0',minSchema:8,maxSchema:8,targets:[{platform,name:file,id:1,size:payload.length,
+  const manifest=JSON.stringify({schema:2,repository:'SillyRealms/SillyRealms',releaseId:11,
+    commit:'a'.repeat(40),tag:row.tag_name,version,notesHash:hash(row.body),
+    minVersion:'0.1.0',minSchema:8,maxSchema:8,targets:[{appId:android?'com.sillyrealms.next':'com.sillyrealms.next.desktop',platform,name:file,id:1,size:payload.length,
       sha256:hash(payload),...android&&{versionCode:5}}]});
   const files:Record<string,string>={[file]:payload,'sr-update.json':manifest,
     'sr-update.sig':sign('sha256',Buffer.from(manifest),privateKey).toString('base64')};
   let delay=false;
   const transport=vi.fn(async(url:string,options:{signal:AbortSignal})=>{
-    if(url.includes('?per_page='))return Response.json([tag(android?'v9.0.0':'android-v9.0.0'),{...tag('android-v1.0.0'),prerelease:true},row]);
+    if(url.includes('?per_page='))return Response.json([tag('android-v9.0.0'),{...tag('v9.0.0'),prerelease:true},{...tag('v8.0.0'),draft:true},row]);
     if(url.endsWith('/11'))return Response.json(row);
     if(url===rootUrl+file&&delay)await new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(Error('cancelled'))));
     const body=files[url.slice(rootUrl.length)];
@@ -37,9 +38,9 @@ function fixture(platform:Desktop|'android-arm64'=build.platform){
   onTestFinished(()=>{vi.unstubAllGlobals();});
   return {transport,files,file,payload,delay:()=>{delay=true;},row};
 }
-async function app(platform:Desktop|'web'|'android-arm64'=build.platform,version=build.version){
-  const install=vi.fn<()=>Promise<never>>().mockRejectedValue(Error('system rejected'));
-  const options=await launch({update:{build:{...build,platform,version},install}});
+async function app(platform:Desktop|'web'|'android-arm64'=build.platform,version=build.version,manual=false){
+  const install=vi.fn<()=>Promise<void>>().mockRejectedValue(Error('system rejected'));
+  const options=await launch({update:{build:{...build,platform,version,manual},install}});
   const running=await start(options);
   onTestFinished(running.close);
   const request=async(action='',body?:object,extra?:Record<string,string>)=>{
@@ -110,14 +111,12 @@ it.each(['signature','asset','withdrawn'])('rejects a changed %s before handing 
   expect((await request()).candidate).toBeUndefined();
   expect(install).not.toHaveBeenCalled();
 });
-it('selects Web by numeric version across pages and never exposes installation',async()=>{
-  const transport=vi.fn(async(url:string)=>url.endsWith('page=1')?
-    Response.json([tag('web-v0.9.0'),tag('android-v7.0.0')],{headers:{link:'<next>; rel="next"'}}):
-    Response.json([tag('web-v0.10.0'),{...tag('web-v2.1.0'),draft:true}]));
-  vi.stubGlobal('fetch',transport);
-  onTestFinished(()=>{vi.unstubAllGlobals();});
+it('keeps source-only Web offline and never exposes installation',async()=>{
+  const {transport}=fixture();
   const {request}=await app('web');
-  expect(await request('?wait=1')).toMatchObject({candidate:{version:'0.10.0'},installable:false});
+  expect(await request('?wait=1')).toMatchObject({phase:'idle',installable:false});
+  await request('/check',{});
+  expect(transport).not.toHaveBeenCalled();
   expect(await request('/upgrade',{})).toBe('NOT_FOUND');
   expect(await request('/cancel',{})).toBe('NOT_FOUND');
 });
@@ -128,7 +127,7 @@ it('coalesces the startup and manual check and respects a GitHub rate limit with
   const transport=vi.fn((url:string)=>url.includes('/releases?per_page=')?pending:Promise.resolve(new Response(null,{status:503})));
   vi.stubGlobal('fetch',transport);
   onTestFinished(()=>{vi.unstubAllGlobals();});
-  const {request}=await app('web');
+  const {request}=await app();
   expect((await request()).phase).toBe('checking');
   const manual=request('/check',{});
   respond(new Response(null,{status:429,headers:{'retry-after':'30'}}));
@@ -160,8 +159,50 @@ it('blocks updates on a lower Android build code and prevents automatic downgrad
   expect(transport.mock.calls.filter(([url])=>url.includes('?per_page='))).toHaveLength(1);
 });
 
-it('offers the stable release of the same version to an installed beta and ignores prereleases',async()=>{
+it.each(['0.1.1-beta','0.1.1-beta.1'])('offers a stable release to %s including unnumbered betas',async version=>{
   fixture();
-  const {request}=await app('android-arm64','0.1.1-beta.1');
+  const {request}=await app('android-arm64',version);
   expect(await request('/check',{})).toMatchObject({phase:'available',candidate:{version:'0.1.1'}});
+});
+
+it.each(['0.1.2-beta','0.1.2'])('offers a higher beta to Android %s in one channel',async version=>{
+  fixture('android-arm64','0.1.3-beta');
+  const {request}=await app('android-arm64',version);
+  expect(await request('?wait=1')).toMatchObject({candidate:{version:'0.1.3-beta',manual:false}});
+});
+
+it.each(['mac-arm64','mac-x64','win-x64'] as const)('requires explicit open of a verified beta on %s',async platform=>{
+  const {transport,file}=fixture(platform,'0.1.3-beta');
+  const {request,install}=await app(platform,'0.1.2-beta',true);
+  install.mockResolvedValue(undefined);
+  const {candidate}=await request('?wait=1');
+  expect(candidate.manual).toBe(true);
+  const action=(open:boolean)=>request('/upgrade',{candidate:candidate.id,requestId:randomUUID(),open});
+  expect(await action(true)).toBe('UPDATE_CONFLICT');
+  await action(false);
+  await vi.waitFor(async()=>expect((await request()).phase).toBe('downloaded'));
+  expect(install).not.toHaveBeenCalled();
+  expect(await action(false)).toBe('UPDATE_CONFLICT');
+  await action(true);
+  await vi.waitFor(async()=>expect((await request()).phase).toBe('available'));
+  expect(install).toHaveBeenCalledOnce();
+  expect(transport.mock.calls.filter(([url])=>url.endsWith('/'+file))).toHaveLength(1);
+});
+
+it('does not offer a beta over a stable version of the same number',async()=>{
+  fixture('android-arm64','0.1.2-beta');
+  const {request}=await app('android-arm64','0.1.2');
+  expect(await request('?wait=1')).toMatchObject({phase:'current'});
+});
+
+it('rechecks a downloaded DMG before opening it even when moving to stable',async()=>{
+  const {row}=fixture('mac-arm64','0.1.2',true);
+  const {request,install}=await app('mac-arm64','0.1.2-beta',true);
+  const {candidate}=await request('?wait=1');
+  await request('/upgrade',{candidate:candidate.id,requestId:randomUUID()});
+  await vi.waitFor(async()=>expect((await request()).phase).toBe('downloaded'));
+  row.draft=true;
+  await request('/upgrade',{candidate:candidate.id,requestId:randomUUID(),open:true});
+  await vi.waitFor(async()=>expect((await request()).error).toBe('changed'));
+  expect(install).not.toHaveBeenCalled();
 });

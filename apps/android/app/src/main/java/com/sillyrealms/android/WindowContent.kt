@@ -2,10 +2,15 @@ package com.sillyrealms.android
 
 import android.content.Context
 import android.os.Build
+import android.view.MotionEvent
 import android.view.WindowInsets
 import android.widget.FrameLayout
 
 internal class WindowContent(context: Context) : FrameLayout(context) {
+    // A slow WATCH is not proof of service loss. Keep the page visible without accepting repeat taps.
+    var confirming = false
+    override fun onInterceptTouchEvent(event: MotionEvent) = confirming || super.onInterceptTouchEvent(event)
+
     init {
         // Android 9–10 use the decor's normal system-bar fit and adjustResize.
         if (Build.VERSION.SDK_INT >= 30) {

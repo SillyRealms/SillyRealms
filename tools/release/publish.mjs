@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {copyFile,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
@@ -13,6 +13,7 @@ const command=(exe,...args)=>execFileSync(exe,args,{encoding:'utf8',maxBuffer:8*
 const gh=(...args)=>command('gh',...args);
 const api=(path,...args)=>JSON.parse(gh('api','repos/'+repository+'/'+path,...args));
 const repo=['-R',repository];
+const betaVersion=/^\d+\.\d+\.\d+-beta(?:\.[1-9]\d*)?$/;
 function draft(tag){
   const rows=JSON.parse(gh('api','--paginate','--slurp','repos/'+repository+'/releases?per_page=100')).flat()
     .filter(item=>item.tag_name===tag);
@@ -34,10 +35,11 @@ async function download(dir,info){
   const id=selectRun(runs.workflow_runs,info);
   const prefix='SillyRealms-'+version+'-';
   const names=[];
+  const mac=arch=>betaVersion.test(version)?['mac-'+arch+'.dmg']:['mac-'+arch+'.zip','mac-'+arch+'.dmg'];
   const groups=android?{'android-arm64-ci':['android-arm64-unsigned.apk']}:{
     ['win32-x64-'+commit]:['win-x64.exe'],
-    ['darwin-arm64-'+commit]:['mac-arm64.zip','mac-arm64.dmg'],
-    ['darwin-x64-'+commit]:['mac-x64.zip','mac-x64.dmg']};
+    ['darwin-arm64-'+commit]:mac('arm64'),
+    ['darwin-x64-'+commit]:mac('x64')};
   for(const [artifact,suffixes] of Object.entries(groups)){
     const dest=join(dir,artifact);
     gh('run','download',id,...repo,'--name','SillyRealms-'+artifact,'--dir',dest);
@@ -56,8 +58,7 @@ async function download(dir,info){
   assert(apk&&apk[2]===version,'Unexpected Android identity');
   const name=prefix+'android-arm64.apk';
   signApk(tools,unsigned,join(dir,name));
-  await writeFile(join(dir,'SHA256SUMS'),await sha256(join(dir,name))+'  '+name+'\n');
-  return {names:[name,'SHA256SUMS'],versionCode:Number(apk[1])};
+  return {names:[name],versionCode:Number(apk[1])};
 }
 
 export async function verifyAssets(release,names,dir){
@@ -69,17 +70,27 @@ export async function verifyAssets(release,names,dir){
 }
 
 async function prepare(dir,info,publish){
-  const {tag,commit,android,version,publicKey}=info;
-  const beta=version.includes('-beta.');
+  const {tag,commit,version,publicKey}=info;
+  const beta=betaVersion.test(version);
+  const noteFile=join('docs/release',version+'.md');
+  const notes=beta?(await readFile(noteFile,'utf8')).trim():undefined;
   const current=draft(tag);
-  const {names,versionCode}=await download(dir,info);
+  const {names}=await download(dir,info);
+  const {names:apks,versionCode}=await download(dir,{...info,android:true});
+  names.push(...apks);
+  const sums=await Promise.all(names.sort().map(async name=>await sha256(join(dir,name))+'  '+name+'\n'));
+  await writeFile(join(dir,'SHA256SUMS'),sums.join(''));
+  names.push('SHA256SUMS');
   checkTag(info);
   if(!current){
-    gh('release','create',tag,...repo,'--draft','--verify-tag','--generate-notes',
-      '--title','SillyRealms '+(android?'Android ':'')+version,...beta?['--prerelease']:[]);
+    gh('release','create',tag,...repo,'--draft','--verify-tag',...(beta?['--notes-file',noteFile]:['--generate-notes']),
+      '--title','SillyRealms '+version,...beta?['--prerelease']:[]);
   }
   const release=draft(tag);
   assert(release&&release.prerelease===beta&&(!current||release.id===current.id));
+  if(beta){
+    assert.equal(release.body.replaceAll('\r','').trim(),notes,'Beta release notes differ from the tagged source');
+  }
   const read=()=>{
     const next=api('releases/'+release.id);
     assert(next.draft&&next.tag_name===tag&&next.body===release.body&&next.prerelease===beta,'Draft changed during signing');
@@ -91,20 +102,21 @@ async function prepare(dir,info,publish){
   const staged=read();
   const proof=['sr-update.json','sr-update.sig'];
   await verifyAssets({...staged,assets:staged.assets.filter(asset=>!proof.includes(asset.name))},names,dir);
-  if(!beta){
-    const {manifest,signature}=await signDraft({release:staged,commit,dir,versionCode,secret:await signingKey(),publicKey});
-    await writeFile(join(dir,proof[0]),manifest);
-    await writeFile(join(dir,proof[1]),signature);
-    // Replace only the two generated proofs on a re-run. Never overwrite a binary.
-    for(const asset of read().assets)if(proof.includes(asset.name))gh('api','-X','DELETE','repos/'+repository+'/releases/assets/'+asset.id);
-    upload(proof);
-    names.push(...proof);
-  }
+  const {manifest,signature}=await signDraft({release:staged,commit,dir,versionCode,secret:await signingKey(),publicKey});
+  await writeFile(join(dir,proof[0]),manifest);
+  await writeFile(join(dir,proof[1]),signature);
+  // Replace only the two generated proofs on a re-run. Never overwrite a binary.
+  for(const asset of read().assets)if(proof.includes(asset.name))gh('api','-X','DELETE','repos/'+repository+'/releases/assets/'+asset.id);
+  upload(proof);
+  names.push(...proof);
   const result=read();
   await verifyAssets(result,names,dir);
   for(const asset of staged.assets)if(!proof.includes(asset.name))
     assert.equal(result.assets.find(item=>item.name===asset.name)?.id,asset.id,'Asset replaced during signing');
   checkTag(info);
+  const output=join('dist/release',version,'combined');
+  await mkdir(output,{recursive:true});
+  for(const name of names)await copyFile(join(dir,name),join(output,name));
   if(publish){
     const published=api('releases/'+release.id,'-X','PATCH','-F','draft=false');
     assert(!published.draft&&published.tag_name===tag);
@@ -113,16 +125,15 @@ async function prepare(dir,info,publish){
 }
 
 if(import.meta.main){
-  const {positionals,values}=parseArgs({allowPositionals:true,options:{android:{type:'boolean'},publish:{type:'boolean'}}});
+  const {positionals,values}=parseArgs({allowPositionals:true,options:{publish:{type:'boolean'}}});
   const [version]=positionals;
-  const android=!!values.android;
-  assert(positionals.length===1&&/^\d+\.\d+\.\d+$/.test(version)||android&&positionals.length===1&&/^\d+\.\d+\.\d+-beta\.[1-9]\d*$/.test(version),
-    'pnpm release X.Y.Z [--android] [--publish]');
+  assert(positionals.length===1&&/^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})(?:-beta)?$/.test(version),
+    'pnpm release X.Y.Z[-beta] [--publish]');
   assert(!process.env.CI,'Use the local signing machine');
   await checkLicenses({publish:true});
   assert(!command('git','status','--porcelain'),'Use a clean working tree at the release tag');
-  const tag=(android?'android-v':'v')+version;
-  const info={android,version,tag,commit:command('git','rev-parse','HEAD'),publicKey:await publicKey()};
+  const tag='v'+version;
+  const info={version,tag,commit:command('git','rev-parse','HEAD'),publicKey:await publicKey()};
   assert.equal(gh('variable','get','SR_UPDATE_PUBLIC_KEY',...repo),info.publicKey,'Public key mismatch');
   checkTag(info);
   const dir=await mkdtemp(join(tmpdir(),'sr-release-'));

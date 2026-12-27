@@ -116,7 +116,13 @@ export function PresetLibraryPage() {
       const value = await api<Detail>(itemPath(id), { signal: request.signal });
       if (!request.signal.aborted) display(value);
     } catch (e) {
-      if (!request.signal.aborted) setError(e);
+      if (request.signal.aborted) return;
+      if (id && e instanceof ApiError && e.errorCode === 'PRESET_MISSING') {
+        setShow(false);
+        if (new URLSearchParams(location.hash.split('?')[1]).get('id') === id)
+          location.replace('#/presets');
+        refresh(value=>value+1);
+      } else setError(e);
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }

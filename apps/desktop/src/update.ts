@@ -1,25 +1,19 @@
-import {app,autoUpdater} from 'electron';
+import {app,autoUpdater,shell} from 'electron';
 import {MacUpdater,NsisUpdater} from 'electron-updater';
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
 import {createReadStream,readFileSync} from 'node:fs';
-import {rm} from 'node:fs/promises';
+import {copyFile,mkdtemp,rm} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import type {InstallRequest,UpdateBuild} from '@sillyrealms/contracts/app-update';
+import {compareVersions,updateTarget,type InstallRequest,type UpdateBuild} from '@sillyrealms/contracts/app-update';
 
 export function installedBuild():UpdateBuild{
   const platform=process.platform==='win32'?'win-x64':process.arch==='arm64'?'mac-arm64':'mac-x64';
   const version=app.getVersion();
   if(!app.isPackaged)return {platform,version};
-  const {updateKey}=JSON.parse(readFileSync(join(app.getAppPath(),'package.json'),'utf8'));
-  return {version,platform,...updateKey&&{publicKey:updateKey}};
-}
-function newer(next:string,current:string){
-  if(!/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(next))return false;
-  const old=current.split('.').map(Number);
-  for(const [i,n] of next.split('.').map(Number).entries())if(n!==old[i])return n>old[i]!;
-  return false;
+  const {updateKey,manualUpdates}=JSON.parse(readFileSync(join(app.getAppPath(),'package.json'),'utf8'));
+  return {version,platform,manual:!!manualUpdates,...updateKey&&{publicKey:updateKey}};
 }
 async function digest(path:string){
   const sha=createHash('sha256'),strong=createHash('sha512');
@@ -34,15 +28,31 @@ export async function prepareUpdate(root:string,{manifest,signature}:InstallRequ
   if(!app.isPackaged||!build.publicKey)throw Error('UPDATES_DISABLED');
   const key=createPublicKey({key:Buffer.from(build.publicKey,'base64'),format:'der',type:'spki'});
   if(!verify('sha256',Buffer.from(manifest),key,Buffer.from(signature,'base64')))throw Error('INVALID_SIGNATURE');
-  const {version,targets,appId,channel}=JSON.parse(manifest);
+  const {schema,repository,version,tag,targets}=JSON.parse(manifest);
   const win=process.platform==='win32';
-  const name='SillyRealms-'+version+'-'+build.platform+(win?'.exe':'.zip');
-  const target=targets.find((x:{platform:string})=>x.platform===build.platform);
-  if(!newer(version,build.version)||appId!=='com.sillyrealms.next.desktop'||channel!=='stable'||target?.name!==name)
-    throw Error('INVALID_TARGET');
+  if(schema!==2||repository!=='SillyRealms/SillyRealms'||tag!=='v'+version||compareVersions(version,build.version)<=0)
+    throw Error('INVALID_VERSION');
+  const {name,manual,appId}=updateTarget(build,version);
+  const matches=targets.filter((x:{platform:string;name:string})=>x.platform===build.platform&&x.name===name);
+  const target=matches[0];
+  if(matches.length!==1||target.appId!==appId)throw Error('INVALID_TARGET');
   const path=join(dirname(root),'sr-update.bin');
   const {sha256,sha512,size}=await digest(path);
   if(target.sha256!==sha256||target.size!==size)throw Error('INVALID_DOWNLOAD');
+  if(manual){
+    // Keep OS prompts intact. Only open the verified installer on a second user action.
+    const folder=await mkdtemp(join(app.getPath('temp'),'sr-installer-'));
+    const installer=join(folder,name);
+    try{
+      await copyFile(path,installer);
+      await rm(path,{force:true});
+      if((await digest(installer)).sha256!==sha256||await shell.openPath(installer))throw Error('OPEN_FAILED');
+      return;
+    }catch(error){
+      await rm(folder,{recursive:true,force:true});
+      throw error;
+    }
+  }
   const prefix='/'+randomBytes(24).toString('hex')+'/';
   const feed=JSON.stringify({version,files:[{url:name,sha512,size}],path:name,sha512,releaseDate:new Date().toISOString()});
   const server=createServer((req,res)=>{

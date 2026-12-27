@@ -78,12 +78,12 @@ function useData(){
   return {updates,settings,saveSettings,saveLocale,localeSaving,coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError,modelsRevision,refreshModels,sessionsRevision,refreshSessions,worldsRevision,refreshWorlds};
 }
 const Context=createContext<ReturnType<typeof useData>|null>(null);
-export function ManagementProvider({children}:{children:ReactNode}){
+export function ManagementProvider({children,ready}:{children:ReactNode;ready?:ReactNode}){
   const value=useData();
   const {t}=useTranslation('settings');
-  const checking=!value.updates.view||value.updates.view.phase==='checking';
-  const content=value.settings.value?children:value.settings.loading?<Loading text={checking?t('common:loading')+' · '+t('checkUpdates'):t('common:loading')}/>:
+  const mounted=!!value.settings.value||!value.settings.loading;
+  const content=value.settings.value?children:value.settings.loading?<Loading text={t('common:loading')}/>:
     <div className="page"><ErrorNotice message={value.settings.error||'errors:loadFailed'} onRetry={value.settings.reload}/></div>;
-  return <Context.Provider value={value}>{content}</Context.Provider>;
+  return <Context.Provider value={value}>{content}{mounted&&ready}</Context.Provider>;
 }
 export function useManagement(){const value=useContext(Context);if(!value)throw Error('Missing ManagementProvider');return value;}

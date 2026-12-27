@@ -2,15 +2,18 @@ import {cp,lstat,mkdir,mkdtemp,rename,rm,readFile,writeFile} from 'node:fs/promi
 import {basename,dirname,join} from 'node:path';
 import type {InstallFailure,InstallRequest,UpdateBuild} from '@sillyrealms/contracts/app-update';
 
-// Only failures return to this process. A successful replacement shuts it down.
+// Manual installers acknowledge opening. Automatic replacement shuts the process down.
 export function installChannel(send:(request:InstallRequest)=>void){
-  let pending:{task:string;reject:(reason:Error)=>void}|undefined;
+  let pending:{task:string;resolve:()=>void;reject:(reason:Error)=>void}|undefined;
   return {
-    install:(request:InstallRequest)=>new Promise<never>((_,reject)=>{
+    install:(request:InstallRequest)=>new Promise<void>((resolve,reject)=>{
       if(pending)throw Error('UPDATE_BUSY');
-      pending={task:request.task,reject};
+      pending={task:request.task,resolve,reject};
       try{send(request);}catch(error){pending=undefined;reject(error);}
     }),
+    opened(task:string){
+      if(pending?.task===task){pending.resolve();pending=undefined;}
+    },
     failed(message:InstallFailure){
       if(pending?.task===message.task){pending.reject(Error('UPDATE_FAILED'));pending=undefined;}
     }
@@ -18,7 +21,7 @@ export function installChannel(send:(request:InstallRequest)=>void){
 }
 
 // Persist the expected version only for the interval where the OS may replace the process.
-export async function trackReplacement(root:string,build:UpdateBuild,install:(request:InstallRequest)=>Promise<never>){
+export async function trackReplacement(root:string,build:UpdateBuild,install:(request:InstallRequest)=>Promise<void>){
   const marker=join(dirname(root),'sr-update-pending.json');
   let interrupted=false;
   try{

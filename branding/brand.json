@@ -1,0 +1,7 @@
+{
+  "color": "#FF493D",
+  "background": "#0A0B10",
+  "icon": "logo.svg",
+  "desktopInset": 0.14,
+  "androidInset": 0.21
+}

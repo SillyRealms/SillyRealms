@@ -8,7 +8,7 @@ import type {CredentialStore} from '../infra/credentials.js';
 import {compose} from './compose.js';
 import {surface} from './surfaces.js';
 
-export async function startEmbedded({root,resources,token,update}:Boot,credentials:CredentialStore,onLost:()=>void,install?:UpdateHost['install'],progress?:(phase:string)=>void){
+export async function startEmbedded({root,resources,token,update}:Boot,credentials:CredentialStore,onLost:()=>void,install?:UpdateHost['install'],progress?:(phase:import('@sillyrealms/contracts/native').LaunchPhase)=>void){
   if(!token)throw Error('HOST_TOKEN_REQUIRED');
   return serve({webOrigin,stageOrigin,webPort,stagePort,token,credentials,onLost,
     root,resources,...update&&{update:{build:update,...install&&{install}}},progress});
@@ -16,7 +16,7 @@ export async function startEmbedded({root,resources,token,update}:Boot,credentia
 type Local={
   update?:UpdateHost;
   webPort:number;stagePort:number;webOrigin:string;stageOrigin:string;token:string|null;
-  root:string;resources:string;progress?:((phase:string)=>void)|undefined;credentials:CredentialStore;onLost:()=>void;
+  root:string;resources:string;progress?:((phase:import('@sillyrealms/contracts/native').LaunchPhase)=>void)|undefined;credentials:CredentialStore;onLost:()=>void;
 };
 export function startupFailure(error:unknown):never{
   if(error instanceof Error&&['DATABASE_IDENTITY','FOREIGN_DATA_ROOT'].includes(error.message))
@@ -44,8 +44,8 @@ export async function serve(options:Local){
       await once(server,'listening');
       server.once('close',()=>{if(!ending)onLost();});
     }
-    if(options.update&&options.update.build.platform!=='web')progress?.('检查更新（后台）');
     app.ready();
+    if(options.update&&options.update.build.platform!=='web')progress?.('updates');
     return {close};
   }catch(error){await close();throw error;}
 }

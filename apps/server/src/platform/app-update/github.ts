@@ -1,7 +1,7 @@
 import {createHash,createPublicKey,verify} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import {z} from 'zod';
-import type {UpdateBuild,UpdateCandidate} from '@sillyrealms/contracts/app-update';
+import {compareVersions as compare,updateTarget,updateVersion as version,type UpdateBuild,type UpdateCandidate} from '@sillyrealms/contracts/app-update';
 
 const repo='SillyRealms/SillyRealms';
 const releases='https://api.github.com/repos/'+repo+'/releases';
@@ -9,33 +9,16 @@ const asset=z.object({id:z.int().positive(),name:z.string(),size:z.int().nonnega
 const release=z.object({id:z.int().positive(),tag_name:z.string(),draft:z.boolean(),prerelease:z.boolean(),
   published_at:z.string().nullable(),body:z.string().nullish(),assets:z.array(asset)});
 type Release=z.infer<typeof release>;
-const version=/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
-const target=z.object({platform:z.string(),name:z.string(),id:z.int().positive(),
+const target=z.object({appId:z.string(),platform:z.string(),name:z.string(),id:z.int().positive(),
   size:z.int().positive().max(1024**3),sha256:z.string().regex(/^[a-f0-9]{64}$/),versionCode:z.int().positive().optional()});
-const signed=z.object({schema:z.literal(1),repository:z.literal(repo),channel:z.literal('stable'),
-  appId:z.string(),releaseId:z.int(),tag:z.string(),version:z.string().regex(version),commit:z.string().regex(/^[a-f0-9]{40}$/),
+const signed=z.object({schema:z.literal(2),repository:z.literal(repo),
+  releaseId:z.int(),tag:z.string(),version:z.string().regex(version),commit:z.string().regex(/^[a-f0-9]{40}$/),
   notesHash:z.string(),minVersion:z.string().regex(version),minSchema:z.int(),maxSchema:z.int(),targets:z.array(target)});
 type Asset=z.infer<typeof asset>;
 export type Package={manifest:string;signature:string;file:Asset;digest:string};
 export type Selection={candidate?:UpdateCandidate;pkg?:Package;listed:boolean};
 export type Transport=typeof fetch;
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
-export function compare(a:string,b:string){
-  // Installed beta builds can discover a stable release of the same version.
-  // Remote tags and signed candidates still require a stable version.
-  const split=(value:string)=>{
-    const [core,beta]=value.split('-beta.');
-    if(!core||!version.test(core)||beta!==undefined&&(!/^[1-9]\d{0,8}$/.test(beta)||value!==core+'-beta.'+beta))
-      throw Error('invalid');
-    return [...core.split('.').map(Number),beta===undefined?Number.MAX_SAFE_INTEGER:Number(beta)];
-  };
-  const parts=split(b);
-  for(const [i,n] of split(a).entries()){
-    const diff=n-parts[i]!;
-    if(diff)return diff;
-  }
-  return 0;
-}
 function client(transport:Transport){
   let resumeAt=0;
   return async function request(url:string,signal:AbortSignal,download=false){
@@ -84,14 +67,18 @@ function parse<T>(schema:z.ZodType<T>,raw:string){
 export function source(build:UpdateBuild,schema:number,transport:Transport=fetch){
   const request=client(transport);
   const android=build.platform==='android-arm64';
-  const prefix=android?'android-v':build.platform==='web'?'web-v':'v';
+  function eligible(row:Release){
+    const v=row.tag_name.slice(1);
+    return row.tag_name.startsWith('v')&&version.test(v)&&!row.draft&&row.published_at&&
+      row.prerelease===v.includes('-beta');
+  }
   async function select(row:Release,signal:AbortSignal):Promise<Selection|undefined>{
-    const v=row.tag_name.slice(prefix.length);
-    if(!row.tag_name.startsWith(prefix)||!version.test(v)||row.draft||row.prerelease||!row.published_at||
+    const v=row.tag_name.slice(1);
+    if(!eligible(row)||!row.published_at||
       compare(v,build.version)<=0)throw Error('changed');
     const notes=row.body??'';
     const candidate={version:v,published:row.published_at,notes:notes.slice(0,32000),id:String(row.id)};
-    if(build.platform==='web'||!build.publicKey)return {candidate,listed:true};
+    if(!build.publicKey)throw Error('invalid');
     async function read(name:string){
       const item=file(row,name);
       return bytes(await request(item.browser_download_url,signal,true),64000);
@@ -101,30 +88,29 @@ export function source(build:UpdateBuild,schema:number,transport:Transport=fetch
     const key=createPublicKey({key:Buffer.from(build.publicKey,'base64'),type:'spki',format:'der'});
     if(!verify('sha256',Buffer.from(manifest),key,Buffer.from(signature,'base64')))throw Error('invalid');
     const data=parse(signed,manifest);
-    if(data.tag!==row.tag_name||data.version!==v||data.releaseId!==row.id||data.notesHash!==hash(notes)||
-      data.appId!==(android?'com.sillyrealms.next':'com.sillyrealms.next.desktop'))throw Error('invalid');
-    const targets=data.targets.filter(t=>t.platform===build.platform);
+    if(data.tag!==row.tag_name||data.version!==v||data.releaseId!==row.id||data.notesHash!==hash(notes))throw Error('invalid');
+    const {name,manual,appId}=updateTarget(build,v);
+    const targets=data.targets.filter(t=>t.platform===build.platform&&t.name===name);
     if(!targets.length||compare(build.version,data.minVersion)<0||schema<data.minSchema||schema>data.maxSchema)return;
     const t=targets[0]!;
-    const ext=android?'apk':build.platform==='win-x64'?'exe':'zip';
-    if(targets.length!==1||t.name!=='SillyRealms-'+v+'-'+build.platform+'.'+ext||
+    if(targets.length!==1||t.appId!==appId||
       (android&&(!t.versionCode||!build.versionCode||t.versionCode<=build.versionCode)))throw Error('invalid');
     const item=file(row,t.name);
     if(t.id!==item.id||t.size!==item.size)throw Error('invalid');
-    return {listed:true,candidate:{...candidate,id:row.id+'-'+hash(manifest),size:t.size},
+    return {listed:true,candidate:{...candidate,manual,id:row.id+'-'+hash(manifest),size:t.size},
       pkg:{manifest,signature,file:item,digest:t.sha256}};
   }
   async function check(signal:AbortSignal):Promise<Selection>{
+    if(build.platform==='web'||!build.publicKey)return {listed:false};
     const list:Release[]=[];
     for(let page=1;;page++){
       if(page>20)throw Error('network');
       const res=await request(releases+'?per_page=100&page='+page,signal);
       const rows=parse(z.array(release),await bytes(res,8*1024**2));
-      list.push(...rows.filter(row=>!row.draft&&!row.prerelease&&row.published_at&&row.tag_name.startsWith(prefix)
-        &&version.test(row.tag_name.slice(prefix.length))));
+      list.push(...rows.filter(eligible));
       if(!res.headers.get('link')?.includes('rel="next"'))break;
     }
-    const tag=(row:Release)=>row.tag_name.slice(prefix.length);
+    const tag=(row:Release)=>row.tag_name.slice(1);
     for(const row of list.sort((a,b)=>compare(tag(b),tag(a)))){
       if(compare(tag(row),build.version)<=0)break;
       const selection=await select(row,signal);
@@ -132,12 +118,15 @@ export function source(build:UpdateBuild,schema:number,transport:Transport=fetch
     }
     return {listed:list.length>0};
   }
-  async function download(candidate:UpdateCandidate,path:string,signal:AbortSignal,progress:(total:number)=>void){
+  async function resolve(candidate:UpdateCandidate,signal:AbortSignal){
     const id=candidate.id.split('-')[0];
     const row=parse(release,await bytes(await request(releases+'/'+id,signal),1024**2));
     const result=await select(row,signal);
     if(!result?.pkg||result.candidate?.id!==candidate.id)throw Error('changed');
-    const {file,digest,manifest,signature}=result.pkg;
+    return {id,row,pkg:result.pkg};
+  }
+  async function download(candidate:UpdateCandidate,path:string,signal:AbortSignal,progress:(total:number)=>void){
+    const {id,row,pkg:{file,digest,manifest,signature}}=await resolve(candidate,signal);
     const res=await request(file.browser_download_url,signal,true);
     const sha=createHash('sha256');
     const out=await open(path,'wx',0o600);
@@ -156,10 +145,13 @@ export function source(build:UpdateBuild,schema:number,transport:Transport=fetch
     }finally{await out.close();}
     // The publisher may have withdrawn or replaced this release during a long download.
     const latest=parse(release,await bytes(await request(releases+'/'+id,signal),1024**2));
-    if(latest.draft||latest.prerelease||latest.id!==row.id||latest.tag_name!==row.tag_name||latest.body!==row.body||
+    if(!eligible(latest)||latest.id!==row.id||latest.tag_name!==row.tag_name||latest.body!==row.body||
       [file.name,'sr-update.json','sr-update.sig'].some(name=>
         latest.assets.find(a=>a.name===name)?.id!==row.assets.find(a=>a.name===name)?.id))throw Error('changed');
     return {manifest,signature};
   }
-  return {check,download};
+  return {check,download,async revalidate(candidate:UpdateCandidate,signal:AbortSignal){
+    const {pkg:{manifest,signature}}=await resolve(candidate,signal);
+    return {manifest,signature};
+  }};
 }

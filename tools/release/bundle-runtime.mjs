@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {cp,mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {buildBranding} from './build-branding.mjs';
 import {build} from 'esbuild';
 import {load,dump} from 'js-yaml';
 
@@ -56,7 +57,7 @@ if(import.meta.main){
   const target=process.argv[2];
   if(target==='web'){
     const {version}=JSON.parse(await readFile(join(root,'apps/web/package.json'),'utf8'));
-    if(!/^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$/.test(version))throw Error('INVALID_WEB_VERSION');
+    if(!/^\d+\.\d+\.\d+(-beta(?:\.[1-9]\d*)?)?$/.test(version))throw Error('INVALID_WEB_VERSION');
     const dir=join(root,'dist/release'),name='SillyRealms-'+version+'-web';
     await bundleRuntime({content:join(dir,name),target});
     execFileSync('tar',['-czf',name+'.tar.gz',name],{cwd:dir,env:{...process.env,COPYFILE_DISABLE:'1'}});
@@ -64,6 +65,7 @@ if(import.meta.main){
     if(!['desktop','android'].includes(target))throw Error('UNKNOWN_TARGET');
     const desktop=target==='desktop';
     const app=join(root,'apps',target);
+    buildBranding(target,join(app,desktop?'dist/app':'build/branding'));
     await bundleRuntime({content:join(app,desktop?'dist':'build','content'),
       entry:join(app,desktop?'src':'runtime','service.ts'),target});
   }

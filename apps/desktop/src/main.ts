@@ -8,8 +8,10 @@ import { authHeader, desktopDataRoot, desktopStorageName, managementPage, sideba
 import { windowsVault, type CredentialCall } from './credentials.ts';
 
 import {installedBuild,prepareUpdate} from './update.ts';
+import {background,bindLaunch} from './launch.ts';
 import {bindSpeech} from './speech.ts';
 
+let launch:ReturnType<typeof bindLaunch>|undefined;
 let window: BrowserWindow | null = null;
 let child: Electron.UtilityProcess | null = null;
 let ready = false;
@@ -43,17 +45,21 @@ function configureSession() {
 }
 
 function showWindow() {
-  if (!ready || quitting) return;
+  if (quitting || !child) return;
   if (window) {
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
     return;
   }
+  createWindow(true);
+}
+
+function createWindow(restore:boolean) {
   const material = sidebarMaterial(process.platform, release());
   const current = new BrowserWindow({
     title: 'SillyRealms', width: 1240, height: 860,
-    backgroundColor: material ? '#00000000' : '#17151f',
+    backgroundColor: background, show:false,
     titleBarStyle: 'default',
     ...(process.platform === 'darwin'
       ? { vibrancy: 'sidebar' }
@@ -63,7 +69,12 @@ function showWindow() {
   window = current;
   bindSpeech(current, join(app.isPackaged ? join(process.resourcesPath,'sr') : join(app.getAppPath(),'..','content'),'speech'));
   current.on('page-title-updated', event => event.preventDefault());
-  current.on('closed', () => { window = null; });
+  current.on('closed', () => {
+    if (window!==current) return;
+    window = null;
+    launch = undefined;
+    if (!ready && child && !quitting) app.quit();
+  });
   const contents = current.webContents;
   if (material) {
     contents.on('dom-ready', () => {
@@ -88,12 +99,12 @@ function showWindow() {
     }
     return { action: 'deny' };
   });
-  void current.loadURL(webOrigin).catch(error => {
-    if (!current.isDestroyed() && !quitting) dialog.showErrorBox('页面加载失败', String(error));
-  });
+  launch = bindLaunch(current,restore,()=>current.setBackgroundColor(material?'#00000000':'#17151f'));
+  current.show();
+  if (ready) launch.load();
 }
 
-function start() {
+function start(restore=false) {
   if (child || quitting) return;
   ready = false;
   token = randomBytes(32).toString('hex');
@@ -102,30 +113,24 @@ function start() {
   const vault = windowsVault(dataRoot, safeStorage);
   const service = utilityProcess.fork(join(resources, 'runtime', 'service.cjs'), [], { serviceName: 'SillyRealms Server' });
   child = service;
-  let phase='正在打开 SillyRealms';
-  let progress:BrowserWindow|undefined;
-  const delay=setTimeout(()=>{
-    if(ready||quitting||child!==service)return;
-    progress=new BrowserWindow({width:380,height:126,resizable:false,minimizable:false,maximizable:false,
-      title:phase,autoHideMenuBar:true,backgroundColor:'#17151f',webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true}});
-    progress.on('closed',()=>{progress=undefined;});
-    const html='<body style="color:#edeaf6;font:18px system-ui;text-align:center;padding:22px">SillyRealms</body>';
-    void progress.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html)).catch(()=>finishProgress());
-  },800);
-  const finishProgress=()=>{clearTimeout(delay);progress?.destroy();};
+  createWindow(restore);
   let apply:(()=>void)|undefined;
   let preparing=false;
   service.on('message', message => {
     if (child !== service) return;
     if(message.type==='progress'){
-      phase=message.phase+'…';
-      progress?.setTitle(phase);
+      launch?.progress(message.phase);
       return;
     }
     if(message.type==='install'&&!preparing&&!quitting){
       preparing=true;
       void prepareUpdate(dataRoot,message).then(install=>{
         if(child!==service||quitting)return;
+        if(!install){
+          preparing=false;
+          service.postMessage({type:'installerOpened',task:message.task});
+          return;
+        }
         apply=install;
         service.postMessage({type:'stop'});
         setTimeout(()=>{
@@ -142,10 +147,10 @@ function start() {
       void vault(message as CredentialCall).then(reply => { if (child === service) service.postMessage(reply); });
     }
     if (message.type === 'error') reason = message.message;
-    if (message.type === 'ready' && !quitting) { finishProgress(); ready = true; showWindow(); }
+    if (message.type === 'ready' && !quitting) { ready = true; launch?.load(); }
   });
   service.once('exit', code => {
-    finishProgress();
+    launch=undefined;
     child = null;
     ready = false;
     token = '';
@@ -162,7 +167,7 @@ function start() {
     void dialog.showMessageBox({
       type: 'error', message: '桌面服务已停止', detail: (reason || '退出码 ' + code) + '\n数据目录：' + dataRoot,
       buttons: ['重新启动', '退出'], cancelId: 1,
-    }).then(({ response }) => { if (response === 0) start(); else app.quit(); });
+    }).then(({ response }) => { if (response === 0) start(true); else app.quit(); });
   });
   service.postMessage({ type: 'start', update:installedBuild(), resources, root: dataRoot, token, parentPid: process.pid });
 }

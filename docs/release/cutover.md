@@ -4,11 +4,11 @@
 
 ## 应用升级发行
 
-首次安装需取得包含更新器的基线包。桌面标签 vX.Y.Z 和 Android 标签 android-vX.Y.Z 按端发布，Android 直发使用 assembleDirect 并递增 versionCode。Web 以 web-vX.Y.Z 的正式 Release 提供版本说明，server 与 web 的 package.json 版本须一致。客户端固定读取 SillyRealms/SillyRealms 的公开 Releases，忽略草稿、预发布与无关标签。
+从 0.1.2-beta 起，桌面和 Android 读取同一仓库 SillyRealms/SillyRealms 的公开 Release。单个标签 `vX.Y.Z-beta` 或 `vX.Y.Z` 触发两端构建。只有 Beta 标记为预发布，忽略草稿和其他标签。按三段数字选最高兼容版本，同号时 `beta < beta.1 < beta.2 < 正式版`。历史编号仅用于比较，新 Beta 递增基础版本。正式版用户同样会收到更高版本的 Beta。Web 通过同一标签拉取源码启动，不制作发行包或在线检查。
 
-发布维护者在受保护的环境中保管 P-256 私钥。仓库变量 SR_UPDATE_PUBLIC_KEY 是对应 SPKI DER 的 Base64，签名步骤的 SR_UPDATE_SIGNING_KEY 是 PEM 私钥。Windows 另设 SR_WIN_PUBLISHER 为受信任证书的发布者名称。继续使用现有平台的签名凭据和 macOS 公证。首次发布前核实实际公钥及签名身份，后续保持连续。当前客户端只认打包时的公钥，直接替换公钥将中断老版本更新。不要提交私钥或将其传入客户端构建。
+维护者本机保管 P-256 和 Android 签名私钥，仓库变量 `SR_UPDATE_PUBLIC_KEY` 是对应 SPKI DER 的 Base64。两端均嵌入此公钥。勿将私钥传给构建或提交到源码。改换公钥会中断旧版的更新。正式桌面包另需 macOS 开发者证书、公证与 Windows 签名凭据及 `SR_WIN_PUBLISHER`。
 
-标签工作流验证发行权限、签名并上传草稿。macOS 在 DMG 之外提供分架构 ZIP，Windows 提供 NSIS EXE，Android 提供 APK。工具 tools/release/update-manifest.mjs 比对本地字节与 GitHub 资产摘要，签发 sr-update.json 与 sr-update.sig。签名覆盖版本、附件、说明摘要、产品身份和兼容范围。桌面更新器的本地元数据由已验证的安装包生成，禁止另读仓库级 latest。首版签名清单支持数据库 7 和应用 0.1.0 起的兼容版本。变更数据库支持范围前验证连续升级与恢复。
+只读工作流上传构建产物及绑定提交、标签、公钥、文件摘要的回执。维护者本地验证后签署 APK，对照 GitHub 资产生成 `sr-update.json` 和 `sr-update.sig`。清单 schema 2 覆盖仓库、版本、提交、Release ID、说明摘要、兼容范围和各安装包的平台、应用 ID、资产 ID、名称、尺寸与 SHA-256。当前兼容应用 0.1.2-beta 起及数据库 8。变更兼容范围前验证迁移与恢复。正式桌面自动安装使用 macOS ZIP 或 Windows NSIS，保留系统验证。未签名桌面 Beta 或升级到桌面 Beta 时只提供经校验的 DMG 或 EXE，须用户再次确认打开。Android 始终校验版本码和安装签名。
 
 发布前逐条核对面向用户的说明。更改草稿说明或资产后必须对同一提交和最终资产重新执行签名及回读，签名不符不得发布。按两份测试包验证每个目标，核对匿名下载、签名、取消、升级和原存档。正式发布需另行授权。撤回异常 Release，已安装用户通过更高版本修复。
 
@@ -62,7 +62,7 @@ node tools/release/verify.mjs apps/android/build/content apps/desktop/dist/conte
 
 ## CI
 
-[常规检查](../../.github/workflows/ci.yml) 从根提交归档解包，验证源码可独立安装、构建和测试。手动运行[桌面](../../.github/workflows/desktop.yml)或 [Android](../../.github/workflows/android.yml) 工作流可生成内部测试包。正式发布分别使用与应用版本匹配的 `vX.Y.Z` 或 `android-vX.Y.Z` 标签，经签名和验证后生成草稿。归档标签不会触发发布。
+[常规检查](../../.github/workflows/ci.yml) 从根提交归档解包，验证源码可独立安装、构建和测试。手动运行[桌面](../../.github/workflows/desktop.yml)或 [Android](../../.github/workflows/android.yml) 工作流可生成内部测试包。统一标签触发两个原生工作流。归档标签不会触发发布。
 
 ## 授权与发行声明
 
@@ -76,8 +76,8 @@ node tools/release/verify.mjs apps/android/build/content apps/desktop/dist/conte
 
 使用完整的服务端 dist，包含 bootstrap，三端均无需复制 distribution。验证全新工作区、保留数据升级、主题和配套样式修复、预装删除后重启，以及缺失初始化记录时不会恢复预装。模板变更应提升 version，保留已有系统预设。
 
-## 三端 Beta 发行
+## 统一发行步骤
 
-三个标签分别使用 `vX.Y.Z-beta.N`、`android-vX.Y.Z-beta.N` 和 `web-vX.Y.Z-beta.N`，对应桌面、Android 和 Web。统一应用版本，Android 逐次增加 versionCode。所有 Beta 设置为 GitHub 预发布，使用手动安装，不发布稳定渠道更新清单。客户端仍只选择稳定候选。
-
-桌面标签仅在明确匹配 Beta 版本时允许内部打包，无 Apple 公证和 Windows 发布者签名。稳定标签仍强制签名和公证。Android 按构建回执验证未签名 APK 后使用持续保管的本地密钥签名。Web 使用 `pnpm web:package` 生成自带依赖的 tar.gz，在解压目录参照[启动说明](web.md)验证。公开前检查分发记录、资源清单、构建提交和附件 SHA-256。
+1. 保持各应用版本一致，递增 Android versionCode。Beta 说明写入 `docs/release/X.Y.Z-beta.md`。签署提交，推送单个对应标签。
+2. 两个标签工作流成功后，在本地签名机检出该提交并执行 `pnpm release X.Y.Z-beta` 或 `pnpm release X.Y.Z`。核对同一草稿中的安装包、SHA256SUMS、说明和签名清单。
+3. 确认发布后追加 `--publish`。公开后不改说明或附件。Web 按[本地开发说明](../../CONTRIBUTING.md#本地开发)启动。0.1.1-beta.1 用户须手动安装一次新基线。

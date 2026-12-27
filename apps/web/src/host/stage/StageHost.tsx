@@ -1,3 +1,4 @@
+import {Navigate} from 'react-router-dom';
 import {traces} from '../client/trace.js';
 import {useEffect,useRef,useState,useMemo} from 'react';
 import {PanelRight} from 'lucide-react';
@@ -46,6 +47,7 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
   }
   escape.current=()=>{if(panel.highlightKey)locate(null);else panel.close();};
   useEffect(()=>{if(!panel.open||panel.tab!=='components')locate(null);},[panel.open,panel.tab]);
+  const [missing,setMissing]=useState(false);
   const [view,show]=useState<Prepared>(),[error,fail]=useState(''),[attempt,reopen]=useState(0),[closed,disconnect]=useState(false);
   useEffect(()=>{
     const life=new AbortController(),{signal}=life;
@@ -170,13 +172,18 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
       for(const item of queued.splice(0))event(item);
       if(refreshPlugins)pluginsChanged();
     }
-    void enter().catch(e=>{if(!signal.aborted)fatal(e);});
+    void enter().catch(e=>{
+      if(signal.aborted)return;
+      if(e instanceof ServerError&&['SESSION_NOT_FOUND','WORLD_SESSION_NOT_FOUND'].includes(e.message))setMissing(true);
+      else fatal(e);
+    });
     return ()=>life.abort();
   },[client,sessionId,trace,attempt,deployment,surface,refreshModels,refreshSessions]);
   async function patch(change:object){
     fail('');
     try{await write.current(change);return true;}catch(e){fail((e as Error).message);return false;}
   }
+  if(missing)return <Navigate to="/worlds" replace/>;
   const title=view?.title??'';
   return <section ref={panel.container} className={styles.detail} data-session-detail={sessionId}>
     <div className={styles.workspace} data-docked={panel.open&&!panel.overlay} inert={panel.open&&panel.overlay}>

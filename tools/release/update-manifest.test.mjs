@@ -9,19 +9,20 @@ import {signDraft} from './update-manifest.mjs';
 import {verifyReceipt,sha256} from './receipt.mjs';
 import {selectRun,verifyAssets} from './publish.mjs';
 
-for(const platform of ['desktop','android']){
-  test('only signs a complete '+platform+' draft bound to actual asset digests',async t=>{
+for(const beta of [true,false]){
+  test('only signs a complete unified '+(beta?'beta':'stable')+' draft bound to actual asset digests',async t=>{
     const dir=await mkdtemp(join(tmpdir(),'sr-release-'));
     t.after(()=>rm(dir,{force:true,recursive:true}));
-    const android=platform==='android';
+    const platform=beta?'android':'desktop';
+    const version=beta?'0.1.2-beta':'0.1.2';
     const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
     const assets=[];
-    for(const suffix of android?['android-arm64.apk']:['mac-arm64.zip','mac-x64.zip','win-x64.exe']){
-      const name='SillyRealms-0.1.1-'+suffix;
+    for(const suffix of ['android-arm64.apk','mac-arm64.dmg','mac-x64.dmg','win-x64.exe',...beta?[]:['mac-arm64.zip','mac-x64.zip']]){
+      const name='SillyRealms-'+version+'-'+suffix;
       await writeFile(join(dir,name),name);
       assets.push({name,size:name.length,id:assets.length+1,state:'uploaded',digest:'sha256:'+createHash('sha256').update(name).digest('hex')});
     }
-    const release={id:11,tag_name:(android?'android-':'')+'v0.1.1',body:'Changes',draft:true,assets};
+    const release={id:11,tag_name:'v'+version,prerelease:beta,body:'Changes',draft:true,assets};
     const input={dir,release,versionCode:5,commit:'a'.repeat(40),secret:privateKey.export({type:'pkcs8',format:'pem'}),
       publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64')};
     const {manifest,signature}=await signDraft(input);
@@ -47,14 +48,15 @@ for(const platform of ['desktop','android']){
     assert(steps.some(step=>step.run==='pnpm license:publish'));
     assert(steps.some(step=>step.run?.includes('tools/release/receipt.mjs')));
     assert(steps.at(-1).uses.startsWith('actions/upload-artifact@'));
-    if(android)assert.match(source,/app-direct-unsigned\.apk/);
+    assert.deepEqual(workflow.on.push.tags,['v*']);
+    if(platform==='android')assert.match(source,/app-direct-unsigned\.apk/);
   });
 }
 
 test('local signing rejects foreign builds, wrong public keys and altered bytes',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'sr-artifact-'));
   t.after(()=>rm(dir,{force:true,recursive:true}));
-  const info={tag:'android-v0.1.1',commit:'a'.repeat(40),publicKey:'pinned'};
+  const info={tag:'v0.1.1',commit:'a'.repeat(40),publicKey:'pinned'};
   const run={id:12,event:'push',head_branch:info.tag,head_sha:info.commit,conclusion:'success'};
   assert.equal(selectRun([run],info),'12');
   for(const fields of [{event:'pull_request'},{head_branch:'main'},{head_sha:'wrong'},{conclusion:'failure'}])

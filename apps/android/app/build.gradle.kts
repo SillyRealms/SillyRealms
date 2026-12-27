@@ -52,12 +52,13 @@ android {
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "com.sillyrealms.next"
+        manifestPlaceholders["appLabel"] = "SillyRealms"
         minSdk = 28
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "UPDATE_KEY", "\"\"")
-        versionCode = 5
-        versionName = "0.1.1-beta.1"
+        versionCode = 6
+        versionName = "0.1.2-beta"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DSR_NODE_HOME=${nodeSdk.get()}") } }
     }
@@ -81,13 +82,24 @@ android {
             buildConfigField("String", "UPDATE_KEY", "\"" + key + "\"")
             matchingFallbacks += "release"
         }
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            manifestPlaceholders["appLabel"] = "SillyRealms Preview"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
         create("internal") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.findByName("beta") ?: signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
     }
-    sourceSets.getByName("main").assets.srcDir(assetsDir)
+    sourceSets.getByName("main").apply {
+        assets.srcDir(assetsDir)
+        assets.srcDir(rootProject.layout.buildDirectory.dir("branding/assets"))
+        res.srcDir(rootProject.layout.buildDirectory.dir("branding/res"))
+    }
     androidResources { noCompress += "zip" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

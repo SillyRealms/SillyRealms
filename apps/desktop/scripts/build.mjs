@@ -18,4 +18,5 @@ await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'sillyrealms-d
 
 await copyFile(join(desktop,'LICENSE'),join(app,'LICENSE'));
 await copyFile(join(desktop,'src/speech-preload.cjs'),join(app,'speech-preload.cjs'));
+await copyFile(join(desktop,'src/launch-preload.cjs'),join(app,'launch-preload.cjs'));
 await buildSpeech(desktop,join(desktop,'dist/content/speech'));

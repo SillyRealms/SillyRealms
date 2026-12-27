@@ -5,7 +5,7 @@ export {installChannel} from './upgrade.js';
 export interface Launch {
   update?:import('../platform/app-update/index.js').UpdateHost;
   dataRoot:string;
-  progress?:(phase:string)=>void;
+  progress?:(phase:import('@sillyrealms/contracts/native').LaunchPhase)=>void;
   credentials:CredentialStore;
   webOrigin:string;
   stageOrigin:string;

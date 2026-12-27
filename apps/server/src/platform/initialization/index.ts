@@ -91,5 +91,5 @@ export function worklist(root:string){
       finish(kind,id);
     }
   }
-  return {run,finish};
+  return {run,finish,hasPending:(kind:keyof Pending)=>pending[kind].length>0};
 }

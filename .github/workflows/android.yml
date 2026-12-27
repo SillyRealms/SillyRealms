@@ -7,7 +7,7 @@ on:
         type: string
         required: false
   push:
-    tags: ['android-v*']
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "$BETA_TAG" ]]; then
-            [[ "$BETA_TAG" =~ ^android-v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]] || exit 1
+            [[ "$BETA_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta(\.[1-9][0-9]*)?$ ]] || exit 1
             echo "RELEASE_TAG=$BETA_TAG" >> "$GITHUB_ENV"
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
@@ -40,11 +40,11 @@ jobs:
         shell: bash
         run: |
           if [[ -n "${RELEASE_TAG:-}" ]]; then
-            if [[ ! "$RELEASE_TAG" =~ ^android-v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[1-9][0-9]*)?$ ]]; then
-              echo "::error::Expected android-vX.Y.Z or android-vX.Y.Z-beta.N"
+            if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-beta(\.[1-9][0-9]*)?)?$ ]]; then
+              echo "::error::Expected vX.Y.Z or vX.Y.Z-beta (optional .N)"
               exit 1
             fi
-            echo "app_version=${RELEASE_TAG#android-v}" >> "$GITHUB_OUTPUT"
+            echo "app_version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-node@v6
         with:
@@ -82,6 +82,12 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           source=apps/android/app/build/outputs/apk/internal/app-internal.apk
           if [[ -n "${RELEASE_TAG:-}" ]]; then source=apps/android/app/build/outputs/apk/direct/app-direct-unsigned.apk; fi
+          unzip -p "$source" assets/splash/index.html | cmp - apps/android/build/branding/assets/splash/index.html
+          unzip -p "$source" assets/splash/sha256 | cmp - apps/android/build/branding/assets/splash/sha256
+          resources=$("$tools/aapt" dump resources "$source")
+          for resource in mipmap/sr_icon drawable/sr_mark drawable/sr_launcher; do
+            grep -q ":$resource:" <<< "$resources"
+          done
           badging=$("$tools/aapt" dump badging "$source")
           grep -q "^package: name='com\.sillyrealms\.next' " <<< "$badging"
           grep -q "^application-label:'SillyRealms'$" <<< "$badging"
@@ -89,7 +95,7 @@ jobs:
           if [[ -n "${RELEASE_TAG:-}" ]]; then
             actual=$("$tools/aapt" dump badging "$source" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")
             [[ "$actual" == "$TAG_VERSION" ]] || { echo "::error::Tag version $TAG_VERSION differs from APK version $actual"; exit 1; }
-            filename="SillyRealms-${RELEASE_TAG#android-v}-android-arm64-unsigned.apk"
+            filename="SillyRealms-${RELEASE_TAG#v}-android-arm64-unsigned.apk"
           else
             "$tools/apksigner" verify --verbose --print-certs "$source"
           fi

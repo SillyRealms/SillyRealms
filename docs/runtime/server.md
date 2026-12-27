@@ -6,13 +6,15 @@
 
 ## 应用更新
 
-启动选项 update 由可信宿主注入。正式 Web、桌面和 Android 入口在 ready 后启动一次检查，独立于插件的检查周期。未配置的嵌入服务不注册此模块。管理页 GET /api/v1/app-update 读取本地状态，wait=1 等待已在途检查。POST /api/v1/app-update/check 接受空 JSON 对象，合并并发检查。每个 POST 必须来自管理端 Origin，拒绝会话绑定。仅有验证公钥和安装器的原生入口注册 upgrade 与 cancel 两个子路径。前者接收 candidate 和 requestId，后者仅接收进行中下载的 task。客户端无法注入地址和安装路径。
+启动选项 update 由可信宿主注入。配置公钥与安装能力的桌面和 Android 入口在 ready 后启动一次检查。Web 只返回本地版本。原生应用更新检查独立于插件的检查周期。未配置的嵌入服务不注册此模块。管理页 GET /api/v1/app-update 读取本地状态，wait=1 等待已在途检查。POST /api/v1/app-update/check 接受空 JSON 对象，合并并发检查。每个 POST 必须来自管理端 Origin，拒绝会话绑定。仅有验证公钥和安装器的原生入口注册 upgrade 与 cancel 两个子路径。前者接收 candidate、requestId 和可选的 open，后者仅接收进行中下载的 task。客户端无法注入地址和安装路径。
 
-状态从 checking 进入 empty、current、available 或 failed。用户确认后进入 downloading、preparing、installing。取消下载回到 available。交接失败恢复原服务的写入。进程重启后由宿主报告实际安装版本，重新选择候选。安装权限与插件及世界发布接口独立。
+状态从 checking 进入 empty、current、available 或 failed。用户确认后进入 downloading、preparing、installing。桌面手动安装下载后停在 downloaded。再次提交同一候选、新 requestId 和 open=true 后重新核验版本、备份并交给系统打开。打开成功解除写入限制，只有新进程报告的版本才能确认升级。取消下载回到 available。交接失败恢复原服务的写入。进程重启后由宿主报告实际安装版本，重新选择候选。安装权限与插件及世界发布接口独立。
 
 ## 启动与访问
 
 服务通过 `@sillyrealms/server` 导出 `start`，接收绝对目录 dataRoot、凭据接口 credentials、不同的 webOrigin 和 stageOrigin，以及可选的 canAccessSession 和启动进度回调 progress。返回 fetch、ready、close。宿主监听成功后调用 ready() 启动异步检查。进程入口 `apps/server/dist/main/launch.js` 从 SR_DATA_ROOT、SR_WEB_ORIGIN、SR_STAGE_ORIGIN、SR_PORT 读取配置，仅监听 127.0.0.1。进程凭据实现面向 macOS，其他系统由宿主注入。
+
+嵌入式启动回调使用 [LaunchPhase](../../packages/contracts/src/native.ts)。依次报告 `workspace`、`themes`、`plugins`。仅有对应待办时报告 `preinstall`（插件）和 `content`（世界）。已启动查新的原生宿主收到 `updates` 后直接继续交接。`ready` 只代表服务可用，页面何时可操作见[原生开屏与恢复](../native-launch.md)。
 
 三个宿主都从服务端私有的 `dist/bootstrap/` 读取索引、模板和按需打开的归档。按以下顺序启动。
 

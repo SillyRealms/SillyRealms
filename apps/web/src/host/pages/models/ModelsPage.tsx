@@ -2,7 +2,7 @@ import {errorMessage} from '../../../ui/i18n/errors.js';
 import {useNotify} from '../../../ui/components/ui/Notifications.js';
 import {useTranslation} from 'react-i18next';
 import {useRef,useState} from 'react';
-import {useNavigate,useParams} from 'react-router-dom';
+import {Navigate,useNavigate,useParams} from 'react-router-dom';
 import {Check,KeyRound,LoaderCircle,Plus,Settings2,ShieldCheck,Star,Trash2} from 'lucide-react';
 import {WorkspaceItem} from '../../../ui/components/ui/WorkspaceItem.js';
 import {PageHeader} from '../../../ui/components/ui/PageHeader.js';
@@ -80,6 +80,7 @@ export function ModelsPage(){
   finally{pending.current=false;setBusy(false);}
  };
  const openCreate=()=>setDraft(modelDraft());
+ if(modelId&&detail.errorCode==='CONFIG_NOT_FOUND')return <Navigate to="/models" replace/>;
  return <section className={styles.page} data-model-workspace data-detail={!!modelId}>
   <PageHeader title={t('models:pageTitle')} actions={<Button variant="primary" icon={<Plus size={17}/>} disabled={busy} onClick={openCreate}>{t('addModel')}</Button>}/>
   <div className={styles.workspace}>

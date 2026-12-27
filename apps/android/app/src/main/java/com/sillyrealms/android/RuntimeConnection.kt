@@ -110,6 +110,7 @@ internal class RuntimeConnection(
 
     private inner class Binding : ServiceConnection {
         private var endpoint: IBinder? = null
+        private var watchId = 0L
 
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             if (binding !== this) return
@@ -121,6 +122,7 @@ internal class RuntimeConnection(
 
         fun watch() {
             val service = endpoint ?: return
+            val current = ++watchId
             val replies = Messenger(Handler(Looper.getMainLooper()) { msg ->
                 if (msg.what == INSTALL) {
                     try {
@@ -129,7 +131,7 @@ internal class RuntimeConnection(
                             .putExtras(msg.data).putExtra("reply", msg.replyTo))
                     } catch (_: Exception) { rejectInstall(msg.replyTo, msg.data.getString("task")) }
                 }
-                if (msg.what == STATUS && binding === this && endpoint === service) {
+                if (msg.what == STATUS && current == watchId && binding === this && endpoint === service) {
                     when (msg.data.getString("state")) {
                         "stopping" -> lost()
                         "progress" -> if (visible && state != State.READY) msg.data.getString("phase")?.let(progress)

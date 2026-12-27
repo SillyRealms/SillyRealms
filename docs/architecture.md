@@ -44,4 +44,6 @@ packages 下 contracts 定义共享数据，sr-sdk 和 sr-plugin-sdk 分别面�
 
 ## 发行与初始化
 
+[品牌构建](../branding/README.md)从本仓库母版派生 Web 图标、字标、原生图标和离线开屏。桌面与 Android 共用同一 HTML。管理主文档与临时页面通过各自受限的消息通道向宿主报告状态，详见[首屏交接与恢复](native-launch.md)。
+
 [发行输入](../distribution/README.md)经构建工具校验后随服务端交付。宿主只负责提供工作区和显示启动进度。main 负责[启动顺序](runtime/server.md#启动与访问)，infra 负责应用资源访问和 SQLite 锁，platform/initialization 负责首次登记和恢复。主题统一从工作区 styles/themes 读取，阅读样式通过 styles/markdown 提供。主题归属由内部索引决定。预设模块负责模板和系统定义。插件和世界模块各自判定冲突、安装事实并提交。

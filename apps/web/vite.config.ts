@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {defineConfig,type Rollup} from 'vite';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -30,11 +31,24 @@ function chunk(id:string,frame:boolean){
 
 export default defineConfig(({mode})=>{
   const frame=mode==='frame';
+  const identity=JSON.parse(execFileSync(process.execPath,[
+    resolve(import.meta.dirname,'../../tools/release/build-branding.mjs'),
+  ],{encoding:'utf8'}));
   return {
+    define:{__SR_WORDMARKS__:JSON.stringify({cut:identity.cut,soft:identity.soft})},
     plugins:frame?[{name:'compiler-wasm',buildStart(){
       this.emitFile({type:'asset',fileName:'esbuild.wasm',source:readFileSync(resolve(import.meta.dirname,
         '../../packages/sr-ui-compiler/node_modules/esbuild-wasm/esbuild.wasm'))});
-    }}]:[],
+    }}]:[{
+      name:'sr-brand',
+      buildStart(){this.emitFile({type:'asset',fileName:'assets/favicon.svg',source:identity.favicon});},
+      configureServer(server){
+        server.middlewares.use('/assets/favicon.svg',(_req,res)=>{
+          res.setHeader('Content-Type','image/svg+xml');
+          res.end(identity.favicon);
+        });
+      },
+    }],
     build:{target:'es2022',outDir:frame?'dist/frame':'dist/host',rollupOptions:{
       input:frame?'frame.html':'index.html',
       onwarn(warning,report){if(!knownWarning(warning))report(warning);},

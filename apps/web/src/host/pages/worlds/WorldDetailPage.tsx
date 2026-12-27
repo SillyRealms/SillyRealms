@@ -10,7 +10,7 @@ import {useTranslation} from 'react-i18next';
 import {Button,IconButton} from '../../../ui/components/ui/Button.js';
 import {WorldComponentCache} from './WorldComponentCache.js';
 import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Link,useParams,useSearchParams} from 'react-router-dom';
+import {Link,Navigate,useParams,useSearchParams} from 'react-router-dom';
 import {ChevronLeft,ChevronRight} from 'lucide-react';
 import {WorldPresentation} from './WorldPresentation.js';
 import {presentationPreview} from './preview-cache.js';
@@ -158,6 +158,7 @@ export function WorldDetailPage(){
     }
     saved({...current,currentVersion:view.currentVersion,latestVersion:view.latestVersion,updateStatus:view.updateStatus});
   };
+  if(resource.errorCode==='WORLD_NOT_FOUND')return <Navigate to="/worlds" replace/>;
   if(!world)return <div className={styles.overview}>
    <PageHeader title={t('worlds')}/>
    {resource.error?<><ErrorNotice message={resource.error} onRetry={resource.reload}/> <Link to={libraryReturn(query.get('library'))}>{t('backToWorlds')}</Link></>:<Loading text={t('loadingWorlds')}/>}

@@ -33,11 +33,12 @@ export function VersionRow({busy}:{busy:boolean}){
   const active=!!view?.task;
   const locked=phase==='preparing'||phase==='installing';
   const checking=phase==='checking';
+  const downloaded=phase==='downloaded';
   const open=!!target&&(opened===target.id||active);
   useEffect(()=>{if(!target||target.id!==opened)setOpened(undefined);},[target?.id,opened]);
   const error=offline?t('updateErrors.network'):view?.error?t('updateErrors.'+view.error):'';
   const detail=!view?.installable?t(view?.platform==='web'?'updateWeb':'updateInternal'):
-    busy?t('updateErrors.busy'):t(view.platform==='android-arm64'?'updateAndroid':'updateDesktop');
+    busy?t('updateErrors.busy'):target?.manual?t('manualInstaller'):t(view.platform==='android-arm64'?'updateAndroid':'updateDesktop');
   const date=target&&Number.isFinite(Date.parse(target.published))?
     new Date(target.published).toLocaleDateString(i18n.language,{year:'numeric',month:'short',day:'numeric'}):'';
   const close=async()=>{
@@ -60,8 +61,8 @@ export function VersionRow({busy}:{busy:boolean}){
       <span className={styles.number}>{view?'v'+view.version:'—'}</span>
       {target&&<Button variant="secondary" size="compact" className={styles.badge} aria-haspopup="dialog"
         onClick={()=>setOpened(target.id)}>{t('newVersion')}</Button>}
-      <Button variant="text" size="compact" className={styles.check} disabled={active||posting||checking}
-        loading={checking||posting&&!active} onClick={()=>void updates.check()}>{t('checkUpdates')}</Button>
+      {view?.installable&&<Button variant="text" size="compact" className={styles.check} disabled={active||posting||checking}
+        loading={checking||posting&&!active} onClick={()=>void updates.check()}>{t('checkUpdates')}</Button>}
     </div>
     <div role="status" className={styles.status}>
       {error||manual&&!posting&&(phase==='current'?t('upToDate'):phase==='empty'?t('noRelease'):'')}
@@ -71,7 +72,9 @@ export function VersionRow({busy}:{busy:boolean}){
       onClose={()=>setOpened(undefined)} footer={<div className={styles.actions}>
         <Button variant="secondary" disabled={locked||posting} onClick={()=>void close()}>{t('updateLater')}</Button>
         <Button variant="primary" disabled={!view?.installable||active||busy||posting||checking}
-          loading={posting||active} onClick={()=>void updates.upgrade(target.id)}>{t('upgradeNow')}</Button>
+          loading={posting||active} onClick={()=>void updates.upgrade(target.id,downloaded).then(result=>{
+            if(downloaded&&result?.task)setOpened(undefined);
+          })}>{t(downloaded?'openInstaller':target.manual?'downloadInstaller':'upgradeNow')}</Button>
       </div>}>
       <div className={styles.meta}>{[date,target.size&&mb(target.size)].filter(Boolean).join('  ·  ')}</div>
       <Notes text={target.notes.trim()||t('noNotes')}/>

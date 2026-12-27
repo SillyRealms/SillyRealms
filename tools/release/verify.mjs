@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {buildBranding,webBrand} from './build-branding.mjs';
 import {emitResources} from './build-resources.mjs';
 import {tmpdir} from 'node:os';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';
@@ -16,6 +17,18 @@ const owns=path=>assert.ok(artifacts[path],path);
 const dist='apps/server/dist/bootstrap/';
 const fresh=await mkdtemp(join(tmpdir(),'sr-verify-'));
 try{
+  assert.equal(await readFile('apps/web/dist/host/assets/favicon.svg','utf8'),webBrand().logo.source);
+  for(const target of ['desktop','android']){
+    const desktop=target==='desktop';
+    const build=resolve('apps',target,desktop?'dist':'build');
+    if(!process.argv.slice(2).some(path=>resolve(path)===join(build,'content')))continue;
+    const brand=join(fresh,target);
+    buildBranding(target,brand);
+    for(const name of await files(brand)){
+      assert.equal(await digest(join(brand,name)),await digest(join(build,desktop?'app':'branding',name)),name);
+    }
+    await rm(brand,{recursive:true});
+  }
   await emitResources(resolve('distribution'),fresh);
   const names=await files(fresh);
   assert.deepEqual(await files(dist),names);

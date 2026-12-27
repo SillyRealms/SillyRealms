@@ -4,7 +4,7 @@ import {PluginInstall} from './PluginInstall.js';
 import {watchPlugins} from '../../client/plugins.js';
 import {errorMessage} from '../../../ui/i18n/errors.js';
 import { CircleArrowUp, Copy, LockKeyhole, Trash2 } from 'lucide-react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../../ui/components/ui/Notifications.js';
 import { useTabIndicator } from '../../../ui/components/ui/useTabIndicator.js';
@@ -103,6 +103,7 @@ export function PluginsPage() {
   const locale = currentLocale();
   const items = (catalog.value?.items ?? []).map(plugin => ({ ...plugin, ...pluginDisplayText(plugin, locale) }));
   const selected = publisher ? items.find(p => p.id === publisher+'/'+name) : wide ? items[0] : undefined;
+  if (publisher && catalog.value && !selected) return <Navigate to="/plugins" replace/>;
   const title = selected?.name;
   const github = selected?.github;
   const updateVersion = github?.status==='available' ? github.version : undefined;

@@ -1,0 +1,7 @@
+<resources>
+    <style name="SRLaunch" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sr_base</item>
+        <item name="android:statusBarColor">@color/sr_base</item>
+        <item name="android:navigationBarColor">@color/sr_base</item>
+    </style>
+</resources>

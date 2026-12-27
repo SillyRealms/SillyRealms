@@ -22,8 +22,8 @@ export function updateRoutes(api:Hono,updates:ReturnType<typeof createUpdates>,o
   });
   if(!updates.installable)return;
   api.post(base+'/upgrade',async c=>{
-    const {candidate,requestId}=z.strictObject({candidate:z.string().min(1),requestId:z.uuid()}).parse(await body(c));
-    return ok(updates.upgrade(candidate,requestId));
+    const {candidate,requestId,open}=z.strictObject({candidate:z.string().min(1),requestId:z.uuid(),open:z.boolean().optional()}).parse(await body(c));
+    return ok(updates.upgrade(candidate,requestId,open));
   });
   api.post(base+'/cancel',async c=>{
     const {task}=z.strictObject({task:z.uuid()}).parse(await body(c));

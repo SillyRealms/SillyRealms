@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'apps/**'
+      - 'branding/**'
       - 'packages/**'
       - 'tools/**'
       - 'distribution/**'
@@ -39,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "$BETA_TAG" ]]; then
-            [[ "$BETA_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]] || exit 1
+            [[ "$BETA_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta(\.[1-9][0-9]*)?$ ]] || exit 1
             echo "RELEASE_TAG=$BETA_TAG" >> "$GITHUB_ENV"
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
@@ -67,10 +68,12 @@ jobs:
       - run: node --test tests/native/desktop.test.mjs
       - run: node tools/release/verify.mjs apps/desktop/dist/content
       - name: Package internal or beta build
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.ref_name, '-beta.'))
+        env:
+          SR_UPDATE_PUBLIC_KEY: ${{ (github.event_name == 'push' || inputs.beta_tag != '') && vars.SR_UPDATE_PUBLIC_KEY || '' }}
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (endsWith(github.ref_name, '-beta') || contains(github.ref_name, '-beta.')))
         run: node apps/desktop/scripts/package.mjs ${{ matrix.platform }} ${{ matrix.arch }}
       - name: Package signed release
-        if: github.event_name == 'push' && !contains(github.ref_name, '-beta.')
+        if: github.event_name == 'push' && !(endsWith(github.ref_name, '-beta') || contains(github.ref_name, '-beta.'))
         env:
           SR_RELEASE_SIGNED: 'true'
           SR_UPDATE_PUBLIC_KEY: ${{ vars.SR_UPDATE_PUBLIC_KEY }}
@@ -82,13 +85,13 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'darwin' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
         run: node apps/desktop/scripts/package.mjs ${{ matrix.platform }} ${{ matrix.arch }}
       - name: Verify public macOS signature and notarization
-        if: github.event_name == 'push' && !contains(github.ref_name, '-beta.') && runner.os == 'macOS'
+        if: github.event_name == 'push' && !(endsWith(github.ref_name, '-beta') || contains(github.ref_name, '-beta.')) && runner.os == 'macOS'
         run: |
           bundle=$(find apps/desktop/dist/packages -maxdepth 2 -name SillyRealms.app)
           codesign --verify --deep --strict "$bundle"
           xcrun stapler validate "$bundle"
       - name: Verify public Windows signature
-        if: github.event_name == 'push' && !contains(github.ref_name, '-beta.') && runner.os == 'Windows'
+        if: github.event_name == 'push' && !(endsWith(github.ref_name, '-beta') || contains(github.ref_name, '-beta.')) && runner.os == 'Windows'
         shell: pwsh
         run: |
           $installer = Get-ChildItem apps/desktop/dist/packages/SillyRealms-*.exe

@@ -18,6 +18,7 @@ async function stop(code: number) {
 }
 
 parent.on('message', ({ data }: { data: Control & {parentPid:number} }) => {
+  if(data.type==='installerOpened')return updates.opened(data.task);
   if(data.type==='installFailed')return updates.failed(data);
   if (data.type === 'result') return vault.receive(data);
   if (data.type === 'stop') return void stop(0);

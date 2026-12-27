@@ -1,0 +1,12 @@
+{
+  "logoScale": 0.7,
+  "scale": 0.39,
+  "restoreScale": 0.75,
+  "particleCount": 3150,
+  "gatherMs": 960,
+  "radius": 22,
+  "scatterDistance": 58,
+  "interactionSpeed": 1.6,
+  "scatterStrength": 0.64,
+  "returnMs": 2560
+}

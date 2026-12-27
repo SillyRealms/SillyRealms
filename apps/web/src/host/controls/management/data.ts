@@ -37,7 +37,8 @@ export function useResource<T>(path:string|null, revision=0, load:(path:string, 
   },[path,revision,attempt,load]);
   const reload=useCallback(()=>setAttempt(n=>n+1),[]);
   const replace=useCallback((result:T)=>{controller.current?.abort();setValue(result);setError('');setLoading(false);},[]);
-  return {value:loadedPath===path?value:null,error:loadedPath===path?errorMessage(error,'errors:loadFailed'):'',loading:loadedPath!==path||loading,reload,replace};
+  const errorCode=loadedPath===path&&error instanceof ApiError?error.errorCode:undefined;
+  return {errorCode,value:loadedPath===path?value:null,error:loadedPath===path?errorMessage(error,'errors:loadFailed'):'',loading:loadedPath!==path||loading,reload,replace};
 }
 
 const itemId = (item:{id:string}) => item.id;

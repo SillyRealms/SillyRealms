@@ -19,7 +19,7 @@ test('desktop starts without project data, mounts the stage and releases both po
   try{
     assert.equal(await app.evaluate(({app})=>app.getName()),'SillyRealms');
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
-    // A slow first launch may briefly display a separate progress window.
+    // The launch renderer is a child view of the single business window.
     const deadline=Date.now()+20000;
     const main=()=>app.windows().find(page=>page.url().startsWith(webOrigin+'/'));
     while(!main()&&Date.now()<deadline)await delay(50);
@@ -35,6 +35,8 @@ test('desktop starts without project data, mounts the stage and releases both po
     const frame=page.frameLocator('iframe[title="会话舞台"]');
     await frame.getByLabel('输入消息').fill('明天再来');
     assert.ok(await page.evaluate(()=>!!window.SRDesktopSpeech));
+    assert.deepEqual(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().map(w=>w.contentView.children.length)),[0]);
+    assert.equal(await frame.locator('body').evaluate(()=>typeof window.SRDesktopLaunch),'undefined');
     assert.equal(await frame.locator('body').evaluate(()=>typeof window.SRDesktopSpeech),'undefined');
     assert.equal((await fetch(webOrigin+'/api/v1/deployment')).status,403);
     assert.equal(await page.evaluate(async()=> (await fetch('/api/v1/worlds')).status),200);
@@ -57,6 +59,24 @@ test('desktop starts without project data, mounts the stage and releases both po
       const web=BrowserWindow.getAllWindows()[0].webContents;
       return web.session.getPermissionCheckHandler?.()??web.getLastWebPreferences().sandbox;
     }),true);
+    if(process.platform==='darwin'){
+      // Closing the last macOS window keeps the service alive. Reopen the last trusted route.
+      await page.evaluate(()=>{location.hash='/models';});
+      await page.waitForURL('**/#/models');
+      const opening=app.waitForEvent("window",{timeout:12000});
+      await app.evaluate(({BrowserWindow,app})=>{
+        const window=BrowserWindow.getAllWindows()[0];
+        window.destroy();
+        app.emit('activate');
+      });
+      const reopened=await opening;
+      await reopened.waitForURL('**/#/models',{timeout:12000});
+      await reopened.locator('[data-model-workspace]').waitFor({timeout:12000});
+      const until=Date.now()+3000;
+      const count=()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.length);
+      while(await count()&&Date.now()<until)await delay(50);
+      assert.equal(await count(),0);
+    }
   }finally{await app.close();}
   for(const url of [webOrigin,stageOrigin])await assert.rejects(fetch(url));
 });
