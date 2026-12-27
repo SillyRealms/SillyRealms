@@ -24,7 +24,10 @@ it('loads both driving lessons with their bundled scene and restores saved selec
 
 it('unmounts the driving overlay without stopping the accepted turn, draft or platform dictation',async()=>{
   const {page,frame,enter,call,requests,model,errors}=await browser(['hold']);
-  page.setDefaultTimeout(20000);
+  // Keep the actual WebGL scene and layout, but reduce GPU work under SwiftShader.
+  await page.addInitScript(()=>Object.defineProperty(window,'devicePixelRatio',{value:0.4}));
+  const timing={timeout:30000};
+  page.setDefaultTimeout(timing.timeout);
   await page.addInitScript(`window.SpeechRecognition=class{
     start(){window.finish=()=>this.onresult?.({results:[[{transcript:'慢一点'}]]})}
     abort(){window.finish=null}
@@ -45,9 +48,11 @@ it('unmounts the driving overlay without stopping the accepted turn, draft or pl
   await start.waitFor();
   await start.press('Enter');
   await picker.waitFor({state:'hidden'});
-  await draft.fill('提醒小禾');await draft.press('Control+Enter');
+  await draft.fill('提醒小禾');
+  await expect.poll(()=>draft.textContent(),timing).toContain('提醒小禾');
+  await draft.press('Control+Enter');
   try{
-    await expect.poll(()=>model.requests.length).toBe(1);
+    await expect.poll(()=>model.requests.length,timing).toBe(1);
     const before=await call(session);
     expect(before.main.activeRun).toBeTruthy();
     await draft.fill('下一句');
@@ -59,12 +64,12 @@ it('unmounts the driving overlay without stopping the accepted turn, draft or pl
     expect(await draft.getAttribute('data-original')).toBe('true');
     expect(await draft.textContent()).toContain('下一句');
   }finally{model.release();}
-  await expect.poll(async()=>(await call(session)).main.activeRun).toBeNull();
+  await expect.poll(async()=>(await call(session)).main.activeRun,timing).toBeNull();
   const queries=()=>requests.filter(r=>r.path===session+'/world/state/query').length;
   const previous=queries();
   await toggle.press('Enter');
   await scene.waitFor();
-  await expect.poll(queries).toBeGreaterThan(previous);
+  await expect.poll(queries,timing).toBeGreaterThan(previous);
   const panel=page.getByRole('button',{name:'会话面板',exact:true});
   await panel.press('Enter');
   await frame.getByLabel('开始语音输入').press('Enter');
@@ -73,11 +78,11 @@ it('unmounts the driving overlay without stopping the accepted turn, draft or pl
   await toggle.press('Enter');
   await scene.waitFor({state:'detached'});
   await page.evaluate('window.finish()');
-  await expect.poll(()=>draft.textContent()).toContain('慢一点');
+  await expect.poll(()=>draft.textContent(),timing).toContain('慢一点');
   expect(model.requests).toHaveLength(1);
   expect(requests.filter(r=>r.path.endsWith('/stop'))).toHaveLength(0);
   expect(errors).toEqual([]);
-},90000);
+},150000);
 
 
 const ledger=`
