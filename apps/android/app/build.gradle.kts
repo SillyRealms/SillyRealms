@@ -45,6 +45,7 @@ val identifyRuntime by tasks.registering {
     }
 }
 android {
+    buildFeatures { buildConfig = true }
     namespace = "com.sillyrealms.android"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
@@ -54,8 +55,9 @@ android {
         minSdk = 28
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 4
-        versionName = "0.1.0"
+        buildConfigField("String", "UPDATE_KEY", "\"\"")
+        versionCode = 5
+        versionName = "0.1.1-beta.1"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DSR_NODE_HOME=${nodeSdk.get()}") } }
     }
@@ -71,6 +73,14 @@ android {
         }
     }
     buildTypes {
+        create("direct") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.findByName("beta")
+            val key = providers.environmentVariable("SR_UPDATE_PUBLIC_KEY").orNull.orEmpty()
+            require(key.matches(Regex("[a-zA-Z0-9+/=]*")))
+            buildConfigField("String", "UPDATE_KEY", "\"" + key + "\"")
+            matchingFallbacks += "release"
+        }
         create("internal") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.findByName("beta") ?: signingConfigs.getByName("debug")

@@ -1,6 +1,6 @@
 import type {RunView,Message,ToolView,BudgetFailure} from '@sillyrealms/contracts/session-events';
 import type {Assistant} from '../../agent/history.js';
-import type {Row,RunRow} from '../types.js';
+import type {ReadingRow,RunRow} from '../types.js';
 
 export function failure(checkpoint:string|null):BudgetFailure|undefined {
   const entry=checkpoint&&JSON.parse(checkpoint)?.diagnostics?.overflow;
@@ -11,9 +11,16 @@ export function failure(checkpoint:string|null):BudgetFailure|undefined {
   return {phase:trigger,inputLimit,excessTokens:excess,estimatedInput:inputLimit+excess,fixedTokens,nodes,
     kind:fixedTokens>inputLimit?'fixed':entry.kind??'boundary'};
 }
-export function presentation(threadId:string,row:RunRow,entries:Row[]):RunView {
+export function presentation(threadId:string,row:RunRow,entries:ReadingRow[]):RunView {
   const messages:Message[]=[],tools=new Map<string,ToolView>();
   for(const e of entries) {
+    if(e.role==='toolResult') {
+      const {assistantEntryId,order,display,status}=JSON.parse(e.ext_data).tool;
+      const key=JSON.stringify([assistantEntryId,order]);
+      const prior=tools.get(key);
+      if(prior) tools.set(key,{...prior,status,resultEntryId:e.id,label:display?.label??prior.label,summary:display?.summary??''});
+      continue;
+    }
     const {message}=JSON.parse(e.payload);
     const base={id:e.id,timestamp:e.timestamp};
     if(e.role==='user') messages.push({...base,role:'user',content:message.content,status:'complete'});
@@ -24,15 +31,9 @@ export function presentation(threadId:string,row:RunRow,entries:Row[]):RunView {
       messages.push({...base,role:'assistant',content,status:e.status as 'streaming'|'complete'|'partial',
         ...(reasoning&&{reasoning_content:reasoning})});
       if(e.status==='complete') blocks.filter(v=>v.type==='toolCall').forEach((v,order)=>{
-        tools.set(JSON.stringify([e.id,v.id]),{assistantEntryId:e.id,assistantSeq:e.seq,afterMessageId:e.id,
+        tools.set(JSON.stringify([e.id,order]),{assistantEntryId:e.id,assistantSeq:e.seq,afterMessageId:e.id,
           toolCallId:v.id,order,label:v.name,summary:'',status:'running'});
       });
-    }
-    if(e.role==='toolResult') {
-      const {assistantEntryId,display,status}=JSON.parse(e.ext_data).tool;
-      const key=JSON.stringify([assistantEntryId,message.toolCallId]);
-      const prior=tools.get(key);
-      if(prior) tools.set(key,{...prior,status,resultEntryId:e.id,label:display?.label??prior.label,summary:display?.summary??''});
     }
   }
   const budgetFailure=failure(row.context_checkpoint_json);

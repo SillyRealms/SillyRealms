@@ -36,7 +36,7 @@ const query=z.strictObject({ids:z.array(z.string().refine(s=>!!s.trim())).min(1)
 export function reader(items:Material[]):ToolCandidate[] {
   if(!items.length)return [];
   const byId=new Map(items.map(i=>[i.id,i]));
-  if(byId.size!==items.length||items.some(i=>i.kind!=='lorebook'||!i.load?.description?.trim()||i.load.mode!=='on_demand'))throw Error('BAD_CATALOG');
+  if(byId.size!==items.length||items.some(i=>i.kind!=='lorebook'||!i.load?.description?.trim()||i.load.mode!=='onDemand'))throw Error('BAD_CATALOG');
   const catalog=items.map(({id,name,load})=>({id,name,description:load!.description}));
   function result(raw:unknown):ToolResult{
     const {ids}=query.parse(raw);

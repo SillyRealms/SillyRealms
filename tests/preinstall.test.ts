@@ -2,14 +2,14 @@ import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,it,onTestFinished,vi} from 'vitest';
-import {start} from '@sillyrealms/server';
+import {start} from './fixtures/server.js';
 import {launch} from './fixtures/server.js';
 import {archive,releases} from './fixtures/plugins/github.js';
 
 async function fixture(){
-  const options=await launch(),dir=join(options.distributionRoot,'preinstalled');
-  await mkdir(dir);
-  const path=join(options.distributionRoot,'manifest.json');
+  const options=await launch(),dir=join(options.assetRoot,'preinstall/plugins');
+  await mkdir(dir,{recursive:true});
+  const path=join(options.assetRoot,'index.json');
   const base=JSON.parse(await readFile(path,'utf8'));
   async function snapshot(name:string,version='1.0.0'){
     const id='alice/'+name,file=name+'.zip';
@@ -52,17 +52,17 @@ it.each([false,true])('seeds GitHub once per ID, respects uninstall (clear=%s) a
   await second.call('/'+id+'/uninstall',{installationRevision:saved[0].installationRevision,deleteData});
   await second.close();
   const extra=await snapshot('extra'),third=await boot(newer,extra);
-  expect(await third.list()).toMatchObject([{id:extra.id,source:'github'}]);
+  expect(await third.list()).toEqual([]);
   expect(requests).toEqual([]);
   state.version='0.9.0';
   const preview=await third.call('/inspect',{url});
   expect(preview).toMatchObject({operation:'install',previous:null,versionChange:0,retainedData:!deleteData});
   expect(JSON.stringify(preview)).not.toContain('1.0.0');
   await third.call('/install',{installId:preview.installId});
-  expect(await third.list()).toMatchObject([{id,version:'0.9.0',enabled:true,source:'github'},{id:extra.id}]);
+  expect(await third.list()).toMatchObject([{id,version:'0.9.0',enabled:true,source:'github'}]);
   await third.close();
   const fourth=await boot(newer);
-  expect(await fourth.list()).toMatchObject([{id,version:'0.9.0'},{id:extra.id}]);
+  expect(await fourth.list()).toMatchObject([{id,version:'0.9.0'}]);
 });
 
 it('isolates invalid snapshots, retries on repair and never replaces a user ZIP',async()=>{

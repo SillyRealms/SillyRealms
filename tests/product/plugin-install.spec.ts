@@ -23,7 +23,7 @@ async function checkReview(dialog:Locator,source:'local'|'github',incoming:strin
 it('opens the GitHub review before publication, preserves the selected target, and confirms an upgrade',async()=>{
   const {state,url,requests}=releases('sillyrealms/vn');
   state.fullName='SillyRealms/VN';
-  const {page,webOrigin,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   await page.goto(webOrigin+'/#/plugins');
   const initial=(await call('/plugins')).items.length;
   const dialog=page.getByRole('dialog');
@@ -198,7 +198,7 @@ it('keeps the general risk notice without an extra cost line for completion hook
 },20000);
 
 it('shows only a header action for a compatible upgrade and waits for the user before fetching details',async()=>{
-  const {page,webOrigin,errors,requests}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,errors,requests}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const row={id:'demo/memory',name:'Memory',source:'github',enabled:true,version:'1.2.0',
     github:{repository:'demo/memory',commit:'a'.repeat(40),version:'1.3.0',checkedAt:Date.now(),status:'available'}};
   await page.route('**/api/v1/plugins/updates',route=>route.fulfill({contentType:'text/event-stream',
@@ -229,7 +229,7 @@ it.each([
   {locale:'en',width:390,theme:'neutral-gray',install:'Install plugin',zip:'Local ZIP',next:'Next'},
   {locale:'ja',width:340,theme:'warm-white',install:'プラグインをインストール',zip:'ローカル ZIP',next:'次へ'},
 ])('keeps the version action and installer usable at $width px in $locale',async({locale,width,theme,install,zip,next})=>{
-  const {page,webOrigin,call,requests,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,call,requests,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   await call('/app-settings','PATCH',{locale});
   await page.setViewportSize({width,height:800});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
@@ -275,7 +275,7 @@ it.each([
 },30000);
 
 it('keeps removal available for a GitHub installation without a valid repository binding',async()=>{
-  const {page,webOrigin,errors,requests}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,errors,requests}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const plugin={id:'demo/legacy',source:'github',version:'1.0.0',enabled:true,installationRevision:'6ad10714-8454-4e7a-8009-c64e90a4ec26',
     error:'GITHUB_PLUGIN_ID_MISMATCH',instanceId:null,manifest:null};
   await page.route('**/api/v1/plugins',route=>route.fulfill({json:{success:true,data:{items:[plugin]}}}));

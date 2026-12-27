@@ -3,7 +3,7 @@ import {buffer} from 'node:stream/consumers';
 import type {appearance} from '../../platform/appearance/index.js';
 import {id,upload} from '../request.js';
 import {ok} from '../response.js';
-export function appearanceRoutes(api:Hono,service:Omit<ReturnType<typeof appearance>,'initialize'>){
+export function appearanceRoutes(api:Hono,service:ReturnType<typeof appearance>){
   api.get('/themes',()=>ok(service.list()));
   api.post('/themes/import',async c=>{
     const {bytes,name}=await upload(c);

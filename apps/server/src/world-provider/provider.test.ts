@@ -23,8 +23,8 @@ it('keeps card declarations intact when their slot names collide with the built-
 });
 
 const entry:Material={kind:'character',name:'A',id:'x',prompt:'text',
-  load:{mode:'on_mention',keyword_logic:'all',keywords:['Test','here'],exclude_keywords:['blocked']}};
-const lore:Material={kind:'lorebook',id:'x',name:'Library',prompt:'text',load:{mode:'on_demand',description:'Hint'}};
+  load:{mode:'onMention',keywordLogic:'all',keywords:['Test','here'],excludeKeywords:['blocked']}};
+const lore:Material={kind:'lorebook',id:'x',name:'Library',prompt:'text',load:{mode:'onDemand',description:'Hint'}};
 const signal=new AbortController().signal;
 function scope(texts:string[],pages:FullEntry[][]=[]){
   const recent=vi.fn(()=>texts.map((content,i)=>({role:'assistant' as const,content,runId:'r',entryId:String(i),timestamp:1})));
@@ -72,8 +72,8 @@ it('validates against the actual catalog, rejects invented results and propagate
   expect(()=>tool.execute({...args,extra:1},signal,'c')).toThrow();
 });
 it('projects state field metadata, preserving missing, null, false and zero and omitting asset paths',()=>{
-  const user={name:'Alice',id:'u',user_selectable:true};
-  const data={name:'demo',id:'demo',characters:[user],openings:[],publication:{authors:[],release:{version:'1',published_at:'x',notes:''}},
+  const user={name:'Alice',id:'u',userSelectable:true};
+  const data={name:'demo',id:'demo',characters:[user],openings:[],publication:{authors:[],release:{version:'1',publishedAt:'x',notes:''}},
     resources:[{type:'image',items:[{id:'x',asset:'private',prompt:'show'}]}],
     state:{session:['a','b','c','d'].map(id=>({type:'json' as const,id,description:'{{user.name}}',rules:{[id]:'{{user.name}}'},value:null}))}};
   const snapshot:WorldSnapshot={data,user,openingId:'first',revision:1,state:{global:{},session:{a:null,b:false,c:0}}};

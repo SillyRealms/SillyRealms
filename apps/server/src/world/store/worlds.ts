@@ -7,11 +7,11 @@ type Summary=Position & Pick<Content,'name'|'publication'> & {cover:string|null;
   coverMosaicEnabled:boolean;sessionCount:number;updateSourceId:string|null;tags:string[]};
 const json=(x:unknown)=>x==null?null:JSON.stringify(x);
 function metadata(d:Content,id:string){
-  return [JSON.stringify(d.publication),d.publication.update_url&&d.id!==id?d.id:null,json(d.presentation),d.cover??null,
+  return [JSON.stringify(d.publication),d.publication.updateUrl&&d.id!==id?d.id:null,json(d.presentation),d.cover??null,
     JSON.stringify(d.characters),JSON.stringify(d.openings),json(d.lorebook),json(d.state),json(d.ui),json(d.resources),json(d.extensions)];
 }
 const summary=`SELECT w.id,w.name,w.cover,w.revision,w.publication_json,w.created_at,w.updated_at,w.update_source_id,
-  json_type(w.extensions_json,'$.cover_mosaic_enabled')='true' AS mosaic,
+  json_type(w.extensions_json,'$.coverMosaicEnabled')='true' AS mosaic,
   (SELECT count(*) FROM world_sessions WHERE world_id=w.id) AS saves FROM worlds w`;
 
 export function worlds(db:Storage) {
@@ -59,7 +59,7 @@ export function worlds(db:Storage) {
       const raw=row[k+'_json'];
       if(raw!=null) data[k==='state_definition'?'state':k]=JSON.parse(String(raw));
     }
-    return {spec_version:row.spec_version,data} as WorldCard;
+    return {specVersion:row.spec_version,data} as WorldCard;
   }
   function presentation(id:string) {
     const row=db.prepare(`SELECT revision,name,cover,ui_json,resources_json,
@@ -83,20 +83,20 @@ export function worlds(db:Storage) {
     const now=Date.now(),d=card.data;
     db.prepare(`INSERT INTO worlds(id,spec_version,name,publication_json,update_source_id,presentation_json,cover,
       characters_json,openings_json,lorebook_json,state_definition_json,ui_json,resources_json,extensions_json,state,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,card.spec_version,d.name,...metadata(d,id),JSON.stringify(state),now,now);
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,card.specVersion,d.name,...metadata(d,id),JSON.stringify(state),now,now);
     setTags(id,d.tags??[]);
   }
   function replace(current:Summary,card:WorldCard) {
     const d=card.data;
-    const fields=metadata({...d,extensions:{...d.extensions,cover_mosaic_enabled:current.coverMosaicEnabled}},current.id);
+    const fields=metadata({...d,extensions:{...d.extensions,coverMosaicEnabled:current.coverMosaicEnabled}},current.id);
     if(!db.prepare(`UPDATE worlds SET spec_version=?,publication_json=?,update_source_id=?,presentation_json=?,cover=?,
       characters_json=?,openings_json=?,lorebook_json=?,state_definition_json=?,ui_json=?,resources_json=?,extensions_json=?,
-      revision=revision+1,updated_at=? WHERE id=? AND revision=?`).run(card.spec_version,...fields,Date.now(),current.id,current.revision).changes)
+      revision=revision+1,updated_at=? WHERE id=? AND revision=?`).run(card.specVersion,...fields,Date.now(),current.id,current.revision).changes)
       throw Error('WORLD_CONFLICT');
   }
   function patch(id:string,revision:number,name:string,mosaic:boolean|undefined,labels:string[]|undefined){
     if(!db.prepare(`UPDATE worlds SET revision=revision+1,name=?,extensions_json=CASE WHEN ? IS NULL THEN extensions_json
-      ELSE json_set(coalesce(extensions_json,'{}'),'$.cover_mosaic_enabled',json(?)) END, updated_at=? WHERE id=? AND revision=?`)
+      ELSE json_set(coalesce(extensions_json,'{}'),'$.coverMosaicEnabled',json(?)) END, updated_at=? WHERE id=? AND revision=?`)
       .run(name,json(mosaic),json(mosaic),Date.now(),id,revision).changes) throw Error('WORLD_CONFLICT');
     if(labels) setTags(id,labels);
     return get(id);

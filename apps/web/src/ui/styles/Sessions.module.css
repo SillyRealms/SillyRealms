@@ -48,7 +48,8 @@
   @keyframes composer-reveal{from{opacity:0}}
 }
 .composerButtons{display:flex;width:max-content;align-items:center;gap:var(--control-gap);padding:2px;margin-bottom:var(--space-1);pointer-events:auto;scrollbar-width:thin}
-.composerButtons:empty{display:none}
+/* A command-only contribution leaves its wrapper empty. */
+.composerButtons:not(:has(> :not(:empty))){display:none}
 :global(:where(.sr-composer-button)){height:var(--control-compact-height);max-width:100%;flex:none;padding:0 var(--space-3);border-radius:var(--radius-full);color:var(--text);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :global(:where(.sr-composer-button[aria-pressed="true"])){--composer-glass-edge:var(--accent);color:var(--accent)}
 :global(:where(.sr-composer-button:focus-visible)){outline:2px solid var(--focus);outline-offset:-2px}
@@ -151,11 +152,15 @@
 .commandMenu{position:absolute;z-index:5;bottom:calc(100% + 4px);inset-inline:0;max-height:min(320px,40dvh,var(--command-room,320px));overflow:auto;overscroll-behavior:contain;padding:6px;background:var(--surface-raised);color:var(--text);border:1px solid var(--stroke);border-radius:var(--radius-panel);box-shadow:var(--shadow-popover);pointer-events:auto}
 .commandMenu [role=group]+[role=group]{margin-top:6px;padding-top:6px;border-top:1px solid var(--stroke)}
 .commandMenu strong,.commandMenu>span{display:block;padding:4px 12px;color:var(--text-muted);font-size:12px;font-weight:var(--weight-medium)}
-:where(.commandMenu) button{display:flex;align-items:baseline;gap:8px;width:100%;min-height:var(--option-height,36px);padding:8px 12px;border:0;border-radius:var(--radius-item);text-align:start;font:inherit;font-size:14px;line-height:22px;color:inherit;background:transparent;cursor:pointer}
+:where(.commandMenu) button{display:flex;align-items:flex-start;gap:10px;width:100%;min-height:var(--option-height,36px);padding:8px 12px;border:0;border-radius:var(--radius-item);text-align:start;font:inherit;font-size:14px;line-height:22px;color:inherit;background:transparent;cursor:pointer}
 :where(.commandMenu) button:where([aria-selected=true]){background:var(--surface-hover)}
-.commandMenu button span{flex:none;max-width:100%;overflow-wrap:anywhere;font-weight:500}
-.commandMenu small{min-width:0;font-size:13px;color:var(--text-muted);overflow-wrap:anywhere}
-@media(max-width:480px){.commandMenu small{font-size:12px}}
+.commandText{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px}
+.commandText>span,.commandText small,.commandSource{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.commandText>span{flex:none;max-width:100%;font-weight:var(--weight-medium)}
+.commandText>span:not(:only-child){max-width:calc(100% - 8px)}
+.commandText small{min-width:0;font-size:13px;color:var(--text-muted)}
+.commandSource{flex:none;max-width:38%;box-sizing:border-box;margin-inline-start:auto;padding:1px 8px;border-radius:7px;background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text-muted);font-size:12px;line-height:20px;text-align:end}
+@media(max-width:480px){.commandText small{font-size:12px}}
 :where(.commandMenu) button:where([aria-disabled=true]){color:var(--text-muted)}
 @media(prefers-reduced-motion:no-preference){
   .commandMenu,.predictionPanel{animation:command-menu-in var(--motion-reveal,140ms) var(--ease-enter,ease-out)}

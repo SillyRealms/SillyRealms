@@ -19,8 +19,10 @@
     "test:product": "vitest run --no-file-parallelism tests/product",
     "android:assets": "pnpm build && pnpm --filter @sillyrealms/android bundle",
     "desktop:build": "pnpm build && pnpm --filter @sillyrealms/desktop bundle",
+    "web:package": "pnpm build && node tools/release/bundle-runtime.mjs web",
     "desktop:package": "pnpm desktop:build && pnpm --filter @sillyrealms/desktop package",
     "test:native": "node --test --test-concurrency 1 tests/native/*.test.mjs",
+    "release": "node tools/release/publish.mjs",
     "license:check": "node tools/release/licensing.mjs",
     "license:publish": "node tools/release/licensing.mjs --publish",
     "test:release": "node --test --test-concurrency 1 tools/release/*.test.mjs tests/release/*.test.mjs && vitest run --no-file-parallelism --reporter verbose tests/release/*.test.ts && node tools/release/verify.mjs"

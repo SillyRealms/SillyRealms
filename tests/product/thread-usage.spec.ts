@@ -5,7 +5,7 @@ import {card,choice} from '../fixtures/world.js';
 import {installZip,manifest,pack,script} from '../fixtures/plugins/index.js';
 
 it.each(['warm-white','neutral-gray'])('charts the latest request, last run and cumulative usage for the main thread in %s',async theme=>{
-  const {page,frame,call,setup,enter,requests,model,errors}=await browser(['ok','note','cached','ok','cached','missing','note','missing'],true,resolve('distribution/dist'));
+  const {page,frame,call,setup,enter,requests,model,errors}=await browser(['ok','note','cached','ok','cached','missing','note','missing'],true,resolve('apps/server/dist/bootstrap'));
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const {session,sessionId,runs}=await setup();
   await call(runs,'POST',{input:'first'});
@@ -176,7 +176,7 @@ it('opens system commands from the keyboard without consuming drafts or submitti
 it.each([
   ['zh-CN','用量','会话状态'],['ja','使用量','セッション状態'],['en','Usage','Session status'],
 ] as const)('fits localized panels above a multiline draft with reduced motion in %s',async(locale,usage,status)=>{
-  const {page,frame,webOrigin,setup,call,errors}=await browser([],false,resolve('distribution/dist'));
+  const {page,frame,webOrigin,setup,call,errors}=await browser([],false,resolve('apps/server/dist/bootstrap'));
   const {sessionId}=await setup();
   await call('/app-settings','PATCH',{locale});
   await page.setViewportSize({width:360,height:480});

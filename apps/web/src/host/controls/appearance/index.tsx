@@ -10,9 +10,6 @@ import {ErrorNotice} from '../../../ui/app/ui.js';
 import {LocaleContext} from '../../../ui/index.js';
 
 const catalog=styles(client);
-export function builtinTheme(mode:string){
-  return mode==='light'?{id:'warm-white',name:'暖白'}:{id:'neutral-gray',name:'中性灰'};
-}
 export async function importInterfaceTheme(file:File){
   const result=await catalog.install('themes',file) as {id:string;readingStyle?:{id:string}};
   updateSelection({id:result.id,...result.readingStyle&&{style:result.readingStyle.id}});
@@ -22,7 +19,7 @@ export async function deleteInterfaceTheme(id:string,fallback:string){
   await catalog.remove('themes',id);
   updateSelection(selection.id===id?{id:fallback}:{});
 }
-type State={deployment:Deployment;items:Palette[];theme:Theme};
+type State={deployment:Deployment;items:Palette[];theme:Theme;defaults:Record<'dark'|'light',string>};
 const Context=createContext<State|null>(null);
 export function AppearanceProvider({children}:{children:ReactNode}){
   const [data,set]=useState<State>(),[error,fail]=useState<unknown>();
@@ -34,11 +31,10 @@ export function AppearanceProvider({children}:{children:ReactNode}){
       const generation=++revision;
       const {id,style}=selection;
       Promise.all([deployment,catalog.themes(),style?client.call<{css:string}>('/markdown-styles/'+encodeURIComponent(style)):undefined])
-        .then(([deployment,{items},reading])=>{
+        .then(([deployment,{items,defaults},reading])=>{
           if(generation!==revision)return;
-          const preferred=builtinTheme('dark');
-          const theme=items.find(v=>v.id===id)??items.find(v=>v.id===preferred.id)??items[0]??{id:'',mode:'dark',host:'',frame:'',colors:{}};
-          set({deployment,items,theme:reading?{...theme,reading:reading.css}:theme});fail(null);
+          const theme=items.find(v=>v.id===id)??items.find(v=>v.id===defaults.dark)??items[0]??{id:'',mode:'dark',host:'',frame:'',colors:{}};
+          set({deployment,items,defaults,theme:reading?{...theme,reading:reading.css}:theme});fail(null);
         }).catch(e=>{if(generation===revision){if(style)updateSelection({style:''});else fail(e);}});
     }
     const off=subscribeSelection(refresh);refresh();
@@ -57,8 +53,8 @@ export function AppearanceProvider({children}:{children:ReactNode}){
   </LocaleContext.Provider></Context.Provider>;
 }
 export function useTheme(){
-  const {theme,items}=useContext(Context)!;
-  return {theme:theme.id,mode:theme.mode,chooseTheme:(id:string)=>updateSelection({id}),
+  const {theme,items,defaults}=useContext(Context)!;
+  return {defaults,theme:theme.id,mode:theme.mode,chooseTheme:(id:string)=>updateSelection({id}),
     themeOptions:items.map(definition=>({definition,names:{'zh-CN':definition.name,en:definition.name,ja:definition.name,...definition.names}}))};
 }
 export function useSurface(){

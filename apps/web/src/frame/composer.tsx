@@ -10,7 +10,7 @@ import {useCallback,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore
 import {ArrowRight,Mic,Square} from 'lucide-react';
 import {useLive} from '@sillyrealms/sdk/runtime';
 import {stageErrorMessage} from '../ui/i18n/stage-error.js';
-import {dispatchCommand,label,isCommandDraft,parseCommand,resolveCommand,systemCommands,type Command,type PanelId} from './commands.js';
+import {dispatchCommand,label,isCommandDraft,parseCommand,resolveCommand,systemCommands,type Command,type CommandToken,type PanelId} from './commands.js';
 import {SessionInfoPanel} from './SessionInfoPanel.js';
 import type {State} from './state.js';
 
@@ -55,6 +55,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
   const {status,view}=useLive(),active=r.history().activeRunId;
   const {t,i18n}=useTranslation();
   const commands=useMemo(()=>[...systemCommands(id=>t('sessions:'+id)),...extensions],[extensions,t]);
+  const sources=view?.ui;
   const [panel,display]=useState<PanelId>();
   const [recovered,previewRecovery]=useState('');
   const [expanded,expand]=useState(true),[dismissed,dismiss]=useState(false),[preview,show]=useState(false);
@@ -74,20 +75,23 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
   const [recording,record]=useState(0),[error,warn]=useState('');
   const [index,select]=useState(0);
   const [saved,remember]=useState<{revision:number;args:string;selection?:{anchor:number;head:number}|undefined}>();
-  const [token,bind]=useState<string>();
+  const [token,bind]=useState<CommandToken>();
   const text=draft.text,suffix=saved?.revision===draft.revision?saved.args:'';
-  const parsed=parseCommand(text,commands,r.locale,suffix);
-  const bound=token&&text.startsWith(token+' ')?token:undefined;
-  const cmd=resolveCommand(parsed.matches,parsed.query,bound);
+  const bound=token&&text.startsWith(token.key+' ')?token:undefined;
+  const parsed=useMemo(()=>parseCommand(text,commands,r.locale,suffix,bound),[text,commands,r.locale,suffix,bound]);
+  const cmd=resolveCommand(parsed.matches,parsed.query);
   const chosen=bound&&cmd?.group!=='system'?cmd:undefined;
   const query=parsed.query.toLocaleLowerCase(r.locale);
   const groups=['system','plugin','world'] as const;
+  const ambiguous=!cmd&&parsed.matches.length>1;
   const matches=useMemo(()=>isCommandDraft(text)?groups.flatMap(group=>{
-    const rows=commands.filter(c=>c.group===group&&
-      [c.item.id,c.ownerId,label(c.item.title,r.locale)].some(key=>key.toLocaleLowerCase(r.locale).includes(query)));
-    return group==='system'?rows:rows.sort((a,b)=>label(a.item.title,r.locale).localeCompare(label(b.item.title,r.locale),r.locale)||a.item.id.localeCompare(b.item.id));
-  }):[],[commands,text,query,r.locale]);
-  const open=expanded&&!dismissed&&isCommandDraft(text)&&!bound&&!(cmd&&parsed.editingArgs);
+    const rows=ambiguous?parsed.matches.filter(c=>c.group===group):commands.filter(c=>c.group===group&&
+      [c.item.id,c.ownerId,label(c.item.title,r.locale),c.group==='plugin'?sources?.[c.token.providerId]?.name:undefined]
+        .some(key=>key?.toLocaleLowerCase(r.locale).includes(query)));
+    return group==='system'?rows:rows.sort((a,b)=>label(a.item.title,r.locale).localeCompare(label(b.item.title,r.locale),r.locale)
+      ||a.item.id.localeCompare(b.item.id)||a.ownerId.localeCompare(b.ownerId));
+  }):[],[commands,text,query,r.locale,ambiguous,parsed.matches,sources]);
+  const open=expanded&&!dismissed&&isCommandDraft(text)&&!chosen&&!(cmd&&parsed.editingArgs);
   const menu=useRef<HTMLDivElement>(null);
   const visibleCommands=usePresence(menu,open?matches:null);
   const previewRef=useRef<HTMLDivElement>(null);
@@ -130,7 +134,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
     return ()=>{clearInterval(clock);resize.disconnect();motion?.cancel();state.anchor(null);};
   },[state,expanded]);
   useLayoutEffect(()=>()=>voice.current?.abort(),[]);
-  function edit(value:string){display(undefined);r.edit(value);warn('');select(0);dismiss(false);}
+  function edit(value:string,entry?:CommandToken){display(undefined);bind(entry);r.edit(value);warn('');select(0);dismiss(false);}
   function openPicker(){
     const view=editor.current;
     if(!view||view.composing)return;
@@ -162,7 +166,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
       const selection=suffix&&saved?.selection||{anchor:end,head:end};
       field.dispatch({changes:{from:0,to:field.state.doc.length-end},selection,scrollIntoView:true});
       remember(undefined);bind(undefined);warn('');show(false);display(command.item.id);
-    }else chooseCommand(field,{key:'/'+command.item.id},parsed.args);
+    }else chooseCommand(field,command.token,parsed.args);
     dismiss(true);
   }
   useLayoutEffect(()=>{
@@ -189,7 +193,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
         const v=data as {phase:string;text:string;level?:number};if(v.phase==='level')level.current=v.level??0;
         if(v.phase==='result'){
           recognized=!!v.text.trim();
-          edit(recognized?text.slice(0,start)+v.text+text.slice(end):text);revision=r.draft().revision;
+          edit(recognized?text.slice(0,start)+v.text+text.slice(end):text,bound);revision=r.draft().revision;
         }
       }});
       if(releaseSend.current&&recognized&&!controller.signal.aborted)commitSpeech(revision);
@@ -199,7 +203,10 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
   async function send(){
     if(cmd?.group==='system')return choose(cmd);
     if(submitting||!text.trim()||editor.current?.composing||status==='unknown')return;
-    if(isCommandDraft(text)&&!cmd)return warn(t('sessions:commandUnavailable'));
+    if(isCommandDraft(text)&&!cmd){
+      if(ambiguous||bound)dismiss(false);
+      return warn(t('sessions:commandUnavailable'));
+    }
     if(cmd?.item.disabledReason)return warn(label(cmd.item.disabledReason,r.locale));
     if(!cmd&&(!view?.effectiveAgentId||!view.runtimeConfig.apiModelConfigId))return warn('请先选择可用的会话预设和模型');
     const clear=()=>{if(r.draft().revision===draft.revision)edit('');};
@@ -256,12 +263,12 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
         <p>{previewText}</p><div><button onClick={()=>show(false)}>{t('common:cancel')}</button>
         <button onClick={()=>{edit(previewText);show(false);}}>{t('sessions:usePrediction')}</button></div></div>}
       <ComposerEditor editor={editor} hidden={!expanded} text={text}
-        selected={chosen?{key:'/'+chosen.item.id}:undefined}
+        selected={bound}
         chip={chosen?{...chipStyle(chosen.item.color),id:'sr-chosen-command',title:label(chosen.item.title,r.locale)}:null}
         hint={chosen?label(chosen.item.placeholder,r.locale):hint||t('sessions:replyPlaceholder')}
         attributes={{'aria-label':t('sessions:enterMessage'),'aria-multiline':'true',...open&&{'aria-controls':'commands','aria-expanded':'true',...matches[index]&&{'aria-activedescendant':'cmd-'+index}}}}
         getPrediction={()=>hint??null} onEdit={(value,entry)=>{
-          cancelVoice();edit(value);bind(entry?.key);
+          cancelVoice();edit(value,entry??undefined);
           const args=!chosen&&value==='/'+text?text:suffix;
           if(!entry&&args&&isCommandDraft(value)&&value.endsWith(args))remember({revision:r.draft().revision,args,selection:saved?.selection});
         }} onKey={key}/>
@@ -275,12 +282,16 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
               <strong>{t('sessions:commandGroup.'+group)}</strong>
               {rows.map(entry=>{
                 const i=visibleCommands.indexOf(entry),{item}=entry,title=label(item.title,r.locale);
-                return <button type="button" key={group+':'+item.id} role="option" className={themeClass('command-option')} id={'cmd-'+i}
+                const source=entry.group==='plugin'?sources?.[entry.token.providerId]?.name:undefined;
+                const detail=label(item.disabledReason??item.description,r.locale);
+                return <button type="button" key={entry.group==='system'?item.id:JSON.stringify(entry.token)} role="option" className={themeClass('command-option')} id={'cmd-'+i}
                   aria-selected={i===index} aria-disabled={!!item.disabledReason} onMouseDown={e=>e.preventDefault()}
                   onPointerMove={()=>select(i)} onClick={()=>choose(entry)}>
-                  <span>{title}</span>
-                  {rows.some(c=>c!==entry&&label(c.item.title,r.locale)===title)&&<small>{entry.ownerId}</small>}
-                  {(item.disabledReason||item.description)&&<small>{label(item.disabledReason??item.description,r.locale)}</small>}
+                  <span className={styles.commandText}>
+                    <span title={title}>{title}</span>
+                    {detail&&<small title={detail}>{detail}</small>}
+                  </span>
+                  {source&&<span className={styles.commandSource} title={source}>{source}</span>}
                 </button>;
               })}
             </div>;

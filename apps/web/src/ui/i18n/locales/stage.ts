@@ -46,6 +46,11 @@ export const stageZh = {
     reloadHistory: '重新加载历史', reading: '正在读取故事…', empty: '暂无消息。',
     latest: '回到最新', draftFailed: '草稿填入失败', loadFailed: '加载历史失败', readFailed: '读取历史失败',
   },
+  tools: {
+    calls:'调用了 {{count}} 次工具',running:'正在调用工具…',success:'成功',failed:'失败',interrupted:'中断',
+    failures:'{{count}} 次失败',interruptions:'{{count}} 次中断',previous:'上一次调用',next:'下一次调用',
+    args:'调用参数',copy:'复制正文',error:'无法加载工具详情',empty:'没有返回内容',
+  },
   reasoning: {thinking: '思考中', complete: '思考完成', label: '模型思考内容'},
   state: {
     title: '会话状态', global: '世界状态', session: '会话状态',
@@ -180,6 +185,11 @@ export const stageEn: Translated<typeof stageZh> = {
     loadMore: 'Load earlier messages', reloadHistory: 'Reload history', reading: 'Loading the story…',
     empty: 'No messages yet.', latest: 'Back to latest', draftFailed: 'The draft could not be filled',
     loadFailed: 'Earlier messages could not be loaded', readFailed: 'History could not be read',
+  },
+  tools: {
+    calls:'Tool calls · {{count}}',running:'Calling tools…',success:'Succeeded',failed:'Failed',interrupted:'Interrupted',
+    failures:'{{count}} failed',interruptions:'{{count}} interrupted',previous:'Previous call',next:'Next call',
+    args:'Arguments',copy:'Copy text',error:'Could not load tool details',empty:'No content returned',
   },
   reasoning: {thinking: 'Thinking', complete: 'Thinking complete', label: 'Model reasoning'},
   state: {
@@ -320,6 +330,11 @@ export const stageJa: Translated<typeof stageZh> = {
     reloadHistory: '履歴を再読み込み', reading: '物語を読み込み中…', empty: 'まだメッセージがありません。',
     latest: '最新のメッセージに戻る', draftFailed: '下書きを入力欄に反映できませんでした。',
     loadFailed: '履歴の読み込みに失敗しました。', readFailed: '履歴を取得できませんでした。',
+  },
+  tools: {
+    calls:'ツール呼び出し {{count}} 回',running:'ツールを実行中…',success:'成功',failed:'失敗',interrupted:'中断',
+    failures:'失敗 {{count}} 回',interruptions:'中断 {{count}} 回',previous:'前の呼び出し',next:'次の呼び出し',
+    args:'引数',copy:'本文をコピー',error:'ツールの詳細を取得できません',empty:'返された内容はありません',
   },
   reasoning: {thinking: '思考中', complete: '思考完了', label: 'モデルの思考内容'},
   state: {

@@ -1,5 +1,7 @@
 # 插件安装与调用
 
+包内预设独立遵循[预设协议](models-and-presets.md)。安装与重载只接受 `specVersion: "1.0"` 的预设。预设不合法时整包安装失败。重启重载保留用户对已安装预设的修改。
+
 插件 ZIP 根目录含 manifest.json，`specVersion` 为字符串 `"0.1"`，旧协议包须重新打包。插件 ID 为 publisher/name，version 为版本。至少声明 agent、runtime、settings、ui 之一或包含有效技能。设置页和会话组件使用 components 下的相对 TSX 路径，预设在 agents，QuickJS 入口在 runtime。路径不含协议。图片等素材仍用 sr-asset 资源地址。
 
 runtime.entry 为 quickjs，path 指向求值为 PluginEntry 对象的独立 JS 表达式。脚本作者类型在 @sillyrealms/plugin-sdk/runtime。脚本无系统模块、文件、网络和 Agent 接口。每次调用使用新 Worker 和虚拟机。上下文中的取消视图仅在调用存活期间可见，取消由宿主结束 Worker。跨调用数据放入平台提供的私有存储。
@@ -163,10 +165,10 @@ async function Stop(input, ctx) {
 | 来源 | 认定与更新 |
 | --- | --- |
 | `builtin` | 宿主注册或由发行清单 `plugins` 声明。始终全局启用，拒绝用户停用、卸载和同 ID 覆盖。版本变化时加载新实现并保留业务设置与私有数据 |
-| `github` | 通过平台 GitHub 入口安装或由发行清单 `preinstalledPlugins` 预装。绑定公开仓库和所选正式 Release 的实际提交，服务启动后按需检查新版 |
+| `github` | 通过平台 GitHub 入口安装或由发行清单 `preinstall.plugins` 预装。绑定公开仓库和所选正式 Release 的实际提交，服务启动后按需检查新版 |
 | `local` | 用户手动导入 ZIP，包括从 GitHub 自行下载的 ZIP |
 
-启动时先同步内置项并加载未删除的安装，再按完整 ID 检查预装清单。只有从未写入过安装记录的 ID 才有预装资格。发行输入锁定数字仓库 ID、仓库全名、正式版本、提交和 ZIP 摘要。宿主本地核验摘要、包清单及运行时，再按普通 GitHub 来源安装。预装不覆盖已有预设。单项失败记录 `PLUGIN_PREINSTALL_FAILED`，不写入安装记录，下次启动重试。预装清单中的 ID 必须唯一且不得与内置项重叠。
+启动时先同步内置项并加载未删除的安装，再按完整 ID 检查该工作区首次登记时仍待处理的项。新增清单项只影响新工作区。只有从未写入过安装记录的 ID 才有预装资格。发行输入锁定数字仓库 ID、仓库全名、正式版本、提交和 ZIP 摘要。宿主本地核验摘要、包清单及运行时，再按普通 GitHub 来源安装。预装不覆盖已有预设。单项失败记录 `PLUGIN_PREINSTALL_FAILED`，不写入安装记录，下次启动重试。预装清单中的 ID 必须唯一且不得与内置项重叠。
 
 平台升级不会借预装覆盖已有版本、换源、修复加载失败的包、恢复已卸载插件或重置启停选择。从预装清单中移除一个插件不会卸载它。用户仍可自行更新或换源。
 

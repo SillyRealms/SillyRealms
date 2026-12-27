@@ -32,7 +32,7 @@ const probe=`
 type RecordEntry={text:string;duration:number;delay:number};
 async function reader({theme='neutral-gray',width=1200,withTool=false,style=''}={}){
   const reply=stream();
-  const env=await browser(withTool?['note',reply.answer]:[reply.answer],true,resolve('distribution/dist'));
+  const env=await browser(withTool?['note',reply.answer]:[reply.answer],true,resolve('apps/server/dist/bootstrap'));
   onTestFinished(reply.finish);
   const {sessionId,runs}=await env.setup();
   const {frame,page}=env;

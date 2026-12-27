@@ -10,7 +10,7 @@ for(const [target,source] of [['Android','apps/android/build/content'],['desktop
   test(target+' bundled service runs an offline skill and reopens the same workspace',{timeout:90000},async t=>{
     const temp=await mkdtemp(join(tmpdir(),'sr-skills-'));
     t.after(()=>rm(temp,{recursive:true,force:true}));
-    for(const dir of ['runtime','distribution'])await cp(join(source,dir),join(temp,dir),{recursive:true});
+    for(const dir of ['runtime'])await cp(join(source,dir),join(temp,dir),{recursive:true});
     const cwd=join(temp,'runtime');
     await cp('tests/native/skill-probe.mjs',join(cwd,'skill-probe.mjs'));
     await writeFile(join(cwd,'demo.zip'),await demo());

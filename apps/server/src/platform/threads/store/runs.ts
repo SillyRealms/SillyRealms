@@ -1,4 +1,4 @@
-import {encode,sum,zero,type ThreadRef,type Row,type RunRow,type Usage,type Checkpoint} from '../types.js';
+import {encode,sum,zero,type ThreadRef,type Row,type ReadingRow,type RunRow,type Usage,type Checkpoint} from '../types.js';
 import {type SQL,target,params} from './sql.js';
 
 export function catalog(sql:SQL) {
@@ -58,9 +58,19 @@ export function runs(sql:SQL,t:ThreadRef) {
   }
   const list=(before:number,limit:number)=>sql.all<RunRow>('SELECT * FROM runs WHERE '+target+
     ' AND seq<? ORDER BY seq DESC LIMIT ?',...args,before,limit);
-  const messages=(ids:string[],through=Number.MAX_SAFE_INTEGER)=>ids.length?sql.all<Row>(
-    "SELECT * FROM entries INDEXED BY entries_by_run WHERE "+target+" AND run_id IN (SELECT value FROM json_each(?)) AND seq<=? AND type='message' ORDER BY seq",
-    ...args,encode(ids),through):[];
+  // The reader pairs results by the recorded assistant and call order. Never
+  // materialize result bodies or transfer tool arguments into a history page.
+  const messages=(ids:string[])=>ids.length?sql.all<ReadingRow>(
+    `SELECT id,type,run_id,seq,role,status,timestamp,ext_data,
+       CASE WHEN role='toolResult' THEN NULL
+         WHEN role='assistant' AND (status!='complete' OR json_array_length(ext_data,'$.calls')>0)
+           THEN (SELECT json_object('message',json_object('content',
+             json_group_array(json_remove(block.value,'$.arguments','$.argumentsError'))))
+             FROM json_each(entries.payload,'$.message.content') AS block)
+         ELSE payload END AS payload
+     FROM entries INDEXED BY entries_by_run WHERE `+target+
+    " AND run_id IN (SELECT value FROM json_each(?)) AND type='message' ORDER BY seq",
+    ...args,encode(ids)):[];
   const dialogue=(ids:string[],through:number)=>ids.length?sql.all<Row>(
     "SELECT id,run_id,role,type,timestamp,payload FROM entries INDEXED BY entries_by_run WHERE "+target+
     " AND run_id IN (SELECT value FROM json_each(?)) AND seq<=? AND type='message' AND role IN ('user','assistant') ORDER BY seq",

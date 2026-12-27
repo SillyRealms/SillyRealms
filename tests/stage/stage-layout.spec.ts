@@ -1,10 +1,11 @@
 import {resolve} from 'node:path';
 import {expect,it} from 'vitest';
-import {browser,shippedCommandCount} from '../fixtures/browser.js';
+import {browser,bundle,shippedCommandCount} from '../fixtures/browser.js';
 
 for (const theme of ['warm-white','neutral-gray']) {
   it('keeps inn readable on desktop and mobile in '+theme,async()=>{
-    const {frame,page,call,enter,errors}=await browser([],true,resolve('distribution/dist'));
+    const {frame,page,call,enter,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+    await call('/worlds/import','POST',await bundle('inn'));
     await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
 
     const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});

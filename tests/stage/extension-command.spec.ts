@@ -1,12 +1,13 @@
 import {resolve} from 'node:path';
 import {it,expect} from 'vitest';
-import {browser,shippedCommandCount} from '../fixtures/browser.js';
+import {browser,bundle,shippedCommandCount} from '../fixtures/browser.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {commandPack} from '../fixtures/plugins/command.js';
 import {installZip,pack,manifest,script} from '../fixtures/plugins/index.js';
 
-it('uses the shipped inn, a temporary command and a plugin header on two origins',async()=>{
-  const {page,frame,enter,call,requests,model,errors}=await browser(['ok','unicode','unchanged'],true,resolve('distribution/dist'));
+it('imports the inn, a temporary command and a plugin header on two origins',async()=>{
+  const {page,frame,enter,call,requests,model,errors}=await browser(['ok','unicode','unchanged'],true,resolve('apps/server/dist/bootstrap'));
+  await call('/worlds/import','POST',await bundle('inn'));
 
   await installZip(call,await commandPack());
   await call('/api-model-configs','POST',textConfig);
@@ -86,7 +87,7 @@ it('accepts a second command and a normal turn while an earlier command is pendi
 },30000);
 
 it('cancels an unmounted command and restores the prediction without invoking a model on reopen',async()=>{
-  const {setup,call,requests,page,enter,frame,model}=await browser(['hold','ok','ok'],true,resolve('distribution/dist'));
+  const {setup,call,requests,page,enter,frame,model}=await browser(['hold','ok','ok'],true,resolve('apps/server/dist/bootstrap'));
 
   const {sessionId,runs}=await setup();
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':"export default ()=> <b>VN</b>;"}));

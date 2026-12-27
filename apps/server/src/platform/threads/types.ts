@@ -15,6 +15,9 @@ export interface WriteLease {
 export type Page={limit?:number;cursor?:string};
 export type Row={id:string;seq:number;run_id:string;type:FullEntry['type'];role:string|null;status:string|null;
   timestamp:number;payload:string;ext_data:string;parent_id:string|null};
+export type ReadingRow=Pick<Row,'id'|'type'|'seq'|'run_id'|'status'|'timestamp'|'ext_data'> & (
+  {role:'user'|'assistant';payload:string} | {role:'toolResult';payload:null}
+);
 export type RunRow={id:string;agent_id:string;seq:number;status:'running'|'stopping'|'stopped'|'completed';
   stop_reason:string|null;usage:string;context_checkpoint_json:string|null;created_at:number;finished_at:number|null};
 export type RawEntry=Pick<Row,'role'|'type'|'status'|'timestamp'> & {payload:object;ext_data?:object;id?:string};

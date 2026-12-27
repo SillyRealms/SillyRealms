@@ -1,13 +1,13 @@
-import {createContext,useContext,useId,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {createContext,useImperativeHandle,type Ref,useContext,useId,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {StoryAfterProps} from '@sillyrealms/sdk';
 import {useLive,useOwner,useRuntime} from '@sillyrealms/sdk/runtime';
-import {StoryTabs,type StoryTab} from './story-tabs.js';
+import {StoryTabs,type RevealTab,type StoryTab} from './story-tabs.js';
 import {FeedbackContext} from './extensions.js';
 
 export type StoryAfterItem=StoryTab&{render:(props:StoryAfterProps)=>ReactNode};
 type Turn={runId:string;status:NonNullable<StoryAfterProps['status']>};
-const Display=createContext<{id:string;turn:Turn|null;expanded:boolean;toggle:()=>void}|null>(null);
+const Display=createContext<{id:string;turn:Turn|null;expanded:boolean;open:()=>void;toggle:()=>void}|null>(null);
 
 // The action lives in the last turn, but contributions stay at the same point in the reading flow.
 export function StoryAfterScope({enabled,initialExpanded,children}:{enabled:boolean;initialExpanded:boolean;children:ReactNode}){
@@ -24,7 +24,7 @@ export function StoryAfterScope({enabled,initialExpanded,children}:{enabled:bool
     return enabled&&head?.id===latestRunId?head.status:null;
   });
   const turn=latestRunId!==null&&status!==null?{runId:latestRunId,status}:null;
-  return <Display.Provider value={{id,turn,expanded,toggle}}>{children}</Display.Provider>;
+  return <Display.Provider value={{id,turn,expanded,open:()=>setExpanded(true),toggle}}>{children}</Display.Provider>;
 }
 
 export function StoryAfterToggle(){
@@ -41,11 +41,18 @@ export function StoryAfterToggle(){
   </button>;
 }
 
-export function StoryAfter({items,initial}:{items:StoryAfterItem[];initial:string}){
+export function StoryAfter({items,initial,revealRef}:{items:StoryAfterItem[];initial:string;revealRef:Ref<RevealTab>}){
   const {t}=useTranslation('stage');
-  const {id,turn,expanded}=useContext(Display)!;
+  const {id,turn,expanded,open}=useContext(Display)!;
   const send=useContext(FeedbackContext);
   const [preferred,prefer]=useState(initial);
+  useImperativeHandle(revealRef,()=>key=>{
+    if(!items.some(item=>item.key===key))return;
+    if(!turn)return 'unavailable';
+    prefer(key);
+    open();
+    return 'accepted';
+  });
   if(!items.length)return null;
   // A disabled choice can come back. Only an explicit selection overwrites it.
   const index=Math.max(0,items.findIndex(item=>item.key===preferred));

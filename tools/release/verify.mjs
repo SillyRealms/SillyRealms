@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {emitResources} from './build-resources.mjs';
+import {tmpdir} from 'node:os';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {digest,files,inventory} from './inventory.mjs';
 import {checkLicenses} from './licensing.mjs';
@@ -11,27 +13,14 @@ assert.ok(bundledNotices===notices(),'Stale or missing license bundle');
 const json=async path=>JSON.parse(await readFile(path,'utf8'));
 const {artifacts,packages}=await inventory();
 const owns=path=>assert.ok(artifacts[path],path);
-const dist='distribution/dist/';
-const manifest=await json(dist+'manifest.json');
-assert.deepEqual(manifest,await json('distribution/manifest.json'));
-const checks=await json(dist+'contents.json');
-for(const {file,sha256} of manifest.preinstalledPlugins){
-  assert.equal(checks[file].sha256,sha256);
-  assert.equal(artifacts[dist+'preinstalled/'+file],sha256);
-  assert.equal(await digest(join('distribution/sources/preinstalled',file)),sha256);
-}
-for(const group of ['worlds','plugins','themes']){
-  for(const item of manifest[group]){
-    const proof=checks[item.file];
-    assert.equal(proof.sha256,artifacts[dist+group+'/'+item.file]);
-    const source='distribution/sources/'+(group==='plugins'?item.directory:item.source);
-    const expected={};
-    for(const path of await files(source))expected[path.replace(/(\.(?:c?js|tsx))\.txt$/,'$1')]=await digest(join(source,path));
-    assert.deepEqual(proof.files,expected);
-  }
-}
-for(const id of manifest.interfaceThemes)for(const asset of ['theme.css','manifest.json'])owns(dist+'interface-themes/'+id+'/'+asset);
-for(const agent of manifest.agents)assert.equal(await digest('distribution/sources/agents/'+agent.file),artifacts[dist+'agents/'+agent.file]);
+const dist='apps/server/dist/bootstrap/';
+const fresh=await mkdtemp(join(tmpdir(),'sr-verify-'));
+try{
+  await emitResources(resolve('distribution'),fresh);
+  const names=await files(fresh);
+  assert.deepEqual(await files(dist),names);
+  for(const name of names)assert.equal(artifacts[dist+name],await digest(join(fresh,name)),name);
+}finally{await rm(fresh,{recursive:true,force:true});}
 for(const file of ['host/index.html','frame/frame.html','frame/esbuild.wasm'])owns('apps/web/dist/'+file);
 for(const area of ['script','templates'])owns('apps/server/dist/infra/'+area+'/worker.mjs');
 assert.ok(Object.keys(artifacts).some(name=>/message-matcher\.worker-.*\.js$/.test(name)));
@@ -44,6 +33,7 @@ for(const name of Object.keys(artifacts)){
 }
 for(const root of process.argv.slice(2)){
   const rows=await files(root);
+  assert.ok(!rows.some(path=>path.startsWith('distribution/')));
   const packaged=new Set();
   const modules={'server':'apps/server','contracts':'packages/contracts','ui-compiler':'packages/sr-ui-compiler'};
   assert.ok(rows.includes('runtime/service.cjs')&&rows.includes('runtime/service.mjs'));
@@ -53,7 +43,7 @@ for(const root of process.argv.slice(2)){
     assert.doesNotMatch(path,/\.sqlite|\/testing\/|\.test\.|\.map$/);
     if(/\.m?js$/.test(path))assert.ok(!(await readFile(file,'utf8')).includes(resolve('.')),path);
     const built=path.replace(/^runtime\/node_modules\/@sillyrealms\/([^/]+)\/dist\//,(_,pkg)=>modules[pkg]+'/dist/')
-      .replace(/^distribution\//,dist).replace(/^(host|frame)\//,'apps/web/dist/$1/');
+      .replace(/^(host|frame)\//,'apps/web/dist/$1/');
     if(built!==path){assert.equal(await digest(file),artifacts[built],path);packaged.add(built);}
   }
   for(const name of Object.keys(artifacts)){

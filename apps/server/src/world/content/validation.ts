@@ -32,17 +32,17 @@ const authorLoreContent = nonblank.superRefine(authorTemplate);
 const id=z.string().trim().min(1);
 
 const loadFields = z.object({
-  mode:z.enum(['always','on_mention','on_demand','never']).optional(), order:z.number().int().optional(),
+  mode:z.enum(['always','onMention','onDemand','never']).optional(), order:z.number().int().optional(),
   description:nonblank.optional(), keywords:z.array(nonblank).optional(),
-  keyword_logic:z.enum(['any','all']).optional(), exclude_keywords:z.array(nonblank).optional(),
+  keywordLogic:z.enum(['any','all']).optional(), excludeKeywords:z.array(nonblank).optional(),
 }).strict();
 function validateLoad(rule:z.infer<typeof loadFields>,ctx:z.RefinementCtx) {
-  if (rule.mode === 'on_demand' && !rule.description) ctx.addIssue({code:'custom',path:['description'],message:'Expected a reading hint'});
-  if (rule.mode !== 'on_demand' && rule.description !== undefined) ctx.addIssue({code:'custom',path:['description'],message:'Only on_demand uses a reading hint'});
-  for (const key of ['keywords','keyword_logic','exclude_keywords'] as const) {
-    if (rule.mode !== 'on_mention' && rule[key] !== undefined) ctx.addIssue({code:'custom',path:[key],message:'Only on_mention uses keywords'});
+  if (rule.mode === 'onDemand' && !rule.description) ctx.addIssue({code:'custom',path:['description'],message:'Expected a reading hint'});
+  if (rule.mode !== 'onDemand' && rule.description !== undefined) ctx.addIssue({code:'custom',path:['description'],message:'Only onDemand uses a reading hint'});
+  for (const key of ['keywords','keywordLogic','excludeKeywords'] as const) {
+    if (rule.mode !== 'onMention' && rule[key] !== undefined) ctx.addIssue({code:'custom',path:[key],message:'Only onMention uses keywords'});
   }
-  if(rule.mode==='on_mention' && !rule.keywords?.length) ctx.addIssue({code:'custom',path:['keywords'],message:'Expected at least one keyword'});
+  if(rule.mode==='onMention' && !rule.keywords?.length) ctx.addIssue({code:'custom',path:['keywords'],message:'Expected at least one keyword'});
 }
 const load = loadFields.superRefine(validateLoad);
 const assetReference = nonblank.superRefine((value, ctx) => {
@@ -91,26 +91,26 @@ const presentationSchema=z.discriminatedUnion('type', [
   z.object({type:z.literal('markdown'),text:nonblank}).strict(),
   componentView,
 ]);
-const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),prompt:authorContent.optional(),avatar:z.string().optional(),user_selectable:z.boolean().optional(),load:load.optional()}).strict().superRefine((item, ctx) => {
-  if (item.load?.mode === 'on_demand' && !item.prompt?.trim()) ctx.addIssue({code:'custom', path:['prompt'], message:'Expected on-demand material content'});
+const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),prompt:authorContent.optional(),avatar:z.string().optional(),userSelectable:z.boolean().optional(),load:load.optional()}).strict().superRefine((item, ctx) => {
+  if (item.load?.mode === 'onDemand' && !item.prompt?.trim()) ctx.addIssue({code:'custom', path:['prompt'], message:'Expected on-demand material content'});
 });
-export const openingSchema=z.object({id,name:nonblank,user_character_ids:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),presentation:presentationSchema.optional()}).strict();
+export const openingSchema=z.object({id,name:nonblank,userCharacterIds:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),presentation:presentationSchema.optional()}).strict();
 const lore=z.object({id,title:z.string().optional(),prompt:authorLoreContent,enabled:z.boolean().optional(),load:load.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
   items.forEach((item,i)=>{if(seen.has(item.id)) ctx.addIssue({code:'custom',path:[i,'id'],message:'Duplicate ID'}); seen.add(item.id);});
 }
 const characters = z.array(character).superRefine(unique)
-  .refine(items => items.some(item => item.user_selectable === true), 'Expected a selectable user character');
+  .refine(items => items.some(item => item.userSelectable === true), 'Expected a selectable user character');
 const extensions = z.custom<Record<string, unknown>>(
   value => value !== null && typeof value === 'object' && !Array.isArray(value), 'Expected extension object',
 ).superRefine((value, ctx) => {
-  for (const key of ['agents','defaultAgentId']) {
-    if (value && Object.hasOwn(value,key)) ctx.addIssue({code:'custom',path:[key],message:'World cards cannot declare presets'});
+  for (const key of ['agents','defaultAgentId','cover_mosaic_enabled']) {
+    if (value && Object.hasOwn(value,key)) ctx.addIssue({code:'custom',path:[key],message:'Unsupported extension field'});
   }
   if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
-    Object.hasOwn(value, 'cover_mosaic_enabled') && typeof value.cover_mosaic_enabled !== 'boolean') {
-    ctx.addIssue({ code: 'custom', path: ['cover_mosaic_enabled'], message: 'Expected boolean' });
+    Object.hasOwn(value, 'coverMosaicEnabled') && typeof value.coverMosaicEnabled !== 'boolean') {
+    ctx.addIssue({ code: 'custom', path: ['coverMosaicEnabled'], message: 'Expected boolean' });
   }
 });
 function publicationUrl(protocols: readonly string[], update = false) {
@@ -124,14 +124,14 @@ function publicationUrl(protocols: readonly string[], update = false) {
 }
 const publicationSchema = z.object({
   authors: z.array(z.object({ name: nonblank, url: publicationUrl(['http:', 'https:']).optional() }).strict()).min(1),
-  creator_notes: z.string().optional(),
+  creatorNotes: z.string().optional(),
   release: z.object({
     version: z.string().refine(isReleaseVersion, 'Expected a stable MAJOR.MINOR.PATCH version'),
-    published_at: z.iso.datetime({ offset: true }),
+    publishedAt: z.iso.datetime({ offset: true }),
     notes: z.string(),
   }).strict(),
   homepage: publicationUrl(['http:', 'https:']).optional(),
-  update_url: publicationUrl(['https:'], true).optional(),
+  updateUrl: publicationUrl(['https:'], true).optional(),
 }).strict();
 const worldData=z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
@@ -142,7 +142,7 @@ const worldData=z.object({
   resources:resourceGroups.optional(),
   lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),ui:worldUI.optional(),extensions:extensions.optional()
 }).strict();
-const schema = z.object({ spec_version: z.literal(WORLD_CARD_VERSION), data: worldData }).strict();
+const schema = z.object({ specVersion: z.literal(WORLD_CARD_VERSION), data: worldData }).strict();
 export type WorldCard = z.infer<typeof schema>;
 
 export class CardError extends WorldError {
@@ -194,12 +194,12 @@ export function validateCard(raw: unknown): WorldCard {
     if (characterIds.has(entry.id)) throw new CardError('$.data.lorebook.entries[' + i + '].id', 'Duplicate material ID: ' + entry.id);
   });
   validatePresentationReferences(card.data);
-  const selectableIds = new Set(card.data.characters.filter(character => character.user_selectable).map(character => character.id));
+  const selectableIds = new Set(card.data.characters.filter(character => character.userSelectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {
     const path = '$.data.openings[' + index + ']';
     const seen = new Set<string>();
-    opening.user_character_ids?.forEach((id, position) => {
-      const field = path + '.user_character_ids[' + position + ']';
+    opening.userCharacterIds?.forEach((id, position) => {
+      const field = path + '.userCharacterIds[' + position + ']';
       if (!selectableIds.has(id)) throw new CardError(field, 'Expected a selectable character from this world');
       if (seen.has(id)) throw new CardError(field, 'Duplicate character ID');
       seen.add(id);

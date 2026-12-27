@@ -4,7 +4,7 @@ import {browser,shippedGithub} from '../fixtures/browser.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 it.each([{width:390,theme:'neutral-gray'},{width:1280,theme:'warm-white'}])('keeps plugin choices on copy, refresh and global changes at $width',async({width,theme})=>{
-  const {page,webOrigin,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const shipped=await shippedGithub();
   const id='demo/events',name='LongPluginName'.repeat(5);
   await installZip(call,await pack({id,name,specVersion:"0.1",version:'1.0.0',
@@ -94,7 +94,7 @@ it.each([{width:390,theme:'neutral-gray'},{width:1280,theme:'warm-white'}])('kee
 },45000);
 
 it('retains a draft and read-only builtins across catalog failure and resetting orphaned choices',async()=>{
-  const {page,call,webOrigin,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,call,webOrigin,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const path='/agent-definitions/items/narrative',initial=await call(path);
   const plugins={'missing/plugin':{disabledSkills:['lost']}};
   await call(path,'PUT',{definition:{...initial.definition,plugins},expectedRevision:initial.revision});
@@ -124,7 +124,7 @@ it('retains a draft and read-only builtins across catalog failure and resetting 
 },30000);
 
 it.each([{width:390,theme:'neutral-gray'},{width:375,theme:'warm-white'},{width:1280,theme:'warm-white'}])('aligns plugin options and keeps details independent at $width',async({width,theme})=>{
-  const {page,webOrigin,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const id='zoo/memory';
   const tools=[{name:'search',title:'搜索记忆',description:'按关键词查找与本轮对话有关的记忆。'},
     {name:'delete',title:'删除记忆',description:'按指定的条目编号删除一条记忆，保留其他条目。'}];
@@ -229,7 +229,7 @@ it.each([{width:390,theme:'neutral-gray'},{width:375,theme:'warm-white'},{width:
 },45000);
 
 it('keeps source and status visible for long names and failed plugins on narrow screens',async()=>{
-  const {page,webOrigin,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const id='demo/preview',name='Long name '.repeat(8).trim();
   const remote={id,name,source:'github',enabled:true,error:'PLUGIN_LOAD_FAILED'};
   // Only the presentation fixture synthesizes a GitHub record. There is no network installer.

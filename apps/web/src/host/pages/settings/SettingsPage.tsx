@@ -1,12 +1,12 @@
 import {errorMessage} from '../../../ui/i18n/errors.js';
 import {ApiError} from '../../client/request.js';
+import {VersionRow} from './VersionRow.js';
 import {ReadingStyleField} from './ReadingStyleField.js';
 import {useNotify} from '../../../ui/components/ui/Notifications.js';
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Network,MonitorCog,SlidersHorizontal} from 'lucide-react';
 import {Field,Input,Panel} from '../../../ui/components/ui/Field.js';
-import {builtinTheme} from '../../controls/appearance/index.js';
 import {deleteInterfaceTheme,importInterfaceTheme} from '../../controls/appearance/index.js';
 import {Modal} from '../../../ui/components/ui/Modal.js';
 import {Button,UploadButton} from '../../../ui/components/ui/Button.js';
@@ -24,10 +24,15 @@ import {MIN_MOSAIC_DENSITY,MAX_MOSAIC_DENSITY} from '../../controls/management/c
 import styles from './SettingsPage.module.css';
 import {DEFAULT_LOCALE,SUPPORTED_LOCALES,isAppLocale,languageNames} from '../../../ui/locale.js';
 
+function LicenseText({text}:{text:string}){
+ return text.split('\n\n').map((paragraph,index)=>
+  index===0||/^\d+\. /.test(paragraph)?<h3 key={index}>{paragraph}</h3>:<p key={index}>{paragraph}</p>);
+}
+
 function Licenses(){
  const {t}=useTranslation('settings');
  const [open,setOpen]=useState(false);
- const [terms,setTerms]=useState<{license:string;notices:string}>();
+ const [terms,setTerms]=useState<{license:string;translation:string;notices:string}>();
  const [loading,setLoading]=useState(false);
  const [failed,setFailed]=useState(false);
  async function load(){
@@ -37,9 +42,10 @@ function Licenses(){
    const response=await fetch('/assets/licenses.txt');
    if(!response.ok)throw Error('LICENSES_UNAVAILABLE');
    const text=await response.text();
-   const boundary=text.indexOf('\f');
-   if(boundary<1)throw Error('LICENSES_INCOMPLETE');
-   setTerms({license:text.slice(0,boundary).trim(),notices:text.slice(boundary+1).trim()});
+   const [license,translation,...rest]=text.split('\f');
+   const notices=rest.join('\f').trim();
+   if(!license?.trim()||!translation?.trim()||!notices)throw Error('LICENSES_INCOMPLETE');
+   setTerms({license:license.trim(),translation:translation.trim(),notices});
   }catch{setFailed(true);}
   finally{setLoading(false);}
  }
@@ -51,8 +57,11 @@ function Licenses(){
   {open&&<Modal title={t('licenses')} size="editor" onClose={()=>setOpen(false)}>
    {failed?<ErrorNotice message={t('licensesFailed')} onRetry={()=>void load()}/>:
     terms?<article className={styles.licenses}>
-     {terms.license.split('\n\n').map((paragraph,index)=>
-      index===0||/^\d+\. /.test(paragraph)?<h3 key={index}>{paragraph}</h3>:<p key={index}>{paragraph}</p>)}
+     <section lang="en"><LicenseText text={terms.license}/></section>
+     <details>
+      <summary>{t('licenseTranslation')}</summary>
+      <section lang="zh-CN"><LicenseText text={terms.translation}/></section>
+     </details>
      <details>
       <summary>{t('additionalNotices')}</summary>
       <pre tabIndex={0}>{terms.notices}</pre>
@@ -66,8 +75,8 @@ export function SettingsPage(){
  const notify=useNotify();
  const {t}=useTranslation('settings');
  const themeLocale=currentLocale();
- const {theme,themeOptions,chooseTheme,mode}=useTheme();
- const fallback=builtinTheme(mode==='light'?'light':'dark');
+ const {theme,themeOptions,chooseTheme,mode,defaults}=useTheme();
+ const fallback=defaults[mode==='light'?'light':'dark'];
  const [importingTheme,setImportingTheme]=useState(false);
  const [readingCatalogRevision,setReadingCatalogRevision]=useState(0);
  async function importTheme(file:File){
@@ -125,10 +134,10 @@ export function SettingsPage(){
       label={t('theme')} disabled={importingTheme} labelAction={<UploadButton aria-label={t('importTheme')} title={t('importTheme')}
         accept=".zip,.json,application/zip,application/json" disabled={importingTheme} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void importTheme(file);}}/>}
       getDeleteConfirmation={(id,name)=>{
-        if(id===builtinTheme('dark').id||id===builtinTheme('light').id)return;
+        if(themeOptions.some(({definition})=>definition.id===id&&definition.builtin))return;
         return {title:t('deleteNamedTheme',{name}),message:id===theme
-          ?t('deleteThemeMessage',{name,fallback:themeOptions.find(option=>option.definition.id===fallback.id)?.names[themeLocale]??fallback.name})
-          :t('deleteImportedItemMessage',{name}),onConfirm:()=>deleteInterfaceTheme(id,fallback.id)};
+          ?t('deleteThemeMessage',{name,fallback:themeOptions.find(option=>option.definition.id===fallback)?.names[themeLocale]??fallback})
+          :t('deleteImportedItemMessage',{name}),onConfirm:()=>deleteInterfaceTheme(id,fallback)};
       }} value={theme??''} onChange={event=>chooseTheme(event.target.value)}>
       {theme&&!themeOptions.some(({definition})=>definition.id===theme)&&<option value={theme} data-swatches={['var(--canvas)','var(--selection-bg)','var(--accent)']} disabled>{theme}</option>}
       {themeOptions.map(({definition,names})=><option key={definition.id} value={definition.id} data-swatches={[definition.colors?.canvas,definition.colors?.['selection-bg'],definition.colors?.accent]}>{names[themeLocale]}</option>)}
@@ -169,6 +178,7 @@ export function SettingsPage(){
     <Field width="url" error={proxyError} label={t('modelProxyUrl')}><Input type="url" value={proxyDraft??savedProxy} placeholder={t('unset')} disabled={!settings.value||proxySaving} onChange={event=>{setProxyError('');setProxyDraft(event.target.value);}}/></Field>
     <div className="settings-row settings-row-action"><Button variant="primary" loading={proxySaving} disabled={proxyDraft===null||proxyDraft.trim()===savedProxy} onClick={()=>void saveProxy()}>{t('saveProxy')}</Button></div>
    </Panel>
+   <VersionRow busy={saving||proxySaving||importingTheme||localeSaving||coverMosaicSaving||proxyDraft!==null&&proxyDraft.trim()!==savedProxy}/>
    <Licenses/>
   </div>
  </section>;

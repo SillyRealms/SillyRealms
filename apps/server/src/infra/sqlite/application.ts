@@ -1,5 +1,6 @@
 import {closeSync,existsSync,lstatSync,mkdirSync,openSync,readFileSync,readdirSync,readSync,unlinkSync,writeFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {openDatabase} from './connection.js';
 import {checkIntegrity,migrate,validatePlan,type MigrationPlan} from './migrate.js';
 export type {MigrationPlan} from './migrate.js';
@@ -29,25 +30,40 @@ function claim(root:string){
   writeFileSync(path,String(process.pid),{flag:'wx',mode:0o600});
   return ()=>unlinkSync(path);
 }
-export async function application(root:string,schemas:readonly string[],plan:MigrationPlan){
+type Prepare = (create:(directory:string)=>void,verify:(path:string)=>void)=>void;
+export async function application(root:string,schemas:readonly string[],plan:MigrationPlan,prepare?:Prepare){
   if(!isAbsolute(root))throw Error('INVALID_DATA_ROOT');
   validatePlan(plan);
   mkdirSync(root,{recursive:true,mode:0o700});
   const file='application.sqlite',path=join(root,file);
-  const names=readdirSync(root);
-  const fresh=!names.includes(file);
-  if(fresh&&names.some(name=>name!=='.sr-v3.pid'))throw Error('FOREIGN_DATA_ROOT');
-  if(!fresh)identify(path,plan);
   const release=claim(root);
+  function initialize(db:ReturnType<typeof openDatabase>){
+    db.transaction(()=>{
+      for(const schema of schemas)db.exec(schema);
+      db.exec('PRAGMA application_id='+id+'; PRAGMA user_version='+plan.current);
+      checkIntegrity(db);
+    });
+  }
   try {
-    if(fresh===existsSync(path))throw Error('DATA_ROOT_BUSY');
+    prepare?.(directory=>{
+      const staged=openDatabase({root:directory,file});
+      try{
+        const identity=staged.prepare('PRAGMA application_id').get()?.application_id;
+        const version=staged.prepare('PRAGMA user_version').get()?.user_version;
+        if(identity===0&&version===0&&!staged.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get())initialize(staged);
+        else{
+          identify(join(directory,file),plan);
+          checkIntegrity(staged);
+        }
+      }finally{staged.close();}
+    },target=>identify(target,plan));
+    const names=readdirSync(root);
+    const fresh=!names.includes(file);
+    if(fresh&&(prepare||names.some(name=>name!=='.sr-v3.pid')))throw Error('FOREIGN_DATA_ROOT');
+    if(!fresh)identify(path,plan);
     const db=openDatabase({root,file});
     try {
-      if(fresh)db.transaction(()=>{
-        for(const schema of schemas)db.exec(schema);
-        db.exec('PRAGMA application_id='+id+'; PRAGMA user_version='+plan.current);
-        checkIntegrity(db);
-      });
+      if(fresh)initialize(db);
       else {
         const version=db.prepare('PRAGMA user_version').get()?.user_version;
         if(db.prepare('PRAGMA application_id').get()?.application_id!==id||
@@ -61,7 +77,12 @@ export async function application(root:string,schemas:readonly string[],plan:Mig
         }
       }
       let closed=false;
-      return {exec:db.exec,prepare:db.prepare,transaction:db.transaction,
+      return {backup:async(path:string)=>{
+        const pages=await db.backup(path);
+        const copy=new DatabaseSync(path,{readOnly:true});
+        try{checkIntegrity(copy);}finally{copy.close();}
+        return pages;
+      },exec:db.exec,prepare:db.prepare,transaction:db.transaction,
         close(){if(closed)return;closed=true;try{db.close();}finally{release();}}};
     }catch(error){db.close();throw error;}
   }catch(error){release();throw error;}

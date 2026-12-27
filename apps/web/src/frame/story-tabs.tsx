@@ -1,6 +1,8 @@
 import {useLayoutEffect,useRef} from 'react';
+import type {SRUI} from '@sillyrealms/sdk';
 import type {Feedback} from '@sillyrealms/contracts/frame';
 
+export type RevealTab=(key:string)=>ReturnType<SRUI['reveal']>|undefined;
 export type StoryTab={
   key:string;name:string;source:string;
   target:Extract<Feedback,{type:'ui.storyAfter.selected'}>['target'];

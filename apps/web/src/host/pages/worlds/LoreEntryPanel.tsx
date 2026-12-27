@@ -68,12 +68,12 @@ export function LoreEntryPanel({entry, trigger, id}: {entry: LoreEntry; trigger:
       <dl className={styles.configFields} tabIndex={0}>
         <div><dt>{t('loadMode')}</dt><dd>{trigger}</dd></div>
         <div><dt>{t('loadOrder')}</dt><dd>{load?.order ?? 0}</dd></div>
-        {load?.mode==='on_mention' && <>
-          <div><dt>{t('keywordMatch')}</dt><dd>{t(load.keyword_logic==='all'?'matchAll':'matchAny')}</dd></div>
+        {load?.mode==='onMention' && <>
+          <div><dt>{t('keywordMatch')}</dt><dd>{t(load.keywordLogic==='all'?'matchAll':'matchAny')}</dd></div>
           <Keywords label={t('triggerKeywords')} words={load.keywords}/>
-          <Keywords label={t('excludedKeywords')} words={load.exclude_keywords}/>
+          <Keywords label={t('excludedKeywords')} words={load.excludeKeywords}/>
         </>}
-        {load?.mode==='on_demand' && <div className={styles.configGroup}><dt>{t('readingHint')}</dt><dd>{load.description}</dd></div>}
+        {load?.mode==='onDemand' && <div className={styles.configGroup}><dt>{t('readingHint')}</dt><dd>{load.description}</dd></div>}
         <div className={styles.configGroup}><dt>{t('entryId')}</dt><dd><code>{entry.id}</code></dd></div>
       </dl>
     </section>

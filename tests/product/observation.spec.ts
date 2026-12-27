@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import type {Locator} from 'playwright';
-import {browser,shippedCommandCount} from '../fixtures/browser.js';
+import {bundle,browser,shippedCommandCount} from '../fixtures/browser.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {choice} from '../fixtures/world.js';
 import {resolve} from 'node:path';
@@ -55,7 +55,8 @@ it('keeps JSON roots expanded while nested values can be folded',async()=>{
 },25000);
 
 it('shows partial failure and loads the failed plugin exception only on demand',async()=>{
-  const {page,webOrigin,enter,call,requests,errors}=await browser(['ok','unchanged'],true,resolve('distribution/dist'));
+  const {page,webOrigin,enter,call,requests,errors}=await browser(['ok','unchanged'],true,resolve('apps/server/dist/bootstrap'));
+  await call('/worlds/import','POST',await bundle('inn'));
   await call('/api-model-configs','POST',textConfig);
   const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   const runs='/sessions/'+sessionId+'/threads/main/runs';
@@ -143,7 +144,8 @@ async function checkSummary(header:Locator){
 }
 
 it('observes platform and plugin calls, restores the switch and resets page-local details',async()=>{
-  const {page,frame,enter,call,requests,errors}=await browser(['ok','unicode','unchanged','ok','unchanged','ok','unchanged'],true,resolve('distribution/dist'));
+  const {page,frame,enter,call,requests,errors}=await browser(['ok','unicode','unchanged','ok','unchanged','ok','unchanged'],true,resolve('apps/server/dist/bootstrap'));
+  await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width:1360,height:860});
   await installZip(call,await commandPack());
 
@@ -290,7 +292,7 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
 },40000);
 
 it('restores observation before the first request after restart and never restores old traces',async()=>{
-  const {page,frame,enter,setup,call,restart,requests,errors}=await browser(['ok','ok'],true,resolve('distribution/dist'));
+  const {page,frame,enter,setup,call,restart,requests,errors}=await browser(['ok','ok'],true,resolve('apps/server/dist/bootstrap'));
   const {sessionId,session,runs}=await setup();
   const other=await call('/world-sessions','POST',choice);
   const gate=page.getByRole('switch',{name:'观测模式'});
@@ -330,7 +332,7 @@ it('restores observation before the first request after restart and never restor
 },30000);
 
 async function observePlugin(answers:Parameters<typeof browser>[0]){
-  const {setup,call,enter,page,requests,errors}=await browser(answers,true,resolve('distribution/dist'));
+  const {setup,call,enter,page,requests,errors}=await browser(answers,true,resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await installZip(call,await storyPack("await ctx.agent.complete({instruction:'inspect quest'})"));
   const {runId}=await call(runs,'POST',{agentId:storyId,input:'go'},{'X-SR-Trace':'1'});

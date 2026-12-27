@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as Client from 'react-dom/client';
 import * as JSX from 'react/jsx-runtime';
 import * as SDK from '@sillyrealms/sdk';
-import {compiler} from '@sillyrealms/ui-compiler/compiler';
+import type {compiler} from '@sillyrealms/ui-compiler/compiler';
 import type {SourceFile} from '@sillyrealms/contracts/frame';
 import type {ComponentDeclaration} from '@sillyrealms/contracts/stage';
 
@@ -34,8 +34,15 @@ function run(fn:Factory,resolve:(name:string)=>unknown){
 export type Loaded={source:SourceFile;component:React.ComponentType<Record<string,unknown>>};
 export function loader(){
   const cache=new Map<string,Promise<Loaded>>();
-  const build=compiler();
+  let build:ReturnType<typeof compiler>|undefined;
+  const clear=()=>build?.clear();
   async function load(source:SourceFile,catalog:readonly ComponentDeclaration[],signal?:AbortSignal){
+    signal?.throwIfAborted();
+    if(!build){
+      const module=await import('@sillyrealms/ui-compiler/compiler');
+      signal?.throwIfAborted();
+      build??=module.compiler();
+    }
     const {code,bundle,npm}=await build.prepare(source,source.ownerKind,catalog);
     signal?.throwIfAborted();
     const dependency=bundle?await factory(bundle):null;
@@ -61,7 +68,7 @@ export function loader(){
     if(!component)throw Error('COMPONENT_MISSING');
     return {source,component:component as Loaded['component']};
   }
-  return {load,clear:build.clear,batch:async(files:SourceFile[],catalog:(provider:string)=>readonly ComponentDeclaration[])=>{
+  return {load,clear,batch:async(files:SourceFile[],catalog:(provider:string)=>readonly ComponentDeclaration[])=>{
     for(const id of cache.keys())if(!files.some(f=>f.scope===id))cache.delete(id);
     const tasks=files.map(file=>{
       if(!cache.has(file.scope))cache.set(file.scope,load(file,catalog(file.providerId)));
@@ -73,7 +80,7 @@ export function loader(){
       const {providerId,id}=entry.value.source;
       loaded.set(JSON.stringify([providerId,id]),entry.value);
     }else console.error('COMPONENT_ERROR',entry.reason);
-    build.clear();
+    clear();
     return (provider:string,id:string)=>loaded.get(JSON.stringify([provider,id]));
   }};
 }

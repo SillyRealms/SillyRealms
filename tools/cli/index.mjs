@@ -51,7 +51,7 @@ async function build() {
   if (code) return code;
   const name = '打包发行内容';
   ui.start(name);
-  const packed = await run(node, ['distribution/build.mjs']);
+  const packed = await run(node, ['tools/release/build-resources.mjs']);
   if (!stopped) ui.end(name, packed === 0);
   return packed;
 }
@@ -67,10 +67,12 @@ async function start() {
       if (ready || verbose) process.stderr.write(chunk);
       else diagnostics += chunk;
     });
-    child.once('message', ({url, root}) => {
-      if (stopped) return;
+    child.on('message', ({url, root,checkingUpdates,phase}) => {
+      if (stopped||ready) return;
+      if (phase) {console.log(paint(2,'  '+phase));return;}
       ready = performance.now();
       ui.end(name, true);
+      if(checkingUpdates)console.log(paint(2,'  检查更新（后台）'));
       if (diagnostics) process.stderr.write(startupLog(diagnostics));
       const dir = root.startsWith(homedir() + '/') ? '~' + root.slice(homedir().length) : root;
       console.log('\n  ' + icon('🚀', '✓') + paint('1;32', ' 服务已就绪') + paint(2, '  ' + elapsed(started)));

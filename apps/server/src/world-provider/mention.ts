@@ -36,8 +36,8 @@ export function mention(entries:Material[]):NonNullable<CapabilityProvider['cont
       const rule=item.load;
       const id=key(item);
       const words=rule?.keywords;
-      if(rule?.exclude_keywords?.some(hit)){report?.(id,'excluded');continue;}
-      if(!words?.length||!(rule?.keyword_logic==='all'?words.every(hit):words.some(hit))){report?.(id,'miss');continue;}
+      if(rule?.excludeKeywords?.some(hit)){report?.(id,'excluded');continue;}
+      if(!words?.length||!(rule?.keywordLogic==='all'?words.every(hit):words.some(hit))){report?.(id,'miss');continue;}
       if(!fresh.has(id))fresh.set(id,item);
     }
     const keys=[...fresh.keys()];

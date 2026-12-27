@@ -74,7 +74,7 @@ it('loads custom contributions lazily, shares a module, bounds recursion and wor
 it('combines same-id rules, recovers an individual failure and keeps the original turn',async()=>{
   const {call,frame,enter,requests}=await browser([]);
   const match=(pattern:string,replacement:object)=>({id:'line',name:'Line',description:'Line',roles:['assistant'],pattern,replacement});
-  await call('/worlds/import','POST',await work({message_rules:[match('Hello',{type:'html',text:'<b>Hi</b><script>bad()</script>'})]}));
+  await call('/worlds/import','POST',await work({messageRules:[match('Hello',{type:'html',text:'<b>Hi</b><script>bad()</script>'})]}));
   await installZip(call,await plugin('badge',{components:[component('Badge'),component('Missing'),component('Unused')],
     messageRules:[match('(Play)er',{type:'component',component:'Badge'}),
       {...match('!',{type:'component',component:'Missing'}),id:'bad'},{...match('never',{type:'component',component:'Unused'}),id:'unused'}]},{

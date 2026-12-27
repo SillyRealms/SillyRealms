@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {cp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -33,18 +33,38 @@ export async function bundleRuntime({content,entry,target}){
     await cp(join(source,'LICENSE'),join(dest,'LICENSE'));
     await write(join(dest,'package.json'),{name,version,license,type,dependencies,exports:Object.fromEntries(Object.entries(exports).map(([id,e])=>[id,e.default]))});
   }
+  if(target==='web'){
+    // Preserve the installed server's relative paths, including the private bootstrap.
+    await mkdir(join(content,'apps'),{recursive:true});
+    await rename(join(modules,'@sillyrealms/server'),join(content,'apps/server'));
+    await rename(modules,join(content,'node_modules'));
+    await rm(runtime,{recursive:true});
+    await cp(join(root,'apps/web/dist'),join(content,'apps/web/dist'),{recursive:true});
+    for(const name of ['LICENSE','LICENSE.zh-CN.md','THIRD-PARTY-NOTICES.md'])await cp(join(root,name),join(content,name));
+    await cp(join(root,'docs/release/web.md'),join(content,'README.md'));
+    await write(join(content,'package.json'),{name:'sillyrealms-web',version:JSON.parse(await readFile(join(content,'apps/server/package.json'),'utf8')).version,
+      private:true,engines:{node:'>=22.23.2'},scripts:{start:'node apps/server/dist/main/web.js'}});
+    return;
+  }
   await build({bundle:true,platform:'node',target:'node24',format:'esm',entryPoints:[entry],
     external:['@sillyrealms/server','@sillyrealms/contracts/*'],outfile:join(runtime,'service.mjs')});
   await writeFile(join(runtime,'service.cjs'),"import('./service.mjs').catch(error=>{console.error(error);process.exit(1)});\n");
   for(const name of ['host','frame'])await cp(join(root,'apps/web/dist',name),join(content,name),{recursive:true});
-  await cp(join(root,'distribution/dist'),join(content,'distribution'),{recursive:true});
 }
 
 if(import.meta.main){
   const target=process.argv[2];
-  if(!['desktop','android'].includes(target))throw Error('UNKNOWN_TARGET');
-  const desktop=target==='desktop';
-  const app=join(root,'apps',target);
-  await bundleRuntime({content:join(app,desktop?'dist':'build','content'),
-    entry:join(app,desktop?'src':'runtime','service.ts'),target});
+  if(target==='web'){
+    const {version}=JSON.parse(await readFile(join(root,'apps/web/package.json'),'utf8'));
+    if(!/^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$/.test(version))throw Error('INVALID_WEB_VERSION');
+    const dir=join(root,'dist/release'),name='SillyRealms-'+version+'-web';
+    await bundleRuntime({content:join(dir,name),target});
+    execFileSync('tar',['-czf',name+'.tar.gz',name],{cwd:dir,env:{...process.env,COPYFILE_DISABLE:'1'}});
+  }else{
+    if(!['desktop','android'].includes(target))throw Error('UNKNOWN_TARGET');
+    const desktop=target==='desktop';
+    const app=join(root,'apps',target);
+    await bundleRuntime({content:join(app,desktop?'dist':'build','content'),
+      entry:join(app,desktop?'src':'runtime','service.ts'),target});
+  }
 }

@@ -1,9 +1,10 @@
 import {resolve} from 'node:path';
 import {expect, it} from 'vitest';
-import {browser} from '../fixtures/browser.js';
+import {browser,bundle} from '../fixtures/browser.js';
 
 it.each([[1360,'neutral-gray'],[390,'warm-white']] as const)('shows run state descriptions and nested rules before a session exists at %i px', async (width,theme) => {
-  const {page, webOrigin, errors} = await browser([], true, resolve('distribution/dist'));
+  const {page, webOrigin, errors, call} = await browser([], true, resolve('apps/server/dist/bootstrap'));
+  await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width, height: 850});
   await page.addInitScript(id => localStorage.setItem('sr:appearance', JSON.stringify({id})), theme);
   await page.goto(webOrigin);

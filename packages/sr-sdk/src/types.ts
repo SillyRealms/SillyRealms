@@ -81,6 +81,10 @@ export type CommandCall = {
   session: SessionView, agent: SRAgent, models: SRModels, capabilities: SRCapabilities
   rawArgs: string, signal: AbortSignal
 }
+export type SRUI = {
+  /** Request this source's enabled story slot by its declaration ID. No preference is saved. */
+  reveal(id:string): 'accepted' | 'narrow' | 'unavailable'
+}
 export type SessionCommand={
   id: string, title: CommandText, description?: CommandText
   placeholder?: CommandText, disabledReason?: CommandText, color?: string

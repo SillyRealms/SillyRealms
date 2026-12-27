@@ -13,7 +13,7 @@ export function presentation({ui,revision,...data}:ReturnType<WorldRead['present
     components:[...components,stateNotice],
     slots:[...slots,{id,slot:'floating',component:stateNotice.id,
       name:{default:'状态更新提示',translations:{en:'State update notification',ja:'状態更新通知'}}}],
-    messageRules:ui?.message_rules??[],viewData:data as Extract<UIContribution,{kind:"world"}>["viewData"]};
+    messageRules:ui?.messageRules??[],viewData:data as Extract<UIContribution,{kind:"world"}>["viewData"]};
 }
 
 export async function components(read:WorldRead,worldId:string,requested:readonly ComponentDeclaration[]){

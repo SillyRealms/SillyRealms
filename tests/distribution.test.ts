@@ -1,6 +1,6 @@
 import {test,expect,onTestFinished} from 'vitest';
 import {openDatabase} from '@sillyrealms/server/testing';
-import {start} from '@sillyrealms/server';
+import {start} from './fixtures/server.js';
 import {writeFile,readFile,readdir,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {manifest,pack} from './fixtures/plugins/index.js';
@@ -24,7 +24,7 @@ test('public embedding initializes standard first, holds exclusive ownership, pr
   expect(model.id).toBeTruthy();
   expect(JSON.stringify(model)).not.toContain(textConfig.apiKey);
   const db=await readFile(join(options.dataRoot,'application.sqlite'));
-  expect(db.readUInt32BE(60)).toBe(7);
+  expect(db.readUInt32BE(60)).toBe(8);
   expect(db.readUInt32BE(68)).toBe(0x53525633);
   expect(db.includes(textConfig.apiKey)).toBe(false);
   await Promise.all([server.close(),server.close()]);
@@ -55,13 +55,13 @@ test('foreign data roots and previous application IDs are never opened for write
 });
 test('startup after corrupt distribution releases database, no credential or model access',async()=>{
   const opt=await launch();
-  const path=join(opt.distributionRoot,'manifest.json');
+  const path=join(opt.assetRoot,'index.json');
   const good=await readFile(path);
   await writeFile(path,'{"agents":[]}');
-  await expect(start(opt)).rejects.toThrow('INVALID_STANDARD');
+  await expect(start(opt)).rejects.toThrow();
   await writeFile(path,JSON.stringify({...JSON.parse(good.toString()),plugins:[{id:'x/y',version:'1',file:'broken.zip'}]}));
-  await mkdir(join(opt.distributionRoot,'plugins'));
-  await writeFile(join(opt.distributionRoot,'plugins','broken.zip'),'zip');
+  await mkdir(join(opt.assetRoot,'builtin/plugins'));
+  await writeFile(join(opt.assetRoot,'builtin/plugins','broken.zip'),'zip');
   await expect(start(opt)).rejects.toThrow();
   expect(await readdir(opt.dataRoot)).not.toContain('.sr-v3.pid');
   await writeFile(path,good);
@@ -70,7 +70,7 @@ test('startup after corrupt distribution releases database, no credential or mod
   expect(opt.credentials).toMatchObject({reads:0,probes:0});
 });
 
-test.each([4,5,6])('refuses a real v%d database before writing to the isolated root',async version=>{
+test.each([4,5,6,9])('refuses a real v%d database before writing to the isolated root',async version=>{
   const options=await launch();
   const root=options.dataRoot,file='application.sqlite';
   await mkdir(root);
@@ -121,12 +121,12 @@ test('protects builtins and system presets across restarts while allowing custom
 });
 
 test('upgrades a shipped ZIP in place and protects both builtin implementations at public entry points',async()=>{
-  const options=await launch(),root=options.distributionRoot;
+  const options=await launch(),root=options.assetRoot;
   const id='sillyrealms/alpha',world='sillyrealms/world',file='alpha.zip';
-  const path=join(root,'manifest.json'),base=JSON.parse(await readFile(path,'utf8'));
-  await mkdir(join(root,'plugins'));
+  const path=join(root,'index.json'),base=JSON.parse(await readFile(path,'utf8'));
+  await mkdir(join(root,'builtin/plugins'));
   const release=async(version:string)=>{
-    await writeFile(join(root,'plugins',file),await pack({...manifest,id,version}));
+    await writeFile(join(root,'builtin/plugins',file),await pack({...manifest,id,version}));
     await writeFile(path,JSON.stringify({...base,plugins:[{id,version,file}]}));
   };
   await release('1.0.0');

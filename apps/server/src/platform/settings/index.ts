@@ -34,7 +34,16 @@ export function createSettings(db:Storage,checks:Checks) {
           db.prepare("INSERT INTO app_settings(id,default_agent_id,proxy_url,created_at,updated_at) VALUES(1,?,?,?,?)")
             .run(defaults.defaultAgentId,'http://127.0.0.1:7897',Date.now(),Date.now());
         }
-        return get();
+        const settings=get();
+        try{checks.requireAvailable(settings.defaultAgentId);}
+        catch(error){
+          if(!(error instanceof Error)||error.message!=='PRESET_MISSING')throw error;
+          checks.requireAvailable(defaults.defaultAgentId);
+          db.prepare('UPDATE app_settings SET default_agent_id=?, updated_at=? WHERE id=1').run(defaults.defaultAgentId,Date.now());
+          console.warn('DEFAULT_PRESET_MISSING: restored system default');
+          return get();
+        }
+        return settings;
       });
     },
     patch(raw:Partial<z.infer<typeof fields>>) {

@@ -4,7 +4,7 @@ import {browser} from '../fixtures/browser.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {choice} from '../fixtures/world.js';
 
-const dist=resolve('distribution/dist');
+const dist=resolve('apps/server/dist/bootstrap');
 
 it.each([
   {locale:'zh-CN',width:1280,theme:'warm-white',remove:'删除模型配置',confirm:'删除并清除引用',defaultLabel:'应用设置 · 默认文本模型'},

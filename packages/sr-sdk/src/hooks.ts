@@ -1,10 +1,10 @@
 import {worldProviderId} from '@sillyrealms/contracts/session-events';
-import {useMemo,useState,useRef,useLayoutEffect,useSyncExternalStore,useCallback} from 'react';
+import {useContext,useMemo,useState,useRef,useLayoutEffect,useSyncExternalStore,useCallback} from 'react';
 import type {Json} from '@sillyrealms/contracts/stage';
-import {useLive,useOwner,useRuntime,assetUrl} from './runtime.js';
+import {RevealContext,useLive,useOwner,useRuntime,assetUrl} from './runtime.js';
 import {services} from './services.js';
 import {readRunField} from './run-state.js';
-import type {SessionCommand,StateTarget,RunField,WriteResult,WorldView} from './types.js';
+import type {SRUI,SessionCommand,StateTarget,RunField,WriteResult,WorldView} from './types.js';
 
 function useServices(){
   const r=useRuntime(),source=useOwner();
@@ -43,6 +43,16 @@ export function useSRAssetUrl(uri:string|null,source?:"world"){
   const world=ui?.kind==='world'?ui.viewData?.id:undefined;
   if(source==='world')return typeof world==='string'?assetUrl(api,'world',world,uri):null;
   return ownerId?assetUrl(api,ownerKind,ownerId,uri):null;
+}
+export function useSRUI():SRUI{
+  const {providerId,signal}=useOwner();
+  const reveal=useContext(RevealContext);
+  return useMemo<SRUI>(()=>({
+    reveal(id){
+      if(signal.aborted||typeof id!=='string'||!id)return 'unavailable';
+      return reveal(providerId,id);
+    },
+  }),[providerId,signal,reveal]);
 }
 export function useSRUIState<T>(key:string,initial:T):readonly [T,(value:T|((prev:T)=>T))=>void]{
   const runtime=useRuntime(),{providerId:id,signal}=useOwner();

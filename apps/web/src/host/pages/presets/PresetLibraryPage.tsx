@@ -29,15 +29,6 @@ import {
 import { InstructionList } from './InstructionList.js';
 import styles from './Presets.module.css';
 
-function createDraft(): Definition {
-  return {
-    id: 'draft',
-    name: '',
-    instructions: [],
-    context: { maxContextTokens: 65536, maxOutputTokens: 8192 },
-    version: 1, plugins: {},
-  };
-}
 function exportFile(definition: Definition) {
   const href = URL.createObjectURL(new Blob([JSON.stringify(definition, null, 2)], { type: 'application/json' }));
   const anchor = document.createElement('a');
@@ -69,6 +60,7 @@ export function PresetLibraryPage() {
   const [resetting, setResetting] = useState(false);
   const [pendingChange, setPendingChange] = useState<() => void>();
   const [error, setError] = useState<unknown>();
+  const retry = useRef<() => void>(()=>{});
   const controller = useRef<AbortController | null>(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(detail?.definition);
   const defaultId = settings.value?.defaultAgentId;
@@ -107,7 +99,8 @@ export function PresetLibraryPage() {
   function read(id: string, open = true) {
     requestChange(() => void load(id, open));
   }
-  async function load(id: string, open: boolean) {
+  async function load(id: string | null, open: boolean) {
+    retry.current=()=>void load(id,open);
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
@@ -115,6 +108,11 @@ export function PresetLibraryPage() {
     display();
     setShow(open);
     try {
+      if(id===null){
+        const fields=await api<Omit<Definition,'id'|'name'>>(base+'/template',{signal:request.signal});
+        if(!request.signal.aborted)setDraft({...fields,id:'draft',name:''});
+        return;
+      }
       const value = await api<Detail>(itemPath(id), { signal: request.signal });
       if (!request.signal.aborted) display(value);
     } catch (e) {
@@ -169,13 +167,6 @@ export function PresetLibraryPage() {
       display(result);
     });
   }
-  function start() {
-    controller.current?.abort();
-    setLoading(false);
-    display();
-    setDraft(createDraft());
-    setShow(true);
-  }
   function importFile(file: File) {
     controller.current?.abort();
     setLoading(false);
@@ -209,7 +200,7 @@ export function PresetLibraryPage() {
             >
               {t('import')}
             </UploadButton>
-            <Button variant="primary" disabled={busy} onClick={() => requestChange(start)} icon={<Plus size={16} />}>
+            <Button variant="primary" disabled={busy} onClick={() => requestChange(()=>void load(null,true))} icon={<Plus size={16} />}>
               {t('add')}
             </Button>
           </>
@@ -326,7 +317,7 @@ export function PresetLibraryPage() {
           {loading ? (
             <Loading />
           ) : error ? (
-            <ErrorNotice message={error} />
+            <ErrorNotice message={error} onRetry={retry.current} />
           ) : (
             draft && (
               <div key={draft.id} className={styles.scroll}>

@@ -1,4 +1,5 @@
-import type {ThreadUsage,RunDeletion} from '@sillyrealms/contracts/session-events';
+import {toolDetail} from './history/tool-detail.js';
+import type {ThreadUsage,RunDeletion,ToolDetailQuery} from '@sillyrealms/contracts/session-events';
 import {drafts,type RunDataReader,type RunDataWriter} from './run-data.js';
 import {sum} from './types.js';
 import {presentation,failure} from './history/presentation.js';
@@ -149,6 +150,9 @@ export function createThreads(storage:Parameters<typeof store>[0]) {
       return true;
     },
     runs:(t:ThreadRef,page:Page={})=>selectPage(t,page,runView),
+    toolDetail(t:ThreadRef,runId:string,query:ToolDetailQuery) {
+      return toolDetail(db.at(t),runId,query);
+    },
     showRun(t:ThreadRef,runId:string) {
       const s=db.at(t);
       return presentation(t.threadId,s.run(runId),s.messages([runId]));

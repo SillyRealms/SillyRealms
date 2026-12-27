@@ -1,28 +1,40 @@
 import {builtinModels,createScratch,compose,listen} from '@sillyrealms/server/testing';
 import type {Launch} from '@sillyrealms/server';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {cp,readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {onTestFinished} from 'vitest';
 import {Vault,standard,textConfig} from './model-credentials.js';
 import {card,choice} from './world.js';
 
-export async function launch(overrides:Partial<Launch>={}){
+export async function launch(overrides:Partial<Launch>&{assetRoot?:string}={}){
   const temp=await createScratch();
   onTestFinished(()=>temp.dispose());
-  const distributionRoot=join(temp.root,'distribution'),dataRoot=join(temp.root,'data');
-  await mkdir(join(distributionRoot,'agents'),{recursive:true});
-  await writeFile(join(distributionRoot,'agents/standard.json'),JSON.stringify(standard));
-  await writeFile(join(distributionRoot,'manifest.json'),JSON.stringify({agents:[{id:standard.id,file:'standard.json'}]}));
-  return {dataRoot,distributionRoot,credentials:new Vault(),webOrigin:'http://127.0.0.1:3601',stageOrigin:'http://127.0.0.1:3602',...overrides};
+  const assetRoot=overrides.assetRoot??join(temp.root,'bootstrap'),dataRoot=join(temp.root,'data');
+  if(!overrides.assetRoot){
+    const built='apps/server/dist/bootstrap';
+    const index=JSON.parse(await readFile(join(built,'index.json'),'utf8'));
+    await cp(join(built,'builtin'),join(assetRoot,'builtin'),{recursive:true});
+    const body=JSON.stringify({specVersion:standard.specVersion,id:'narrative-template',version:'1.0.0',
+      context:standard.context,instructions:standard.instructions,plugins:standard.plugins});
+    await writeFile(join(assetRoot,'builtin/templates',index.template.file),body);
+    index.template.sha256=createHash('sha256').update(body).digest('hex');
+    index.themes=index.themes.filter((theme:{defaultFor?:string})=>theme.defaultFor);
+    await writeFile(join(assetRoot,'index.json'),JSON.stringify({...index,worlds:[],preinstalledPlugins:[]}));
+  }
+  return {dataRoot,assetRoot,credentials:new Vault(),webOrigin:'http://127.0.0.1:3601',stageOrigin:'http://127.0.0.1:3602',...overrides};
 }
-export async function service(url?:string,world=true,policy?:Launch['canAccessSession'],mediaFetch?:typeof fetch, overrides:Partial<Launch>={}){
+export function start(options:Launch&{assetRoot:string}){
+  return compose(options,{assetRoot:options.assetRoot});
+}
+export async function service(url?:string,world=true,policy?:Launch['canAccessSession'],mediaFetch?:typeof fetch, overrides:Partial<Launch>&{assetRoot?:string}={}){
   const options=await launch({...overrides,...policy&&{canAccessSession:policy}});
   const registry=builtinModels();
   const provider=registry.getProvider(textConfig.providerId)!;
   const chat=registry.getModel(textConfig.providerId,textConfig.modelId)!;
   const local={...chat,contextWindow:100000,baseUrl:url??'http://127.0.0.1:1/v1'};
   registry.setProvider({...provider,baseUrl:local.baseUrl,getModels:()=>[local],getAllModels:()=>[local]});
-  const running=await compose(options,{registry,...mediaFetch&&{mediaFetch}},world);
+  const running=await compose(options,{registry,assetRoot:options.assetRoot,...mediaFetch&&{mediaFetch}},world);
   const server=await listen(running);
   onTestFinished(server.close);
   const root=server.url+'/api/v1';

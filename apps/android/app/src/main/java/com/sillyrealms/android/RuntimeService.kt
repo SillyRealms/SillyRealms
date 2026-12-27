@@ -24,6 +24,9 @@ class RuntimeService : Service() {
     private var client: Messenger? = null
     private var state = Bundle().apply { putString("state", "starting") }
     private val binder = Messenger(Handler(Looper.getMainLooper()) { msg ->
+        if (msg.what == INSTALL_FAILED) thread {
+            send(JSONObject().put("type", "installFailed").put("task", msg.data.getString("task")))
+        }
         if (msg.what == WATCH) {
             client = msg.replyTo
             notifyClient()
@@ -47,7 +50,7 @@ class RuntimeService : Service() {
             state = Bundle().apply {
                 putString("state", status)
                 if (status == "ready") putString("token", token)
-                if (detail != null) putString("error", detail)
+                if (detail != null) putString(if (status == "progress") "phase" else "error", detail)
             }
             notifyClient()
         }
@@ -83,13 +86,24 @@ class RuntimeService : Service() {
                         if (!closing) report("failed", "本地服务已退出 ($code)")
                     }
                     send(JSONObject().put("type", "start").put("resources", bundle.path)
-                        .put("root", data.path).put("token", token))
+                        .put("root", data.path).put("token", token).put("update", updateBuild(this)))
                     ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(socket.fileDescriptor))
                         .bufferedReader().useLines { lines -> lines.forEach { line ->
                             val msg = JSONObject(line)
                             when (msg.getString("type")) {
+                                "progress" -> report("progress", msg.optString("phase"))
                                 "ready" -> report("ready")
                                 "error" -> report("failed", msg.optString("message"))
+                                "install" -> main.post {
+                                    try {
+                                        requireNotNull(client).send(Message.obtain(null, INSTALL).also {
+                                            it.replyTo = binder
+                                            it.data = Bundle().apply {
+                                                for (key in listOf("task", "manifest", "signature")) putString(key, msg.getString(key))
+                                            }
+                                        })
+                                    } catch (_: Exception) { rejectInstall(binder, msg.optString("task")) }
+                                }
                                 "credential" -> send(vault.reply(msg))
                             }
                         } }

@@ -24,4 +24,5 @@ SillyRealms 的项目许可仅覆盖有权按该许可发布的材料。随附�
 - @earendil-works/pi 的 1.5.0 系列包采用 [上游同版本 MIT 声明](https://github.com/earendil-works/pi/blob/v1.5.0/LICENSE)。pi-schema 的 LICENSES 另含 TypeBox 声明。
 - data-uri-to-buffer 4.0.1 的 MIT 声明取自随包 README 的 License 段。
 - [proxy-agent-negotiate 1.1.0](https://github.com/TooTallNate/proxy-agents/tree/main/packages/negotiate) 的包清单声明 MIT，作者为 Nathan Rajlich。该版本未附单独许可文件。随包补充作者信息与标准 MIT 条款，不推定其他包的版权年份或归属。
+- 桌面升级使用 electron-updater。[lazy-val 1.0.5](https://github.com/develar/lazy-val) 的包清单声明 MIT，作者为 Vladimir Krivosheev。该包未附许可全文，随包补充清单中的作者信息和标准 MIT 条款。
 - 仅声明 Apache-2.0 而未附全文的包共享本发行包中的 Apache-2.0 全文。仍应复核上游的署名与独立通知要求。

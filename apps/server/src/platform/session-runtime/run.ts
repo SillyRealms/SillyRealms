@@ -70,6 +70,8 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
         modelId=model.id;provider=model.provider??null;
         const narrativeModel=selected.hasCandidates?
           captureNarrative(model,selected.definition,()=>completed.some(source=>!source.signal.aborted),value=>{narrative=value;}):model;
+        const toolTitle=(ref:{provider:string;name:string})=>
+          plan.bound.get(ref.provider)?.source?.tools.find(tool=>tool.name===ref.name)?.title || ref.name;
         const original=lease.record;
         const text=new Map<string,ReturnType<typeof content>>();
         let userTimestamp=0;
@@ -92,13 +94,13 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
             event('run.delta',{messageId:a.messageId,offset,reasoningOffset,status:a.status,
               messages:[{role:'assistant',delta,...(a.status!=='streaming'&&{snapshot:current})}]});
             if(a.status==='complete') a.calls.forEach((call,order)=>event('run.tool',{tool:{assistantEntryId:a.messageId,
-              toolCallId:call.id,assistantSeq:position.seq,afterMessageId:a.messageId,order,label:call.toolRef.name,summary:'',status:'running'}}));
+              toolCallId:call.id,assistantSeq:position.seq,afterMessageId:a.messageId,order,label:toolTitle(call.toolRef),summary:'',status:'running'}}));
             return position;
           },
           toolResult(r) {
             const position=original.toolResult(r);
             if(position.inserted) event('run.tool',{tool:{assistantEntryId:r.assistantEntryId,toolCallId:r.message.toolCallId,
-              assistantSeq:position.seq-r.order-1,order:r.order,afterMessageId:r.assistantEntryId,label:r.display?.label??r.toolRef.name,
+              assistantSeq:position.seq-r.order-1,order:r.order,afterMessageId:r.assistantEntryId,label:r.display?.label??toolTitle(r.toolRef),
               summary:r.display?.summary??'',status:r.status,resultEntryId:position.entryId}});
             return position;
           },
@@ -147,6 +149,7 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
     } finally {plan.release();}
   }
   return {
+    busy:()=>pending.size>0,
     run(target:Target,input:RunRequest,observer:RunObserver,connection:AbortSignal,authorize:()=>void,execution:Execution={executionId:randomUUID()}) {
       if(closing) return Promise.reject(Error('SHUTDOWN'));
       const controller=new AbortController();

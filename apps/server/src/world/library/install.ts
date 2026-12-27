@@ -15,7 +15,7 @@ export class ImportConfirmation extends Error {
   constructor(readonly conflict:{token:string;id:string;name:string;version:string;candidates:Candidate[]}){super('WORLD_IMPORT_CONFIRMATION');}
 }
 export type Check=(id:string,next:Content)=>void;
-export function installer({worlds,transaction}:WorldStore,files:Files,check:Check) {
+export function installer({worlds,transaction}:WorldStore,files:Files,check:Check,onManual?:(id:string)=>void) {
   function replace(id:string,revision:number,stage:Stage) {
     const current=worlds.get(id);
     if(current.revision!==revision) throw Error('WORLD_REVISION_CONFLICT');
@@ -38,15 +38,19 @@ export function installer({worlds,transaction}:WorldStore,files:Files,check:Chec
       const target=choice?.action==='replace'?existing.find(w=>w.id===choice.targetId):undefined;
       if(choice?.token!==token||choice.action==='replace'&&!target)
         throw new ImportConfirmation({id,name,version:publication.release.version,token,candidates});
-      if(target)return replace(target.id,target.revision,stage);
+      if(target){
+        onManual?.(id);
+        return replace(target.id,target.revision,stage);
+      }
     }else if(choice)throw Error('WORLD_REVISION_CONFLICT');
+    if(!builtin)onManual?.(id);
     const localId=choice?randomUUID():id;
     return stage.publish(localId,false,()=>transaction(()=>{
       worlds.insert(localId,stage.card,initial(state,'global'));
       return worlds.get(localId);
     }));
   }
-  return {replace,
+  return {replace,hasCandidate:(id:string,name:string)=>worlds.candidates(id,name).length>0,
     async import(input:Input,choice?:Decision,signal?:AbortSignal) {
       const stage=await files.prepare(input,signal);
       try{return install(stage,choice);}finally{await stage.dispose();}

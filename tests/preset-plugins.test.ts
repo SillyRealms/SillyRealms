@@ -1,6 +1,7 @@
 import {expect,it,vi} from 'vitest';
 import {completedPack,mounted,pack,quest,peer} from './fixtures/plugins/index.js';
 import {observer} from './fixtures/session-sources.js';
+import {paperPreset} from './fixtures/content.js';
 import {standard} from './fixtures/model-credentials.js';
 
 async function setup(){
@@ -182,4 +183,20 @@ it('reads task metadata once and retains it through a tool continuation and comp
     expect(preset).toHaveBeenCalledTimes(2);
     expect(notices).toHaveLength(1);
   }finally{session.mockRestore();preset.mockRestore();}
+});
+
+it('rejects integer and mixed preset declarations without replacing an installed preset',async()=>{
+  const {plugins,presets}=await setup();
+  const fixture=(preset:object)=>pack({specVersion:'0.1',id:quest,name:'Paper',version:'1.0.0',
+    agent:{id:'paper',path:'agents/paper.json'}},'({})',{'agents/paper.json':JSON.stringify(preset)});
+  await plugins.install(await fixture(paperPreset));
+  const id='plugin:'+quest+'#paper';
+  const before=presets.details(id);
+  expect(before.definition).toMatchObject({id,specVersion:'1.0'});
+  expect(before.definition).not.toHaveProperty('version');
+  const integer={version:1,id:'paper',name:'Paper',instructions:[],plugins:{},context:paperPreset.context};
+  for(const input of [integer,{...integer,version:'1'},{...paperPreset,version:1},{...paperPreset,specVersion:'1.1'}]){
+    await expect(plugins.install(await fixture(input))).rejects.toThrow();
+    expect(presets.details(id)).toEqual(before);
+  }
 });

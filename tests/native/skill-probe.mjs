@@ -6,7 +6,7 @@ import {start} from '@sillyrealms/server';
 
 const credentials=new Map();
 const webOrigin='http://127.0.0.1:3601';
-const options={webOrigin,stageOrigin:'http://127.0.0.1:3602',dataRoot:resolve('data'),distributionRoot:resolve('../distribution'),credentials};
+const options={webOrigin,stageOrigin:'http://127.0.0.1:3602',dataRoot:resolve('data'),credentials};
 const requests=[];
 globalThis.fetch=async (input,init)=>{
   requests.push(await new Request(input,init).json());
@@ -35,7 +35,7 @@ for(const first of [true,false]){
       const {installId}=await api('plugins/inspect',await readFile('demo.zip'));
       await api('plugins/install',{installId});
       await api('api-model-configs',{name:'Offline',providerId:'groq',modelId:'llama-3.1-8b-instant',apiKey:'offline'});
-      ({sessionId}=await api('world-sessions',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'}));
+      ({sessionId}=await api('world-sessions',{worldId:'sr-world-driving-lesson',openingId:'harbor',userCharacterId:'brother'}));
     }
     const detail=await api('agent-definitions/items/'+encodeURIComponent(agentId));
     assert.equal(detail.revision,1);

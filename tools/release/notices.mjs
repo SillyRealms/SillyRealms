@@ -57,8 +57,8 @@ export function notices(){
     groups.get(text).push(name+' · '+license);
   }
   for(const [text,names] of groups)blocks.push(names.join('\n')+'\n\n'+text);
-  // A page break separates the main license from the supporting notices.
-  return read('LICENSE')+'\n\n\f\n'+blocks.join('\n\n----------------------------------------\n\n')+'\n';
+  // Keep the authoritative text, translation and supporting notices on separate pages.
+  return [read('LICENSE'),read('LICENSE.zh-CN.md'),blocks.join('\n\n----------------------------------------\n\n')].join('\n\n\f\n')+'\n';
 }
 
 if(import.meta.main)writeFileSync(join(root,'apps/web/dist/host/assets/licenses.txt'),notices());

@@ -71,7 +71,7 @@ export function createSessionRuntime(s:Services) {
       ...sessionTasks(sessionId,authorize),
     });
   }
-  return {getSessionRuntime,sessionTasks,invoke:entry(s.capture),register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
+  return {busy:()=>active.busy()||background.busy(),getSessionRuntime,sessionTasks,invoke:entry(s.capture),register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
     extensionInUse:(id:string)=>reg.inUse(id,background.hasPending),
     async close(){await Promise.all([background.close(),active.close()]);reg.close();},...temporaryCalls(s,reg),
     patch:change,

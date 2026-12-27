@@ -1,0 +1,28 @@
+const splitStar = new URL('./favicon.svg?no-inline', import.meta.url).href;
+
+export function BrandWordmark({variant = 'cut'}: {variant?: 'cut' | 'soft'}) {
+  return <>
+    <img src={splitStar} width={26} height={26} alt="" draggable={false}/>
+    {/* Center the capital letters at y=38, leaving room below for the y descender. */}
+    <svg role="img" aria-label="SillyRealms" viewBox="0 -18 520 112" fill="currentColor">
+      {variant === 'cut' ? (
+        <g transform="translate(14 1) skewX(-9)" fillRule="evenodd">
+         <path d="M52 11 44 23Q35 17 25 17C14 17 14 26 23 28L36 32C60 39 55 71 25 71Q9 71 -1 62L8 50Q16 57 26 57C38 57 39 48 30 46L17 42C-7 35 -3 3 27 3Q42 3 52 11Z"/>
+         <path d="M58 21H73V70H58ZM57 16V5L74 0V11Z M80 6 95 2V70H80ZM102 6 117 2V70H102Z"/>
+         <path d="M120 21H137L147 52L157 21H174L154 72Q148 89 131 89H123L128 76H132Q139 76 140 69Z"/>
+         <path d="M178 4H208C237 4 240 38 221 46L237 70H218L204 49H194V70H178ZM194 18V36H207C220 36 220 18 207 18Z"/>
+         <path d="M286 50H252Q254 60 264 59Q272 59 277 54L285 63C280 68 273 71 263 71C228 71 228 20 262 20Q288 20 286 50ZM252 41H272C271 28 254 28 252 41Z"/>
+         <path d="M294 25Q304 20 316 20Q338 20 338 41V70H323V65Q318 71 308 71C283 71 285 39 309 39H323Q323 27 298 36ZM323 49H313C301 49 303 61 312 60Q323 60 323 49Z"/>
+         <path d="M345 6 360 2V70H345ZM367 21H382V27C389 18 403 17 410 27C422 14 444 18 444 39V70H429V43C429 29 413 29 413 43V70H398V43C398 29 382 29 382 43V70H367Z"/>
+         <path d="M492 26 486 36Q478 31 470 31C463 31 462 36 469 38L481 42C500 47 495 71 471 71Q457 71 448 64L455 54Q463 60 471 60C480 60 481 55 473 53L462 49C443 43 448 20 471 20Q483 20 492 26Z"/>
+        </g>
+      ) : <>
+        <g transform="translate(8 1)" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="13">
+         <path d="M42 16C30 5 3 8 3 23C3 40 43 33 43 51C43 67 16 69 2 57M64 29V64M86 10V64M108 10V64M128 28L140 56Q145 68 156 58M164 28L154 62Q147 87 128 80"/>
+         <path d="M189 64V11H208C235 11 235 43 208 43H189M208 43L229 64M279 59C266 71 244 63 244 46C244 21 279 20 279 44H245M333 28V64M333 46C333 21 296 21 296 46C296 71 333 71 333 46ZM355 10V64M377 64V28M377 43C377 23 405 21 405 41V64M405 43C405 23 434 21 434 41V64M482 31C472 24 454 26 454 37C454 48 483 42 483 55C483 66 465 68 453 61"/>
+        </g>
+        <path fill="currentColor" d="M72 0Q74 10 84 12Q74 14 72 24Q70 14 60 12Q70 10 72 0"/>
+      </>}
+    </svg>
+  </>;
+}

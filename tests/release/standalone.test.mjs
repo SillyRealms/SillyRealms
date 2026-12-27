@@ -8,7 +8,8 @@ import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 
-const host='http://127.0.0.1:45862',frame='http://127.0.0.1:45863';
+const webPort=Number(process.env.SR_WEB_PORT??45862),stagePort=Number(process.env.SR_STAGE_PORT??45863);
+const host='http://127.0.0.1:'+webPort,frame='http://127.0.0.1:'+stagePort;
 test('Web starts after a port failure, streams events, and returns to the same save after a forced exit',{timeout:30000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'sr-standalone-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -33,7 +34,7 @@ test('Web starts after a port failure, streams events, and returns to the same s
   assert.notEqual((await denied.exit)[0],0);
   assert.match(denied.reason(),/DATABASE_IDENTITY.*本版需要空数据目录.*保留原目录/);
   assert.deepEqual(await readFile(join(legacy,'application.sqlite')),v1);
-  const conflict=createServer().listen(45862,'127.0.0.1');
+  const conflict=createServer().listen(webPort,'127.0.0.1');
   await once(conflict,'listening');
   try{
     const failure=boot();
@@ -50,21 +51,35 @@ test('Web starts after a port failure, streams events, and returns to the same s
     return (await r.json()).data;
   }
   assert.equal((await fetch(host)).status,200);
+  for(const [side,origin] of [['host',host],['frame',frame]]){
+    const assets=join('apps/web/dist',side,'assets');
+    const files=(await readdir(assets)).filter(file=>/\.(js|css)$/.test(file));
+    assert.ok(files.some(file=>file.endsWith('.js')),side);
+    for(const file of files){
+      const response=await fetch(origin+'/assets/'+file);
+      assert.equal(response.status,200,file);
+      const js=file.endsWith('.js');
+      assert.equal(response.headers.get('content-type'),js?'text/javascript':'text/css',file);
+      const bytes=Buffer.from(await response.arrayBuffer());
+      if(js)assert.ok(bytes.length<=500_000,file+' exceeds 500 kB');
+      assert.ok(bytes.equals(await readFile(join(assets,file))),file);
+    }
+  }
   const license=await fetch(host+'/assets/licenses.txt');
   assert.equal(license.status,200);
   const text=await license.text();
-  for(const marker of ['SillyRealms Community License','SRCL-1.0','明确书面授权','Apache License','THIRD-PARTY-NOTICES.md','react@']){
+  for(const marker of ['SillyRealms Community License','SRCL-1.0','express written permission','以英文正式版 LICENSE 为准','明确书面授权','Apache License','THIRD-PARTY-NOTICES.md','react@']){
     assert.ok(text.includes(marker),marker);
   }
   assert.equal((await fetch(frame+'/frame.html')).status,200);
   assert.equal((await fetch(frame+'/api/v1/worlds')).status,404);
   assert.equal((await fetch(host+'/api/v1/worlds',{headers:{origin:frame}})).status,403);
-  const {preinstalledPlugins}=JSON.parse(await readFile('distribution/dist/manifest.json','utf8'));
+  const {preinstalledPlugins}=JSON.parse(await readFile('apps/server/dist/bootstrap/index.json','utf8'));
   const plugins=(await api('/plugins')).items;
   const expected=preinstalledPlugins.map(p=>[p.id,'github',p.version,p.repository,p.commit,true,null]).sort();
   assert.deepEqual(plugins.map(p=>[p.id,p.source,p.version,p.github?.repository,p.github?.commit,p.enabled,p.error]),
     [['sillyrealms/world','builtin','1.0.0',undefined,undefined,true,null],...expected]);
-  const {sessionId}=await api('/world-sessions',{worldId:'sr-world-xiaofanguan',userCharacterId:'keeper',openingId:'morning-service'});
+  const {sessionId}=await api('/world-sessions',{worldId:'sr-world-driving-lesson',userCharacterId:'brother',openingId:'harbor'});
   const session='/sessions/'+sessionId;
   const runs=session+'/threads/main/runs';
   const before=await api(runs);
@@ -74,9 +89,9 @@ test('Web starts after a port failure, streams events, and returns to the same s
   assert.deepEqual((await api(session)).runtimeConfig.ui,{components:[],messageRules:[]});
   const view=await api(session+'/ui/prepare',{});
   assert.deepEqual(view.uiErrors,[]);
-  assert.deepEqual(view.ui['sillyrealms/world'].slots.map(s=>s.id),['inn-header','inn-ledger','world-engine.state-notice']);
+  assert.deepEqual(view.ui['sillyrealms/world'].slots.map(s=>s.id),['driving','world-engine.state-notice']);
   assert.deepEqual(view.runtimeConfig.ui.components.map(c=>[c.providerId,c.id]),[
-    ['sillyrealms/world','inn-header'],['sillyrealms/world','inn-ledger'],['sillyrealms/world','world-engine.state-notice'],
+    ['sillyrealms/world','driving'],['sillyrealms/world','world-engine.state-notice'],
     ...plugins.slice(1).flatMap(p=>(p.manifest.ui?.slots??[]).map(slot=>[p.id,slot.id]))]);
   controller.abort();
   first.child.kill('SIGKILL');

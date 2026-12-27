@@ -1,5 +1,5 @@
 import type {FullEntry,HistoryEntry,Visible,Assistant} from '../../agent/history.js';
-import type {Row,RunRow,Usage,Checkpoint} from '../types.js';
+import type {Row,ReadingRow,RunRow,Usage,Checkpoint} from '../types.js';
 
 export function project(row:Row,publicOnly:boolean,effective:boolean):FullEntry|null {
   const base={entryId:row.id,runId:row.run_id,seq:row.seq};
@@ -27,7 +27,7 @@ export function project(row:Row,publicOnly:boolean,effective:boolean):FullEntry|
   }
   return {...base,type:'message',role:row.role,payload,status:row.status,ext_data} as HistoryEntry;
 }
-export function visible(rows:Row[]):Visible[] {
+export function visible(rows:(Row|ReadingRow)[]):Visible[] {
   const list:Visible[]=[];
   for(const row of rows) {
     if(row.type!=='message'||(row.role!=='user'&&row.role!=='assistant')) continue;
@@ -37,7 +37,7 @@ export function visible(rows:Row[]):Visible[] {
   }
   return list;
 }
-export function runView(row:RunRow,rows:Row[]) {
+export function runView(row:RunRow,rows:ReadingRow[]) {
   const tools=rows.filter(r=>r.role==='toolResult').map(r=>{
     const {status,display,toolRef,assistantEntryId,order}=JSON.parse(r.ext_data).tool;
     return {entryId:r.id,assistantEntryId,order,status,toolRef,...(display&&{display})};

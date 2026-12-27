@@ -7,7 +7,7 @@ export function checkReplacement(store:WorldStore,d:Dependencies,id:string,next:
   const {data:current}=store.worlds.content(id);
   const linked=store.saves.ids(id);
   const configs=d.sessions.providerData(worldProviderId,linked);
-  const selectable=new Set(next.characters.filter(c=>c.user_selectable).map(c=>c.id));
+  const selectable=new Set(next.characters.filter(c=>c.userSelectable).map(c=>c.id));
   for(const sid of linked) {
     const user=configs.get(sid)?.userCharacterId;
     if(typeof user!=='string'||!selectable.has(user)) throw Error('WORLD_UPDATE_INCOMPATIBLE');

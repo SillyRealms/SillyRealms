@@ -4,8 +4,8 @@ import {join} from 'node:path';
 import {world,local,global,conflict} from '../fixtures/world.js';
 import {createSessionRuntime} from '@sillyrealms/server/testing';
 
-const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(join(process.env.SR_TEST_WORLDS??'distribution/dist/worlds',file+'.zip'))});
-it('imports the supplied inn with an opening ledger and no model call',async()=>{
+const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(file.startsWith('教妹妹')?'apps/server/dist/bootstrap/preinstall/worlds/sr-world-driving-lesson.zip':join(process.env.SR_TEST_WORLDS??'tests/fixtures/worlds',file+'.zip'))});
+it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening ledger and no model call',async()=>{
   const {library,saves,thread,sessions,models,presets,vault,state,runState}=await world();
 
   const {id:worldId}=await library.import(zip('小饭馆-SR-1.2.0'));

@@ -19,9 +19,10 @@ export type ModalProps={
   onBeforeClose?:()=>boolean;
   closeOnBackdrop?:boolean;
   mobileSheet?:boolean;
+  showCloseButton?:boolean;
 };
 
-export function Modal({open=true,title,onClose,children,size='default',footer,onBeforeClose,closeOnBackdrop=true,mobileSheet=false}:ModalProps){
+export function Modal({open=true,title,onClose,children,size='default',footer,onBeforeClose,closeOnBackdrop=true,mobileSheet=false,showCloseButton=true}:ModalProps){
   useTranslation();
   const [phase,setPhase]=useState<'enter'|'open'|'exit'>('enter');
   const titleId=useId();
@@ -91,7 +92,7 @@ export function Modal({open=true,title,onClose,children,size='default',footer,on
       <section ref={panelRef} className={styles.panel+' sr-dialog'} role={open?'dialog':undefined} aria-modal={open?true:undefined} aria-labelledby={open?titleId:undefined}>
         <header className={styles.header+' sr-dialog-header'}>
           <h2 id={titleId}>{title}</h2>
-          <IconButton type="button" aria-label={i18n.t("common:closeDialog")} onClick={requestClose}><X size={20}/></IconButton>
+          {showCloseButton&&<IconButton type="button" aria-label={i18n.t("common:closeDialog")} onClick={requestClose}><X size={20}/></IconButton>}
         </header>
         <div className={styles.body} data-modal-body>{children}</div>
         {hasFooter&&<footer className={styles.footer+' sr-dialog-footer'}>{footer}</footer>}

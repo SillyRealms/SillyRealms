@@ -125,7 +125,7 @@ it('mounts inactive components with null turn fields when the initial history is
 },40000);
 
 it.each(['warm-white','neutral-gray'])('keeps long tabs inside the reading column in %s',async theme=>{
-  const {page,frame,setup,enter,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,frame,setup,enter,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const {sessionId}=await setup();
@@ -158,7 +158,7 @@ it.each(['warm-white','neutral-gray'])('keeps long tabs inside the reading colum
 },40000);
 
 it.each(['warm-white','neutral-gray'])('preserves the world component layout when plugin tabs join in %s',async theme=>{
-  const {call,frame,page,enter,errors}=await browser([],true,resolve('distribution/dist'));
+  const {call,frame,page,enter,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const zip=new ZipFile(),body=buffer(zip.outputStream),world=card('demo','渡口');

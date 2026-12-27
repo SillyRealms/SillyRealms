@@ -30,10 +30,10 @@ export function creation(store:WorldStore,d:Dependencies) {
     const {worldId,userCharacterId,openingId,title,runtimeConfig:options={}}=request.parse(input);
     const result=store.transaction(()=>{
       const {data}=store.worlds.content(worldId);
-      const user=data.characters.find(c=>c.id===userCharacterId&&c.user_selectable);
+      const user=data.characters.find(c=>c.id===userCharacterId&&c.userSelectable);
       if(!user) throw Error('INVALID_USER_CHARACTER');
       const opening=data.openings.find(o=>o.id===openingId);
-      if(!opening||opening.user_character_ids&&!opening.user_character_ids.includes(userCharacterId))throw Error('INVALID_OPENING');
+      if(!opening||opening.userCharacterIds&&!opening.userCharacterIds.includes(userCharacterId))throw Error('INVALID_OPENING');
       const state=initial(data.state,'session');
       const prefs=d.defaults();
       const agentId=d.requireAvailable(options.agentId??prefs.defaultAgentId);

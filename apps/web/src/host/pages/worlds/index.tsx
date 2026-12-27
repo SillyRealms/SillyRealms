@@ -1,2 +1,2 @@
 export {WorldLibraryPage} from './WorldLibraryPage.js';
-export {WorldDetailPage} from './WorldDetailPage.js';
+export const loadWorldDetailPage=async()=>({Component:(await import('./WorldDetailPage.js')).WorldDetailPage});

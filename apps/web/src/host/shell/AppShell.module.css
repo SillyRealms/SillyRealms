@@ -4,11 +4,13 @@
 .sidebar{position:relative;min-width:0;display:flex;flex-direction:column;height:100%;background:var(--sidebar-bg);border-right:1px solid var(--sidebar-edge);z-index:var(--z-navigation);overflow:clip}
 .sidebar>header,.sidebar nav,.tree,.settings{width:var(--sidebar-width);box-sizing:border-box}
 .sidebar header{
- display:flex;align-items:center;justify-content:space-between;padding-inline:var(--space-5) var(--space-3);
+ display:flex;align-items:center;padding-inline:var(--space-5) var(--space-3);
  padding-top:calc(var(--window-bar-height,0px) + var(--page-header-top));
  padding-bottom:var(--page-header-gap);
 }
-.sidebar header strong{font-size:var(--font-20);font-weight:var(--weight-strong);letter-spacing:-.03em;line-height:var(--page-header-height)}
+.brand{display:flex;align-items:center;gap:7px;min-width:0;height:var(--page-header-height)}
+.brand img{flex:none}
+.brand svg{display:block;width:125px;min-width:0;height:auto}
 .sidebar nav{display:flex;flex-direction:column;gap:var(--space-1);padding:0 10px;margin-bottom:auto}
 .sidebar nav a,.settings{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;column-gap:var(--space-3);min-height:var(--control-height);padding:0 10px;font-size:var(--font-14)}
 .sidebar nav a,.settings,.sessions a{border-radius:var(--radius-control);color:var(--text-secondary)}
@@ -58,6 +60,7 @@
  .sessionRow:not(:hover):not(:has(:focus-visible)):not(:has(>button[aria-expanded=true]))>button{opacity:0;pointer-events:none}
 }
 .sessionRow:where([data-active=true]){background:var(--selection-bg)}
+.updateDot{display:inline-block;vertical-align:middle;width:7px;height:7px;border-radius:50%;margin-inline-start:var(--space-2);background:var(--danger,#d93445)}
 .settings{margin:8px 10px 12px;width:calc(var(--sidebar-width) - 20px)}
 .handle{position:absolute;right:0;inset-block:0;width:6px;cursor:col-resize;touch-action:none}
 .handle:hover,.handle:focus-visible{background:var(--stroke-strong)}
@@ -84,11 +87,10 @@
  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--window-bar-height) auto;row-gap:var(--page-header-top);
  padding-top:0;
 }
-.layout[data-desktop] .sidebar header strong{grid-row:2}
-.layout[data-desktop] .sidebar header button{grid-row:1;grid-column:1;justify-self:end}
+.layout[data-desktop] .brand{grid-row:2}
 .windowBar{flex:0 0 var(--window-bar-height);display:flex;align-items:center;padding-inline:var(--page-inset)}
 .canvas:not([inert]) .windowBar,.layout[data-desktop] .sidebar:not([inert]) header{app-region:drag;user-select:none}
-.windowBar button,.layout[data-desktop] .sidebar header button,.layout[data-desktop] .handle{app-region:no-drag}
+.windowBar button,.layout[data-desktop] .handle{app-region:no-drag}
 .layout[data-desktop=mac][data-open=false]{--window-controls-left:84px}
 .layout[data-desktop=mac][data-open=false] .windowBar{padding-inline-start:var(--window-controls-left)}
 .layout[data-desktop=windows]{--window-controls-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,calc(100vw - 140px)))}
@@ -101,7 +103,6 @@
  .layout[data-desktop] .canvas{clip-path:inset(0 0 0 calc(var(--drawer-progress) * var(--sidebar-width)));transition:clip-path var(--motion-layout) var(--ease-layout)}
  .layout[data-desktop] .shade{clip-path:inset(0 0 0 calc(var(--drawer-progress) * var(--sidebar-width)));transition-property:opacity,clip-path}
  .layout[data-desktop][data-swiping] :is(.shade,.canvas){transition:none}
- .layout[data-desktop=windows] .sidebar header button{justify-self:start}
 }
 @media(max-width:760px){
  .sessions{max-height:200px}

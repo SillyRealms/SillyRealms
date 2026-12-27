@@ -82,9 +82,9 @@ await agent.execute({
 
 ## 组件与消息规则
 
-新导入的世界卡使用 0.9。已有 0.8 存档的升级方式见[世界与存档](runtime/world.md#升级与换卡)。插件使用字符串协议 `"0.1"`，按本版字段重新打包安装。旧版根组件移到合适的位置。全屏游戏放在 `floating`，复用平台输入框。插件把从脚本返回的声明移到清单，删除只返回声明的脚本及其 runtime。纯文本替换可以省略组件目录。仍有其他能力但不再提供界面时省略 ui。完整声明和依赖通过校验后才发布。
+新编写的世界卡和预设均使用字符串 `specVersion: "1.0"`。旧版世界卡和整数版本预设无法导入。插件使用字符串协议 `"0.1"`，按本版字段重新打包安装。旧版根组件移到合适的位置。全屏游戏放在 `floating`，复用平台输入框。插件把从脚本返回的声明移到清单，删除只返回声明的脚本及其 runtime。纯文本替换可以省略组件目录。仍有其他能力但不再提供界面时省略 ui。完整声明和依赖通过校验后才发布。
 
-世界卡在 `data.ui.slots` 中声明插槽，插件在 `ui.slots` 中声明插槽。两者都只接受 `id`、`name`、`slot`、`component` 四个必填字段。消息规则在世界卡中使用 `message_rules`，在插件中使用 `messageRules`。以下是世界卡的 `data.ui` 示例。
+世界卡在 `data.ui.slots` 中声明插槽，插件在 `ui.slots` 中声明插槽。两者都只接受 `id`、`name`、`slot`、`component` 四个必填字段。世界卡和插件都用 `messageRules` 声明消息规则。以下是世界卡的 `data.ui` 示例。
 
 ```json
 {
@@ -93,7 +93,7 @@ await agent.execute({
     "id":"ledger","slot":"sidebar.right","component":"Ledger",
     "name":{"default":"账本","translations":{"en":"Ledger","ja":"台帳"}}
   }],
-  "message_rules": [{
+  "messageRules": [{
     "id":"dice","name":"骰子","description":"突出点数","roles":["assistant"],
     "pattern":"点数(\\d+)","replacement":{"type":"markdown","text":"**$1** 点"}
   }]
@@ -142,7 +142,28 @@ function RecordView({ runId }: { runId: string }) {
 }
 ```
 
-同一个声明可在不同轮次同时挂载。每个实例的 `runId` 固定，显式读取该轮的 `session.runs.get`、`session.runData.get` 或轮次状态。用会话和轮次区分数据，清理过期请求。远离视口时实例会回收，请持久化需要保留的数据。会话常驻命令应放在单实例入口，避免多个实例注册同名命令。
+同一个声明可在不同轮次同时挂载。每个实例的 `runId` 固定，显式读取该轮的 `session.runs.get`、`session.runData.get` 或轮次状态。用会话和轮次区分数据，清理过期请求。远离视口时实例会回收，请持久化需要保留的数据。会话常驻命令应放在单实例入口。同一插件或世界卡内，命令 ID 必须唯一。不同来源可复用同一 ID，平台通过来源区分。手动输入匹配多个扩展命令时，玩家从菜单选择来源。无需给命令 ID 加插件前缀。
+
+需要由命令打开组件时，在组件顶层调用 `useSRUI()`，在命令执行时传入本包的 `ui.slots[].id`。例如上面的场景组件使用 `scene`，无需指定容器名或 React 组件名。
+
+```tsx
+import { useSRCommand, useSRUI } from '@sillyrealms/sdk'
+
+export default function SceneCommand() {
+  const ui = useSRUI()
+  useSRCommand({
+    id: 'scene', title: '查看场景',
+    execute() {
+      const result = ui.reveal('scene')
+      if (result === 'narrow') throw Error('请加宽阅读区后重试')
+      if (result !== 'accepted') throw Error('场景组件暂不可用')
+    }
+  })
+  return null
+}
+```
+
+可把这个无可见按钮的入口放在 `composer.button`。逐轮组件可能尚未挂载或已随滚动回收，命令和长任务宜由舞台级入口持有。用 `useSRUIState` 共享进度，结果按轮次保存。`story.after` 的入口收起后仍然挂载，可直接注册命令并展开自身。详见[组件主动展开](runtime/stage.md#组件主动展开)。
 
 每个位置按[插件展示顺序](runtime/plugins.md#安装与更新)排列，包内按声明顺序。同一实现可以贡献多次，每次分配独立 ID。插槽和规则各自要求同来源 ID 唯一。消息规则必须填写 `name` 和 `description`。插槽名称、规则名称和规则描述接受非空字符串或含 default 的翻译对象，翻译键限 zh-CN、en、ja。玩家的开关和规则优先级按来源与 ID 保存。改名或移动时保留 ID，换 ID 会作为新项启用。
 
@@ -204,11 +225,11 @@ async function removeLastPrivateTurn() {
 
 ## 世界卡轮次状态
 
-在 0.9 卡片的 `data.state.run` 中按显示顺序定义字段。以下是卡片片段，保留原卡中的角色、开场白、发布信息等必填内容。
+在 1.0 卡片的 `data.state.run` 中按显示顺序定义字段。以下是卡片片段，保留原卡中的角色、开场白、发布信息等必填内容。
 
 ```json
 {
-  "spec_version": "0.9",
+  "specVersion": "1.0",
   "data": {
     "state": {
       "run": [

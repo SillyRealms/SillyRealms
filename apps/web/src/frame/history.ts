@@ -53,7 +53,9 @@ export function reduce(page:RunPage,e:PlatformEvent,agentId:string,refresh:(runI
     case 'run.tool':{
       const tool=e.data.tool,old=run.tools.find(t=>t.assistantEntryId===tool.assistantEntryId&&t.toolCallId===tool.toolCallId);
       if(old&&old.status!=='running')return page;
-      return replace({...run,tools:old?run.tools.map(t=>t===old?tool:t):[...run.tools,tool]});
+      const tools=old?run.tools.map(t=>t===old?tool:t):
+        [...run.tools,tool].sort((a,b)=>a.assistantSeq-b.assistantSeq||a.order-b.order);
+      return replace({...run,tools});
     }
     case 'run.usage':return replace({...run,usage:e.data.usage});
     case 'run.completed':case 'run.stopped':{

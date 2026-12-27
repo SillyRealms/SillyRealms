@@ -1,7 +1,7 @@
 import type {PluginSource,PluginTranslations} from './plugins.js';
 export type Node={id:string;name?:string;content:string;enabled?:boolean};
 export type Choice={enabled?:false;variables?:false;context?:false;disabledTools?:string[];disabledSkills?:string[]};
-export type Definition={version:1;id:string;name:string;plugins:Record<string,Choice>;instructions:Node[];
+export type Definition={specVersion:'1.0';id:string;name:string;plugins:Record<string,Choice>;instructions:Node[];
   context:{maxContextTokens:number;maxOutputTokens:number;summaryPrompt?:string}};
 export type Provider={id:string;source:PluginSource;translations?:PluginTranslations;title:string;author?:string;variables:string[];context:boolean;hooks:string[];
   tools:{name:string;title:string;description:string}[];

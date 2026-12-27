@@ -21,7 +21,7 @@
 
 | 路径 | 观测与结果 | 复核入口 |
 |---|---|---|
-| 独立工作区 | 冻结安装、lint、类型、构建、smoke 通过。独立副本未复制父工程或旧数据。246 个构建文件逐项相同，锁文件 584 项 | README 中的检查命令，dist/release/inventory.json |
+| 独立工作区 | 冻结安装、lint、类型、构建、smoke 通过。独立副本未复制父工程或旧数据。246 个构建文件逐项相同，锁文件 584 项 | [本地检查](../../CONTRIBUTING.md#本地检查)，dist/release/inventory.json |
 | 结构与服务 | Node 18 项、Server 78 项、Web 5 项、Desktop 4 项、集成 82 项通过 | pnpm test |
 | 开局与资料 | 《小饭馆》开局无推理。武学资料先于输入提交。连续读取角色和往事共 3 次请求，各准备方法一次。再提及无重复资料，临时建议不增加历史 | tests/release/world-provider.test.ts，tests/world-saves.test.ts |
 | 驾驶与状态 | 两种开局 UI、状态与本轮和下轮读取，移除推理来源后仍有世界 UI，零推理捕获 | tests/stage/world.spec.ts，tests/release/world-provider.test.ts |
@@ -47,6 +47,18 @@
 
 构建日志和清单保存在本地 dist/release，运行新一轮校验会更新清单。更完整的用例归属见[场景索引](../../tests/scenarios.md)。[未覆盖项](limitations.md)独立记录。
 
+## 应用更新
+
+| 检查 | 复验入口 | 已覆盖 |
+|---|---|---|
+| 服务与安装交接 | `pnpm exec vitest run tests/app-update.test.ts` | 启动与手查合并、限流、版本和签名校验、Windows x64 与 macOS 双架构选包、撤回、取消、备份失败、系统拒绝、Web 不开放安装 |
+| 交互 | `pnpm exec vitest run tests/product/app-update.spec.ts --no-file-parallelism` | 模拟接口，检查设置红点、版本行、弹窗、取消、Web 限制和窄屏 |
+| 发行清单 | `node --test tools/release/update-manifest.test.mjs` | 草稿签名、资产校验与签名密钥匹配 |
+| 原生宿主 | `SR_TEST_DESKTOP` 指向 macOS arm64 内部包可执行文件，运行 `pnpm test:native` | 桌面版本和架构、未认证访问与舞台隔离、两端打包服务离线重开 |
+| 隔离演练 | 临时数据根、模拟 GitHub 和系统交接 | 同包名同测试证书直发 APK，0.1.0 到 0.1.1，versionCode 从 4 到 5。用实际目标包验证签名清单、下载、快照、重启版本和存档 |
+
+系统安装和公开发布仍需[独立验收](limitations.md#应用更新)。
+
 ## 扩展验证的边界
 
 - 变更只涉及 tests/fixtures/extensions、tests/release 和 tests/stage 的测试输入与断言。安装包通过已公开的清单、QuickJS 和组件 SDK 实现。测试装配可观测调用次数与数据库结果，包内代码没有测试入口。用例中的舞台、联系人与骰子是最小实现。
@@ -55,3 +67,7 @@
 - 仅 Hook 的插件在 Stop 中抛出错误，另一个监听器与正式任务继续完成。停用后没有后续调用。另一次试验使 PreModelRequest 的 Worker 队列饱和，20 次临时调用与停用后一次正式执行均成功。日志里的 HOOK_FAILED 为该故障注入预期。单独的 Worker 用例覆盖超时和清理。
 - 50 次切换前后，页面内已创建 MessageChannel 数均为 2，当前测试订阅数均为 0，存活 Blob URL 从 0 变为 1。此观测覆盖一个文档的切换过程。两个宿主端口的回收由进程用例独立断言。
 - 预设没有业务来源时仍可打开舞台。覆盖测试用同一存档从 Original 换成 Latest，重新进入读取新组件、新名字和语言，原历史正文和引用保持，已生效关键词不重复注入。移除推理来源后状态和组件仍可访问。
+
+## 工作区初始化回归
+
+`tests/initialization.test.ts`、`tests/preinstall.test.ts` 和 `tests/distribution.test.ts` 验证交接中断、内置包修复、模板变版、预装重试与删除保护。`tests/product/new-preset.spec.ts` 验证空名称和独立保存。桌面端运行 `node --test tests/native/desktop.test.mjs`。安卓设备验收单独记录。

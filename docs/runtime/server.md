@@ -1,8 +1,25 @@
 # 本机服务与 HTTP 调用
 
-服务通过 `@sillyrealms/server` 导出 `start`，接收不同的绝对目录 dataRoot、distributionRoot，凭据接口 credentials，两个不同的 webOrigin、stageOrigin 和可选的 canAccessSession。返回 fetch、ready、close。宿主监听成功后调用一次 ready() 启动异步检查，重复调用无副作用。进程入口为 `apps/server/dist/main/launch.js`，从 SR_DATA_ROOT、SR_DISTRIBUTION_ROOT、SR_WEB_ORIGIN、SR_STAGE_ORIGIN、SR_PORT 读取配置，仅监听 127.0.0.1。进程自带的凭据实现面向 macOS，其他系统由宿主注入。
+## 内容管理 API
 
-发行清单在 distributionRoot 下。agents 的 narrative 是必要原件，其他类型可为空。数据目录保存 application.sqlite、世界与插件安装包、独立用户资源和阅读样式。仅接收空目录或[支持的数据库版本](../release/cutover.md#存储与身份)。Web 和两个原生宿主共用启动入口。先检查文件头，取得数据根独占权后用 SQLite 复核身份和版本。必要时完成[增量迁移](../release/cutover.md#增量迁移)，通过外键和完整性检查后才初始化业务、恢复未完成执行和同步发行内容。重复启动不覆盖选择，恢复不发通知。关服终止观察，取消在途执行，排空写入，关闭插件和数据库。
+升级时同步更新管理客户端，并刷新已打开的页面。世界详情使用[世界卡 1.0 字段](world.md#升级与换卡)，无更新地址与尚未检查分别返回 `noSource`、`notChecked`。版本目录的 `specVersion` 表示原包协议。预设详情的 `definition.specVersion` 为字符串 `"1.0"`。未知协议按来源报告 `WORLD_SPEC_UNSUPPORTED`、`WORLD_INDEX_SCHEMA_UNSUPPORTED` 或 `PRESET_SPEC_UNSUPPORTED`。主题和插件的安装确认规则各自独立。
+
+## 应用更新
+
+启动选项 update 由可信宿主注入。正式 Web、桌面和 Android 入口在 ready 后启动一次检查，独立于插件的检查周期。未配置的嵌入服务不注册此模块。管理页 GET /api/v1/app-update 读取本地状态，wait=1 等待已在途检查。POST /api/v1/app-update/check 接受空 JSON 对象，合并并发检查。每个 POST 必须来自管理端 Origin，拒绝会话绑定。仅有验证公钥和安装器的原生入口注册 upgrade 与 cancel 两个子路径。前者接收 candidate 和 requestId，后者仅接收进行中下载的 task。客户端无法注入地址和安装路径。
+
+状态从 checking 进入 empty、current、available 或 failed。用户确认后进入 downloading、preparing、installing。取消下载回到 available。交接失败恢复原服务的写入。进程重启后由宿主报告实际安装版本，重新选择候选。安装权限与插件及世界发布接口独立。
+
+## 启动与访问
+
+服务通过 `@sillyrealms/server` 导出 `start`，接收绝对目录 dataRoot、凭据接口 credentials、不同的 webOrigin 和 stageOrigin，以及可选的 canAccessSession 和启动进度回调 progress。返回 fetch、ready、close。宿主监听成功后调用 ready() 启动异步检查。进程入口 `apps/server/dist/main/launch.js` 从 SR_DATA_ROOT、SR_WEB_ORIGIN、SR_STAGE_ORIGIN、SR_PORT 读取配置，仅监听 127.0.0.1。进程凭据实现面向 macOS，其他系统由宿主注入。
+
+三个宿主都从服务端私有的 `dist/bootstrap/` 读取索引、模板和按需打开的归档。按以下顺序启动。
+
+1. 初始化工作区。验证索引和模板，取得数据根独占权。仅空目录登记首装快照，先在 `.sr-creating/` 建库，再依次交接数据库与待办文件。已有库按[存储与身份](../release/cutover.md#存储与身份)进行校验和必要的[增量迁移](../release/cutover.md#增量迁移)。
+2. 检查内置资源。按 ID 和文件摘要核对主题及配套样式，按需修复。确保系统预设和有效默认引用，再注册已安装插件。
+3. 检查预装资源。逐项核对首装待办和业务记录，已完成的归档无需打开。失败只保留对应待办。详见[恢复说明](../recovery.md)。
+4. 绑定监听后进入就绪状态。关服时取消在途执行，排空写入，关闭插件与数据库，释放锁。
 
 除 `GET /health`，前缀为 `/api/v1`。JSON 返回 success、errorCode、errorMessage、data。请求错误返回 HTTP 400，访问失败 403，记录缺失 404，版本或使用冲突 409，停服 503。世界卡导入冲突以成功结果的 conflict 交给界面确认，二次请求用 decision 查询参数提交 JSON。上传支持 file 表单，世界及插件也接受 ZIP 二进制。资源 GET 支持范围、ETag 和 HEAD。
 
@@ -13,7 +30,7 @@
 | GET api-model-configs/:id/selection | 会话模型选择器读取连接名称和思考级别，不查询密钥 |
 | GET api-model-configs/:id/references | 删除前查询默认设置与会话引用。返回配置名称、isDefault、hasOtherDefault、sessions 和 revision |
 | POST api-model-configs、PATCH / DELETE api-model-configs/:id、POST 同路径 /test、GET /parameters?operation=tts | Models 保存密钥、测试与语音定义。请求不会返回密钥 |
-| GET agent-definitions、/options、/extensions、/items/:id | Presets 分页、工具目录和详情。筛选 id，游标 cursor |
+| GET agent-definitions、/options、/template、/extensions、/items/:id | Presets 分页、新建草稿正文、工具目录和详情。筛选 id，游标 cursor |
 | POST agent-definitions、PUT / DELETE agent-definitions/items/:id、POST 同路径 /copy、/reset | definition 与 expectedRevision，按需要提交 expectedReferenceCount |
 | GET / PATCH app-settings | Settings 管理连接、预设、语言和代理 |
 | GET worlds、GET / PATCH / DELETE worlds/:id、POST worlds/import | World 管理、确认、导入。删除核对 expectedSessionCount、deleteSessions |
@@ -25,6 +42,7 @@
 | POST sessions/:id/world/state/query、/update | World 直接处理 target 与 paths 或 updates，支持 global、session 和 [run](#轮次状态接口)。全局变更仅发给同世界的存档观察者 |
 | GET / POST sessions/:id/threads、GET / DELETE 同路径 /:threadId | Threads 主线和附加对话。创建传 id |
 | GET / POST 上述单条 Thread 下的 runs、GET runs/:runId、POST runs/:runId/stop、GET usage | 正式提交、展示历史、停止、用量。查询不返回模型上下文 |
+| POST sessions/:id/threads/:threadId/runs/:runId/tool-details | 平台阅读器查询一次已提交的调用。传 `{assistantEntryId,resultEntryId,toolCallId}`，返回 `{toolCallId,arguments,content}`。content 只含当时提交的文本块。拒绝组件绑定，记录归属或配对不符返回 404 |
 | DELETE sessions/:id/threads/:threadId/runs/tail | 无查询参数与请求体。返回 [RunDeletion](session-runtime.md#删除尾轮)，只删除该 Thread 的最后一次正式执行 |
 | POST runs/:runId/data/get、/set、/delete | RunData 按来源绑定，传 key、value、version |
 | POST agent/execute、agent/complete | 请求体可带 sessionId。临时执行只读历史。直连只处理调用方的 messages |
@@ -36,7 +54,9 @@
 | GET plugins/updates、GET plugins/{完整 ID}/update | 前者是管理端 SSE，事件 `updates` 包含 count 和可选变更 ID，首帧返回本地数量。后者读取本地缓存详情或 null。均不触发在线检查 |
 | GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /setting、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。第三方插件的管理列表额外返回 `installationRevision`，仅对本进程内本次安装有效。内置停用和用户覆盖返回 `BUILTIN_PLUGIN_PROTECTED`。停用后组件身份失效 |
 | POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |
-| GET themes、markdown-styles、markdown-styles/:id，POST 各自 /import，DELETE 各自 /:id | Appearance 校验目录、主题规则、阅读 CSS，返回作用域内可用的规则 |
+| GET themes、markdown-styles、markdown-styles/:id，POST 各自 /import，DELETE 各自 /:id | Appearance 返回内置标记和默认主题映射。导入与删除校验主题及配套阅读样式权限 |
+
+会话分页和单轮刷新只返回展示用的调用记录。工具结果依据助手消息 ID 和同批次顺序配对，列表 SQL 不返回工具结果正文，并在 SQLite 内裁去助手调用参数。详情读取校验会话、Thread、Run、消息角色、调用序号、调用 ID 和名称，独立于观测开关。不会重跑工具或返回内部 details、历史引用与同批其他调用的参数。
 
 [观测接口](trace.md)归属 sessions/:id/traces，供授权 Host 分页查询，正文单独读取。
 

@@ -56,7 +56,7 @@ it.each([
   {locale:'en',theme:'warm-white',width:1180,label:'World state updated'},
   {locale:'ja',theme:'neutral-gray',width:360,label:'世界の状態を更新しました'},
 ])('renders a localized notice in $theme at $width px',async({locale,theme,width,label})=>{
-  const {page,frame,setup,call,webOrigin,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,frame,setup,call,webOrigin,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const {session,sessionId}=await setup();
   await call('/app-settings','PATCH',{locale});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);

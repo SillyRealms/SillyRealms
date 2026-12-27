@@ -2,8 +2,7 @@ import {errorMessage} from '../../../ui/i18n/errors.js';
 import {i18n} from '../../../ui/i18n/instance.js';
 import type {ModelConnectionResult,ModelConnectionUsage} from '../../client/model-types.js';
 
-type Request=<T>(path:string,options?:RequestInit)=>Promise<T>;
-const defaultRequest:Request=async<T>(path:string,options?:RequestInit)=>(await import('../../client/request.js')).api<T>(path,options);
+type Request=(path:string,options:RequestInit)=>Promise<unknown>;
 const record=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const count=(value:unknown):value is number=>Number.isSafeInteger(value)&&Number(value)>=0;
 const usageFields=['inputTokens','outputTokens','totalTokens','cacheReadTokens','cacheWriteTokens'] as const;
@@ -13,9 +12,9 @@ function readUsage(value:unknown):ModelConnectionUsage|null {
   return Object.fromEntries(usageFields.map(field=>[field,value[field]])) as ModelConnectionUsage;
 }
 /** Explicit user action only: the server loads this saved config and its credential. */
-export async function testModelConnection(modelConfigId:string,signal?:AbortSignal,request:Request=defaultRequest):Promise<ModelConnectionResult> {
+export async function testModelConnection(modelConfigId:string,request:Request,signal?:AbortSignal):Promise<ModelConnectionResult> {
   signal?.throwIfAborted();
-  const result=await request<unknown>('/api-model-configs/'+encodeURIComponent(modelConfigId)+'/test',{method:'POST',...signal&&{signal}});
+  const result=await request('/api-model-configs/'+encodeURIComponent(modelConfigId)+'/test',{method:'POST',...signal&&{signal}});
   signal?.throwIfAborted();
   if(!record(result)||result.connected!==true||typeof result.providerId!=='string'||!result.providerId||
     typeof result.modelId!=='string'||!result.modelId||!count(result.durationMs))throw Error(i18n.t('models:invalidModelTestResponse'));

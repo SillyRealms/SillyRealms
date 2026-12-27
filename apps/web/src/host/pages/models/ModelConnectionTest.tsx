@@ -5,6 +5,7 @@ import {Activity,Check} from 'lucide-react';
 import {Button} from '../../../ui/components/ui/Button.js';
 import {connectionTestError,testModelConnection} from './connection-test.js';
 import type {ModelConfig} from '../../client/model-types.js';
+import {api} from '../../client/request.js';
 
 /** Keyed by saved configuration version in ModelsPage, so results never follow an edited connection. */
 export function ModelConnectionTest({model,disabled}:{model:ModelConfig;disabled:boolean}) {
@@ -18,7 +19,7 @@ export function ModelConnectionTest({model,disabled}:{model:ModelConfig;disabled
     const controller=new AbortController();running.current=controller;
     setTesting(true);setConnected(false);
     try{
-      await testModelConnection(model.id,controller.signal);
+      await testModelConnection(model.id,api,controller.signal);
       if(!controller.signal.aborted)setConnected(true);
     }catch(reason){if(!controller.signal.aborted)notify({error:connectionTestError(reason)});}
     finally{

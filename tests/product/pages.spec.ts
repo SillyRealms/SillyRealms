@@ -21,7 +21,7 @@ import {browser,bundle,shippedGithub} from '../fixtures/browser.js';
 import {card,choice} from '../fixtures/world.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {installZip,manifest,pack} from '../fixtures/plugins/index.js';
-const dist=resolve('distribution/dist');
+const dist=resolve('apps/server/dist/bootstrap');
 it('locates an older session outside the first sidebar page without scanning every page',async()=>{
   const {page,call,setup,enter,requests,errors}=await browser([]);
   const {sessionId}=await setup();
@@ -64,22 +64,22 @@ it.each([
   const toggle=page.locator('main [data-sidebar-toggle]');
   const original=await toggle.elementHandle();
   await toggle.click();
+  expect(await page.locator('#sr-sidebar header button').count()).toBe(0);
   if(width===390){
     const drawer=page.getByRole('dialog',{name:'导航'});
     await drawer.waitFor();
     expect(await toggle.evaluate(node=>!!node.closest('[inert]'))).toBe(true);
     expect(await drawer.locator(':focus').count()).toBe(0);
     await page.keyboard.press('Tab');
-    expect(await drawer.getByRole('button',{name:'收起侧边栏'}).evaluate(el=>el.matches(':focus-visible'))).toBe(true);
+    expect(await drawer.getByRole('link',{name:'世界库',exact:true}).evaluate(el=>el.matches(':focus-visible'))).toBe(true);
     await page.keyboard.press('Escape');
     await drawer.waitFor({state:'hidden'});
     expect(await toggle.evaluate(node=>node===node.ownerDocument.activeElement)).toBe(false);
     await toggle.click();
-    await drawer.getByRole('button',{name:'收起侧边栏'}).click();
+    await page.getByRole('button',{name:'关闭导航遮罩'}).click({position:{x:width-20,y:100}});
     await drawer.waitFor({state:'hidden'});
     expect(await toggle.evaluate(node=>node.matches(':focus'))).toBe(false);
   }else{
-    expect(await page.locator('#sr-sidebar header button').count()).toBe(0);
     await page.getByRole('main').getByRole('button',{name:'收起侧边栏'}).click();
   }
   expect(await toggle.evaluate((node,first)=>node===first,original)).toBe(true);
@@ -132,7 +132,8 @@ it.each([
   {width:1360,theme:'neutral-gray',name:undefined},
   {width:390,theme:'warm-white',name:'晚市开张'},
 ])('offers an editable session title immediately at $width px',async({width,theme,name})=>{
-  const {page,webOrigin,requests,errors}=await browser([],true,dist);
+  const {page,call,webOrigin,requests,errors}=await browser([],true,dist);
+  await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width,height:844});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   await page.goto(webOrigin);
@@ -144,8 +145,9 @@ it.each([
   expect(errors).toEqual([]);
 },20000);
 
-it('enters the built-in worlds, edits settings without a session and opens a save without a model',async()=>{
+it('enters the imported and built-in worlds, edits settings without a session and opens a save without a model',async()=>{
   const {page,webOrigin,frame,requests,call,model,errors}=await browser([],true,dist);
+  await call('/worlds/import','POST',await bundle('inn'));
   expect((await call('/plugins')).items).toMatchObject([{id:'sillyrealms/world',source:'builtin'},...await shippedGithub()]);
   const settings={id:'demo/settings',name:'设置示例',version:'1.0.0',specVersion:'0.1',settings:manifest.settings};
   await installZip(call,await pack(settings,'',{'components/Setting.tsx':'export default ()=> <button>配置示例</button>;'}));
@@ -319,6 +321,7 @@ it.each([
 
 it('preserves a stale editor and applies the selected tools only to the intended session',async()=>{
   const {page,frame,webOrigin,call,model,errors}=await browser(['ok','unchanged','unicode','unchanged'],true,dist);
+  await call('/worlds/import','POST',await bundle('inn'));
   await call('/api-model-configs','POST',textConfig);
   const original=await call('/agent-definitions/items/narrative/copy','POST',{});
   const path='/agent-definitions/items/'+original.definition.id;
@@ -372,6 +375,7 @@ it('preserves a stale editor and applies the selected tools only to the intended
 
 it('reopens the original save after installing a model and handles a disabled tool without prompting',async()=>{
   const {page,call,frame,webOrigin,model,errors}=await browser(['ok'],true,dist);
+  await call('/worlds/import','POST',await bundle('inn'));
   const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   const path='/sessions/'+sessionId;
   expect((await call(path)).runtimeConfig.apiModelConfigId).toBeNull();
@@ -404,6 +408,7 @@ it('reopens the original save after installing a model and handles a disabled to
 
 it('edits session settings on the stage and manages the save from its sidebar row',async()=>{
   const {page,enter,frame,call,requests,errors}=await browser([],true,dist);
+  await call('/worlds/import','POST',await bundle('inn'));
   const worldId='sr-world-xiaofanguan';
   const {sessionId}=await call('/world-sessions','POST',{worldId,openingId:'morning-service',userCharacterId:'keeper',title:'早市'});
   await enter(sessionId);
@@ -461,6 +466,7 @@ it('edits session settings on the stage and manages the save from its sidebar ro
 
 it('imports, edits, exports and deletes an independent world copy without changing the original',async()=>{
   const {page,webOrigin,call,errors}=await browser([],true,dist);
+  await call('/worlds/import','POST',await bundle('inn'));
   await page.goto(webOrigin);
   const dialog=page.getByRole('dialog');
   await page.locator('.sr-world-card').first().waitFor();

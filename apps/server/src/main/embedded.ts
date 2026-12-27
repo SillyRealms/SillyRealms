@@ -1,3 +1,4 @@
+import type {UpdateHost} from '../platform/app-update/index.js';
 import {once} from 'node:events';
 import {createServer,type Server} from 'node:http';
 import {join} from 'node:path';
@@ -7,14 +8,15 @@ import type {CredentialStore} from '../infra/credentials.js';
 import {compose} from './compose.js';
 import {surface} from './surfaces.js';
 
-export async function startEmbedded({root,resources,token}:Boot,credentials:CredentialStore,onLost:()=>void){
+export async function startEmbedded({root,resources,token,update}:Boot,credentials:CredentialStore,onLost:()=>void,install?:UpdateHost['install'],progress?:(phase:string)=>void){
   if(!token)throw Error('HOST_TOKEN_REQUIRED');
   return serve({webOrigin,stageOrigin,webPort,stagePort,token,credentials,onLost,
-    root,resources,distributionRoot:join(resources,'distribution')});
+    root,resources,...update&&{update:{build:update,...install&&{install}}},progress});
 }
 type Local={
+  update?:UpdateHost;
   webPort:number;stagePort:number;webOrigin:string;stageOrigin:string;token:string|null;
-  root:string;resources:string;distributionRoot:string;credentials:CredentialStore;onLost:()=>void;
+  root:string;resources:string;progress?:((phase:string)=>void)|undefined;credentials:CredentialStore;onLost:()=>void;
 };
 export function startupFailure(error:unknown):never{
   if(error instanceof Error&&['DATABASE_IDENTITY','FOREIGN_DATA_ROOT'].includes(error.message))
@@ -22,8 +24,8 @@ export function startupFailure(error:unknown):never{
   throw error;
 }
 export async function serve(options:Local){
-  const {root,resources,distributionRoot,webOrigin,stageOrigin,webPort,stagePort,credentials,token,onLost}=options;
-  const app=await compose({dataRoot:root,distributionRoot,webOrigin,stageOrigin,credentials}).catch(startupFailure);
+  const {root,resources,progress,webOrigin,stageOrigin,webPort,stagePort,credentials,token,onLost}=options;
+  const app=await compose({dataRoot:root,...options.update&&{update:options.update},...progress&&{progress},webOrigin,stageOrigin,credentials}).catch(startupFailure);
   const api=getRequestListener(req=>app.fetch(req));
   const frame=createServer(surface(join(resources,'frame'),options));
   const host=createServer(surface(join(resources,'host'),options,{listener:api,secret:token}));
@@ -42,6 +44,7 @@ export async function serve(options:Local){
       await once(server,'listening');
       server.once('close',()=>{if(!ending)onLost();});
     }
+    if(options.update&&options.update.build.platform!=='web')progress?.('检查更新（后台）');
     app.ready();
     return {close};
   }catch(error){await close();throw error;}

@@ -4,6 +4,8 @@
 flowchart TD
   Host[Web Host] -->|HTTP / SSE| API[Server API]
   Frame[Stage 与组件] -->|SDK / MessagePort| Host
+  API --> Updates[应用更新]
+  Updates -->|签名整包交接| Native[原生宿主]
   API --> World[世界库与世界存档]
   World -->|建档事务| Sessions[Sessions]
   API --> SR[Session Runtime]
@@ -39,3 +41,7 @@ flowchart TD
 | 页面、命令与 SDK | [舞台](runtime/stage.md) | Host 管传输和选择，Frame 加载实际组件 |
 
 packages 下 contracts 定义共享数据，sr-sdk 和 sr-plugin-sdk 分别面向组件与插件脚本，sr-ui-compiler 处理作者 UI。apps/desktop 和 apps/android 拥有原生宿主生命周期和系统能力。发行输入归 distribution，测试数据归 tests。增加新玩法时优先用作者包组合 SDK。分别运行 lint 和 test:release 检查依赖边与移除业务后的可编译性。
+
+## 发行与初始化
+
+[发行输入](../distribution/README.md)经构建工具校验后随服务端交付。宿主只负责提供工作区和显示启动进度。main 负责[启动顺序](runtime/server.md#启动与访问)，infra 负责应用资源访问和 SQLite 锁，platform/initialization 负责首次登记和恢复。主题统一从工作区 styles/themes 读取，阅读样式通过 styles/markdown 提供。主题归属由内部索引决定。预设模块负责模板和系统定义。插件和世界模块各自判定冲突、安装事实并提交。

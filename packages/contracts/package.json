@@ -57,6 +57,7 @@
       "types": "./src/agent-ui.ts",
       "default": "./dist/agent-ui.js"
     },
+    "./app-update": { "types": "./src/app-update.ts", "default": "./dist/app-update.js" },
     "./native": {
       "types": "./src/native.ts",
       "default": "./dist/native.js"

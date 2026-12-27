@@ -11,7 +11,7 @@ it.each([
   {width:340,theme:'neutral-gray',locale:'ja',label:'機能',intro:'説明',
     tags:['テンプレート変数','コンテキスト','ツール','フック','コンポーネント','メッセージルール','プリセット','設定画面']},
 ])('shows only manifest capability types, including while disabled, at $width px',async({width,theme,locale,label,intro,tags})=>{
-  const {page,webOrigin,call,errors,requests}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,call,errors,requests}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   await call('/app-settings','PATCH',{locale});
   await installZip(call,await pack({...manifest,name:'Memory',description:'Personal memory',
     ui:{...manifest.ui,messageRules:[{id:'note',name:'Note',description:'Show notes',roles:['assistant'],
@@ -46,7 +46,7 @@ it.each([
 },25000);
 
 it('hides the field for native and skill-only plugins, and shows one tag for a hook-only plugin',async()=>{
-  const {page,webOrigin,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,webOrigin,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   await installZip(call,await completedPack('demo/events',''));
   await installZip(call,await pack({id:'demo/skills',name:'Skills',specVersion:"0.1",version:'1.0.0'},'',{
     'skills/sample/SKILL.md':'---\ndescription: Sample skill\n---\nSample body',

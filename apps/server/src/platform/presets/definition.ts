@@ -15,10 +15,10 @@ const choice=z.strictObject({
   ...v.disabledTools?.length&&{disabledTools:v.disabledTools},
   ...v.disabledSkills?.length&&{disabledSkills:v.disabledSkills},
 }));
-const schema=z.strictObject({version:z.literal(1),id:text,name:text,instructions:z.array(z.unknown()),context:z.unknown(),
+const schema=z.strictObject({specVersion:z.literal('1.0'),id:text,name:text,instructions:z.array(z.unknown()),context:z.unknown(),
   plugins:z.record(pluginId,choice).transform(items=>Object.fromEntries(Object.keys(items).sort()
     .filter(id=>Object.keys(items[id]!).length).map(id=>[id,items[id]!])))});
-export type Preset=Omit<AgentDefinition,'providers'|'tools'> & Pick<z.output<typeof schema>,'version'|'plugins'>;
+export type Preset=Omit<AgentDefinition,'providers'|'tools'> & Pick<z.output<typeof schema>,'specVersion'|'plugins'>;
 export type CatalogInfo=Readonly<{
   id:string;title:string;author?:string;translations?:PluginTranslations;variables:readonly string[];context:boolean;hooks:readonly string[];
   tools:readonly {name:string;title:string;description:string}[];
@@ -26,9 +26,12 @@ export type CatalogInfo=Readonly<{
 }>;
 export type CatalogEntry=CatalogInfo & {source:PluginSource;enabled:boolean;failed?:boolean};
 export function parsePreset(raw:unknown):Preset{
-  const {version,plugins,...value}=schema.parse(raw);
+  const version=raw && typeof raw==='object' && 'specVersion' in raw ? raw.specVersion : undefined;
+  if(typeof version==='string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) && version!==schema.shape.specVersion.value)
+    throw Error('PRESET_SPEC_UNSUPPORTED');
+  const {specVersion,plugins,...value}=schema.parse(raw);
   const {id,name,context,instructions}=parseDefinition({...value,providers:[],tools:[]});
-  return {version,id,name,instructions,context,plugins};
+  return {specVersion,id,name,instructions,context,plugins};
 }
 export function required(plugins:Preset['plugins'],entries:readonly CatalogEntry[]){
   return entries.filter(p=>p.enabled&&!p.failed&&plugins[p.id]?.enabled!==false).map(p=>p.id);

@@ -16,6 +16,6 @@ export type CredentialCall = { type: 'credential'; id: number; method: 'get'|'ha
 export type CredentialReply = { type: 'result'; id: number; value?: string | null | boolean | undefined; failed?: boolean };
 
 
-export type Boot={type:'start';resources:string;root:string;token:string};
-export type Control=Boot|CredentialReply|{type:'stop'};
+export type Boot={update?:import('./app-update.js').UpdateBuild;type:'start';resources:string;root:string;token:string};
+export type Control=Boot|import('./app-update.js').InstallFailure|CredentialReply|{type:'stop'};
 export type AndroidRequest={action:'session'}|{action:'saveWorld';world:string;kind:'original'|'export'};

@@ -1,6 +1,6 @@
 import {publishStyleFile} from './publish.js';
 import {createHash, randomUUID} from 'node:crypto';
-import {constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, unlinkSync, writeFileSync} from 'node:fs';
+import {constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {compileReadingStyle, maxReadingStyleBytes} from './reading-style.js';
 import {AppError} from './errors.js';
@@ -28,7 +28,7 @@ function validateBytes(bytes: Uint8Array) {
 export class MarkdownStyles {
   private readonly styles: string;
   private readonly directory: string;
-  constructor(dataRoot: string) {
+  constructor(dataRoot: string,private readonly protectedIds:ReadonlySet<string>=new Set()) {
     this.styles = join(dataRoot,'styles');
     this.directory = join(this.styles,'markdown');
   }
@@ -79,16 +79,21 @@ export class MarkdownStyles {
     }
     return {items,invalid};
   }
-  private findFile(id: string) {
+  private lookup(id: string) {
     const matches = this.files().filter(file => identity(file) === id+'.css');
-    if (!matches.length) throw new AppError('NOT_FOUND');
     if (matches.length > 1) throw new AppError('RESOURCE_CONFLICT','文件名重复');
-    return matches[0]!;
+    return matches[0];
+  }
+  private findFile(id: string) {
+    const file = this.lookup(id);
+    if (!file) throw new AppError('NOT_FOUND');
+    return file;
   }
   read(id: string) {
     return this.load(this.findFile(id));
   }
   remove(id: string) {
+    if (this.protectedIds.has(id))throw new AppError('INVALID_REQUEST','内置主题的阅读样式不能删除');
     if (id === 'default') throw new AppError('INVALID_REQUEST', '默认阅读样式不能删除');
     const file = this.findFile(id);
     const path = join(this.directory,file);
@@ -96,24 +101,27 @@ export class MarkdownStyles {
     unlinkSync(path);
     return {id};
   }
-  import(file: string, bytes: Uint8Array) {
-    return this.importWithReceipt(file, bytes).style;
-  }
-  importWithReceipt(file: string, bytes: Uint8Array) {
+  import(file: string, bytes: Uint8Array, replaceCompanion = false) {
     const item = validateName(file);
+    if(this.protectedIds.has(item.id))throw new AppError('RESOURCE_CONFLICT','内置主题的阅读样式不能覆盖');
     const validated = validateBytes(bytes);
-    const files = this.files();
-    if (files.some(name => identity(name) === item.id+'.css')) {
-      const existing = this.read(item.id);
-      if (existing.version !== validated.version) throw new AppError('RESOURCE_CONFLICT','阅读样式「' + existing.name + '」已存在，且内容不同');
-      return {style: existing, created: false};
+    const current = this.lookup(item.id);
+    if (current) {
+      const existing = this.load(current);
+      if (existing.version === validated.version) return existing;
+      if (!replaceCompanion || current !== file)
+        throw new AppError('RESOURCE_CONFLICT','阅读样式「' + existing.name + '」已存在，且内容不同');
     }
     const temporary = join(this.directory,'.'+randomUUID()+'.tmp');
     writeFileSync(temporary,'',{flag:'wx',mode:0o600});
     try {
       writeFileSync(temporary,bytes);
-      publishStyleFile(temporary,join(this.directory,item.name+'.css'));
-    } finally { unlinkSync(temporary); }
-    return {style: {...item,...validated}, created: true};
+      if (current) renameSync(temporary,join(this.directory,current));
+      else publishStyleFile(temporary,join(this.directory,item.name+'.css'));
+    } finally {
+      try { rmSync(temporary,{force:true}); }
+      catch (error) { console.warn('Could not clean up temporary reading style', temporary, error); }
+    }
+    return {...item,...validated};
   }
 }

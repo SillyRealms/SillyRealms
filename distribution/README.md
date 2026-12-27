@@ -1,27 +1,25 @@
-# 本地候选内容
+# 发行资源
 
-在工作区执行 pnpm build。只读本目录 manifest.json 选中的来源。作品源码的 .txt 包装在打包时移除。ZIP 内路径排序并固定时间。dist/contents.json 记录文件与包摘要，重新构建会清空本目录的 dist。
+`distribution/` 只保存构建输入。根目录执行 `pnpm build` 时，服务端编译后由 [构建工具](../tools/release/build-resources.mjs)读取 [manifest.json](manifest.json)，校验主题、模板、世界卡及插件快照，把确定性归档、摘要、索引和版本信息写入 `apps/server/dist/bootstrap/`。Web、桌面和 Android 均随服务端携带这份私有资源。运行中无需访问源码、相邻仓库或此目录。
 
-| 输入 | 来源与适配 |
-|---|---|
-| inn | 《小饭馆》1.2.0，原卡 ID，新增经营账本与轮次结算。旧档不兼容，需新建存档。见[账本说明](../docs/product.md#小饭馆账本) |
-| driving | 《教妹妹开车》1.2.0，练车浮层复用平台输入和听写，保留两个开局。保留 assets 中 THREE 与 CANNON 许可 |
-| agents | 标准叙事 narrative 三节点，保存发行原件用于恢复 |
-| interface-themes、cream | neutral-gray、warm-white 与 cream-wild-pixel-classic，保留包元数据 |
+| 目录 | 交付内容 | 工作区规则 |
+| --- | --- | --- |
+| `builtin/themes/` | 中性灰、暖白、奶油。主题可带阅读样式 | 每次启动补缺、修复和整包同步，保留用户选择 |
+| `builtin/templates/` | 只读的 `narrative-template.json` | 供新建、补齐系统预设和主动恢复使用。已有预设保留修改 |
+| `preinstall/worlds/driving/` | 《教妹妹开车》及素材许可 | 新工作区安装一次，之后由用户管理 |
+| `preinstall/plugins/` | 行动建议 GitHub 快照 ZIP | 首装离线安装，允许后续停用、卸载或手动更新 |
+
+资源使用 `version` 表示版本。世界和预设格式为 `specVersion: "1.0"`。世界卡版本取自作品的 `publication.release.version`。打包去除代码文件的 `.txt` 后缀。只处理清单选中的原件。小饭馆仅用于外部专项验收，详见[测试样本](../tests/scenarios.md)。
 
 ## 插件来源
 
-世界由宿主注册。`plugins` 仅用于内置 ZIP。`preinstalledPlugins` 列出首次预装的 GitHub 插件，原始归档保存在 `sources/preinstalled/`。普通构建只核验本地输入，不联网或读取相邻仓库。安装与卸载规则见[插件管理](../docs/runtime/plugins.md#安装与更新)。
+世界引擎由宿主注册。行动建议由独立仓库发布，`preinstall.plugins` 锁定仓库身份、版本、提交、原始归档和摘要。用户看到的安装来源为 GitHub，平台升级不会覆盖已装插件或恢复已卸载的插件。
 
-在主项目根目录先运行 `pnpm build`，再用 `node distribution/prepare-preinstalled.mjs owner/repository` 添加或更新单个预装项。该命令联网读取最新正式 Release，解析标签对应的提交，核对清单和源代码快照。核对变动的仓库身份、版本、提交、摘要和再发行许可后，将清单与 ZIP 一起交付。移除预装项时同步移除其发行输入。
-
-更新发行输入后，在主项目根目录运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`，核对清单、发行 ZIP 和 `dist/contents.json`。
-
-以上来源用于本地开发验收。仓内内容未明确授予的再发行权需在对外分发前单独核对。没有加入 VN、手机、记忆或其他测试包。
+维护快照时先执行 `pnpm build`，再运行 `node tools/release/prepare-preinstalled.mjs owner/repository`。此维护命令需要联网，读取最新正式 Release 并校验来源。复核清单和 ZIP 后一起交付。正常构建仅校验本地文件。更新后运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`。
 
 ## 再发行授权
 
-[授权记录](rights.json)按清单引用的相对来源路径登记，目录从 `distribution/sources/` 起算。每一项必须说明署名或来源、授权依据及范围。请勿提交私人合同或联系方式。
+[授权记录](rights.json)按清单引用的相对来源路径登记，目录从 `distribution/` 起算。每一项必须说明署名或来源、授权依据及范围。请勿提交私人合同或联系方式。
 
 | status | 含义 |
 | --- | --- |

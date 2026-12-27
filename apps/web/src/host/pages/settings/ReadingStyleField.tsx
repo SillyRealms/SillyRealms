@@ -40,7 +40,7 @@ export function ReadingStyleField({catalogRevision}: {catalogRevision: number}) 
         if (file) void change(()=>importReadingStyle(file),true);
       }}/>}
       getDeleteConfirmation={(id,name)=>{
-        if(id==='default')return;
+        if(id==='default'||catalog.items.some(item=>item.id===id&&item.builtin))return;
         return {title:t('deleteNamedReadingStyle',{name}),
           message:t(id===selected?'deleteReadingStyleMessage':'deleteImportedItemMessage',{name}),
           onConfirm:async()=>{

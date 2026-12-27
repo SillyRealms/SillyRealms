@@ -53,7 +53,7 @@ function PublicationContent({world,controller,open,setOpen}:DialogProps & {world
   useEffect(()=>{if(open)void controller.load();},[open,controller]);
   const [selected,setSelected]=useState<{release:WorldRelease;revision:number;from:string}|null>(null);
   const publication=world.publication,view=state.view,summary=view??world;
-  const hasSource=!!publication.update_url;
+  const hasSource=!!publication.updateUrl;
   const refreshing=state.refreshing,applying=!!state.applying,busy=state.loading||refreshing||applying;
   const refreshLabel=t(view?.lastSuccessAt?'publication.refreshVersions':'publication.getVersions');
   const showVersions=()=>{setSelected(null);setOpen(true);};
@@ -99,9 +99,9 @@ function PublicationContent({world,controller,open,setOpen}:DialogProps & {world
             </div>
             <>
               <p className={styles.hint}>{t('publication.authors')} {publication.authors.map(author=>author.name).join(' · ')}</p>
-              {publication.creator_notes&&<details><summary>{t('publication.creatorNotes')}</summary><ReleaseNotes text={publication.creator_notes}/></details>}
+              {publication.creatorNotes&&<details><summary>{t('publication.creatorNotes')}</summary><ReleaseNotes text={publication.creatorNotes}/></details>}
               <details><summary>{t('publication.installedNotes')}</summary>
-                <p className={styles.hint}>{formatDate(publication.release.published_at,{dateStyle:'medium',timeStyle:'short'})}</p>
+                <p className={styles.hint}>{formatDate(publication.release.publishedAt,{dateStyle:'medium',timeStyle:'short'})}</p>
                 <ReleaseNotes text={publication.release.notes||t('publication.noNotes')}/>
               </details>
             </>
@@ -130,7 +130,7 @@ function PublicationContent({world,controller,open,setOpen}:DialogProps & {world
                   <Button size="compact" disabled={busy||!release.supported||!direction||direction==='current'}
                     onClick={()=>{controller.clearError();setSelected({release,revision:world.revision,from:summary.currentVersion});}}>{label}</Button>
                 </div>
-                <p className={styles.hint}>{formatDate(release.published_at,{dateStyle:'medium'})} · {packageSize(release.artifact.size_bytes)} · {release.artifact.format.toUpperCase()}</p>
+                <p className={styles.hint}>{formatDate(release.publishedAt,{dateStyle:'medium'})} · {packageSize(release.artifact.sizeBytes)} · {release.artifact.format.toUpperCase()}</p>
                 <ReleaseNotes text={release.notes||t('publication.noNotes')}/>
               </li>;
             })}

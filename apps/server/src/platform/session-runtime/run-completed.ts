@@ -107,7 +107,7 @@ export function completionTasks(s:CompletionServices){
   async function drain(signal:AbortSignal){
     await Promise.allSettled(pending.get(signal)??[]);
   }
-  return {dispatch,drain,hasPending:(signal:AbortSignal)=>pending.has(signal),async close(){
+  return {dispatch,drain,busy:()=>pending.size>0,hasPending:(signal:AbortSignal)=>pending.has(signal),async close(){
     shutdown.abort();
     await Promise.all([...pending.keys()].map(drain));
   }};

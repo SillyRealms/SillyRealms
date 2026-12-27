@@ -11,7 +11,7 @@ export function createWorldRead({transaction,saves,worlds}:WorldStore,root:strin
     capture({worldId,sessionId,userCharacterId,openingId}:WorldTarget){
       return transaction(()=>{
         const {data}=worlds.content(worldId);
-        const user=data.characters.find(c=>c.id===userCharacterId&&c.user_selectable);
+        const user=data.characters.find(c=>c.id===userCharacterId&&c.userSelectable);
         if(!user)throw Error('INVALID_USER_CHARACTER');
         const {revision,...state}=saves.capture(sessionId,worldId);
         return {data,user,openingId,revision,state};

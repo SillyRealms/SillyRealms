@@ -1,3 +1,5 @@
+import {useAppUpdate} from './app-update.js';
+import {useTranslation} from 'react-i18next';
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {api,json} from '../../client/request.js';
 import {useResource} from './data.js';
@@ -10,6 +12,7 @@ export {PluginCapabilityBadge} from './PluginCapabilityBadge.js';
 export {PluginSourceBadge} from './PluginSourceBadge.js';
 export type AppSettings=import('../../client/index.js').Prefs;
 function useData(){
+  const updates=useAppUpdate();
   const settings=useResource<AppSettings>('/app-settings');
   const [modelsRevision,setModelsRevision]=useState(0),[sessionsRevision,setSessionsRevision]=useState(0);
   const [worldsRevision,setWorldsRevision]=useState(0);
@@ -72,12 +75,14 @@ function useData(){
     try{await saveSettings({locale:value});}
     finally{localePending.current=false;setLocaleSaving(false);}
   },[saveSettings]);
-  return {settings,saveSettings,saveLocale,localeSaving,coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError,modelsRevision,refreshModels,sessionsRevision,refreshSessions,worldsRevision,refreshWorlds};
+  return {updates,settings,saveSettings,saveLocale,localeSaving,coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError,modelsRevision,refreshModels,sessionsRevision,refreshSessions,worldsRevision,refreshWorlds};
 }
 const Context=createContext<ReturnType<typeof useData>|null>(null);
 export function ManagementProvider({children}:{children:ReactNode}){
   const value=useData();
-  const content=value.settings.value?children:value.settings.loading?<Loading/>:
+  const {t}=useTranslation('settings');
+  const checking=!value.updates.view||value.updates.view.phase==='checking';
+  const content=value.settings.value?children:value.settings.loading?<Loading text={checking?t('common:loading')+' · '+t('checkUpdates'):t('common:loading')}/>:
     <div className="page"><ErrorNotice message={value.settings.error||'errors:loadFailed'} onRetry={value.settings.reload}/></div>;
   return <Context.Provider value={value}>{content}</Context.Provider>;
 }

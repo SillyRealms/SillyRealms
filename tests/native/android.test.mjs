@@ -17,11 +17,20 @@ test('service in a clean directory, startup, host authentication, frame, package
   t.after(()=>{if(child.exitCode===null)child.kill();});
   const result=once(child,'exit');
   const socket=child.stdio[3],send=obj=>socket.write(JSON.stringify(obj)+'\n');
-  const reply=once(createInterface({input:socket}),'line');
+  const reply=(async()=>{
+    const phases=[];
+    for await(const line of createInterface({input:socket})){
+      const event=JSON.parse(line);
+      if(event.type!=='progress')return {event,phases};
+      phases.push(event.phase);
+    }
+    throw Error('Service closed before ready');
+  })();
   const token='local-fixture';
   send({type:'start',root:join(temp,'data'),resources,token});
-  const [line]=await Promise.race([reply,result]);
-  assert.deepEqual(JSON.parse(line),{type:'ready'});
+  const {event,phases}=await Promise.race([reply,result]);
+  assert.deepEqual(event,{type:'ready'});
+  assert.deepEqual(phases,['初始化工作区','检查内置资源','检查预装资源']);
   const api=webOrigin+'/api/v1/',headers={[authHeader]:token};
   assert.equal((await fetch(api+'deployment')).status,403);
   assert.equal((await fetch(stageOrigin+'/api/v1/deployment',{headers})).status,404);
@@ -29,7 +38,7 @@ test('service in a clean directory, startup, host authentication, frame, package
   assert.equal((await fetch(stageOrigin+'/frame.html')).status,200);
   assert.equal((await fetch(stageOrigin+'/esbuild.wasm',{method:'HEAD'})).status,200);
   const worlds=await (await fetch(api+'worlds',{headers})).json();
-  assert.equal(worlds.data.items.length,2);
+  assert.deepEqual(worlds.data.items.map(world=>world.id),['sr-world-driving-lesson']);
   for(const key of ['export','original']){
     const result=await fetch(api+'worlds/'+worlds.data.items[0].id+'/'+key,{headers});
     assert.match(result.headers.get('content-disposition'),/filename\*=UTF-8''.+\.zip/);

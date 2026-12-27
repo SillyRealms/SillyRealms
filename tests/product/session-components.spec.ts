@@ -1,7 +1,7 @@
 import {installZip,pack} from '../fixtures/plugins/index.js';
 import {resolve} from 'node:path';
 import {it,expect} from 'vitest';
-import {browser,shippedGithub} from '../fixtures/browser.js';
+import {bundle,browser,shippedGithub} from '../fixtures/browser.js';
 import {author} from '../fixtures/extensions/index.js';
 
 const pkg=(id:string,slot:string,source:string)=>author('demo/'+id,undefined,'',{'components/View.tsx':source},undefined,{
@@ -10,7 +10,8 @@ const pkg=(id:string,slot:string,source:string)=>author('demo/'+id,undefined,'',
   messageRules:[{id:'shared',name:id,description:id,roles:['assistant'],pattern:'Hello',replacement:{type:'html',text:'<b>'+id+'</b>'}}]
 });
 it.each(['warm-white','neutral-gray'])('groups components by slot and labels each source in %s',async theme=>{
-  const {call,enter,frame,page,errors}=await browser([],true,resolve('distribution/dist'));
+  const {call,enter,frame,page,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  await call('/worlds/import','POST',await bundle('inn'));
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   await installZip(call,await pack({specVersion:'0.1',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
     ui:{components:[{id:'View',path:'components/Scene.tsx'}],
@@ -78,7 +79,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
 },30000);
 
 it('previews rule order while dragging, cancels with Escape and supports touch on the grip',async()=>{
-  const {setup,enter,page,call,requests,errors}=await browser([],true,resolve('distribution/dist'));
+  const {setup,enter,page,call,requests,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const {sessionId,session}=await setup();
   for(const id of ['first','second','third'])await installZip(call,await pkg(id,'header','export default ()=>null'));
   await enter(sessionId);
@@ -136,7 +137,7 @@ it('previews rule order while dragging, cancels with Escape and supports touch o
 },25000);
 
 it('highlights from the list without intercepting stage clicks and preserves an unavailable rule position',async()=>{
-  const {setup,enter,frame,page,requests,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {setup,enter,frame,page,requests,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const {sessionId,session}=await setup();
   const toggle=page.getByRole('button',{name:'会话面板',exact:true});
   const panel=page.locator('#session-panel');
@@ -204,7 +205,7 @@ it('highlights from the list without intercepting stage clicks and preserves an 
   expect(errors).toEqual([]);
 },35000);
 it('keeps Composer above fixed overlays, restores the same editor and uses a right drawer at 760px',async()=>{
-  const {setup,enter,frame,page,call,errors}=await browser([],true,resolve('distribution/dist'));
+  const {setup,enter,frame,page,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   const {sessionId}=await setup();
   await installZip(call,await pkg('screen','floating',`export default ()=> <section id="cover" style={{position:'fixed',inset:0,zIndex:2147483647,background:'#fafafa'}}>Screen</section>`));

@@ -18,12 +18,10 @@ import {join} from 'node:path';
 import {readThemeDirectory, type BasicColors, type ThemeDirectory} from './theme-directory.js';
 import {MAX_THEME_MANIFEST, MAX_THEME_CSS} from './theme-style.js';
 import {AppError} from './errors.js';
-import {readThemeZip} from './archive.js';
+import {checkThemePackage} from './package.js';
 import {readLegacyOption, parseThemeFile} from './theme-file.js';
 
-const builtinIds = new Set(['neutral-gray', 'warm-white']);
-
-export function createThemeFiles(dataRoot: string, defaults: BasicColors = {}) {
+export function createThemeFiles(dataRoot: string, builtinIds:ReadonlySet<string>, defaults: BasicColors = {}) {
   const styles = join(dataRoot, 'styles'),
     directory = join(styles, 'themes');
   mkdirSync(styles, {recursive: true});
@@ -68,7 +66,7 @@ export function createThemeFiles(dataRoot: string, defaults: BasicColors = {}) {
         } else {
           const theme = parseThemeFile(JSON.parse(read(path, 64 * 1024)));
           readLegacyOption(theme);
-          items.push({file, theme});
+          if(!builtinIds.has(theme.id))items.push({file, theme});
         }
       } catch (error) {
         console.warn(
@@ -84,12 +82,11 @@ export function createThemeFiles(dataRoot: string, defaults: BasicColors = {}) {
     let id: string, source: string, css: string | undefined, reading: Uint8Array | undefined;
     try {
       if (/\.zip$/i.test(filename)) {
-        const data = await readThemeZip(bytes);
-        source = data.manifest;
-        css = data.css;
-        reading = data.reading;
-        id = readThemeDirectory({manifest: JSON.parse(source), css}, defaults).id;
-        if (data.folder && data.folder !== id) throw Error('主题目录应与 ID 一致');
+        const theme = await checkThemePackage(bytes,defaults);
+        source = theme.pack.manifest;
+        css = theme.pack.css;
+        reading = theme.pack.reading;
+        id = theme.id;
       } else if (/\.json$/i.test(filename) && bytes.length <= 64 * 1024) {
         source = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
         id = readLegacyOption(JSON.parse(source)).definition.id;
@@ -99,68 +96,66 @@ export function createThemeFiles(dataRoot: string, defaults: BasicColors = {}) {
     }
     return {id, source, css, reading};
   }
-  function install({id, source, css}: Awaited<ReturnType<typeof prepareImport>>) {
+  function existingPath(id: string) {
+    const matches = list().items.filter(({theme}) => ('manifest' in theme ? theme.manifest.id : theme.id) === id);
+    if (matches.length > 1) throw new AppError('RESOURCE_CONFLICT', '主题 ID 重复');
+    const entry = matches[0];
+    if (!entry) return;
+    const path = join(directory, entry.file);
+    if ('manifest' in entry.theme && readdirSync(path).some(name => name !== 'manifest.json' && name !== 'theme.css'))
+      throw new AppError('RESOURCE_CONFLICT', '主题目录中还有其他文件');
+    return path;
+  }
+  function install(
+    {id, source, css}: Awaited<ReturnType<typeof prepareImport>>,
+    installReading: (replacing: boolean) => void,
+  ) {
     if (!available()) throw new AppError('INVALID_REQUEST', '主题目录不可用');
-    // Check and publish without an asynchronous gap; never overwrite an existing user theme.
-    if (
-      builtinIds.has(id) ||
-      list().items.some(({theme}) => ('manifest' in theme ? theme.manifest.id : theme.id) === id)
-    )
-      throw new AppError('RESOURCE_CONFLICT', '主题 ID 已存在：' + id);
+    if (builtinIds.has(id)) throw new AppError('RESOURCE_CONFLICT', '内置主题不能覆盖');
+    const previous = existingPath(id);
     const target = join(directory, css === undefined ? id + '.json' : id);
-    if (lstatSync(target, {throwIfNoEntry: false})) throw new AppError('RESOURCE_CONFLICT');
+    if (target !== previous && lstatSync(target, {throwIfNoEntry: false})) throw new AppError('RESOURCE_CONFLICT');
     const stage = mkdtempSync(join(styles, '.theme-import-'));
+    const backup = join(styles, '.theme-previous-' + randomUUID());
+    const file = join(stage, 'palette.json');
     try {
       if (css === undefined) {
-        const file = join(stage, 'palette.json');
         writeFileSync(file, source);
-        publishStyleFile(file, target);
       } else {
         writeFileSync(join(stage, 'manifest.json'), source);
         writeFileSync(join(stage, 'theme.css'), css);
-        renameSync(stage, target);
       }
+      // Keep the old package until both synchronous publications have succeeded.
+      if (previous) renameSync(previous, backup);
+      let published = false;
+      try {
+        if (css === undefined) publishStyleFile(file, target);
+        else renameSync(stage, target);
+        published = true;
+        installReading(!!previous);
+      } catch (error) {
+        if (published) rmSync(target, {recursive: true});
+        if (previous) renameSync(backup, previous);
+        throw error;
+      }
+      if (previous) cleanup(backup);
     } finally {
-      rmSync(stage, {recursive: true, force: true});
+      cleanup(stage);
     }
     return {id};
+  }
+  function cleanup(path: string) {
+    try { rmSync(path, {recursive: true, force: true}); }
+    catch (error) { console.warn('Could not clean up retired theme', path, error); }
   }
   function remove(id: string) {
     if (builtinIds.has(id)) throw new AppError('INVALID_REQUEST', '内置主题不能删除');
-    const matches = list().items.filter(({theme}) => ('manifest' in theme ? theme.manifest.id : theme.id) === id);
-    if (!matches.length) throw new AppError('NOT_FOUND');
-    if (matches.length > 1) throw new AppError('RESOURCE_CONFLICT', '主题 ID 重复');
-    const {file, theme} = matches[0]!;
-    const path = join(directory, file);
-    if ('manifest' in theme) {
-      if (readdirSync(path).some(name => name !== 'manifest.json' && name !== 'theme.css'))
-        throw new AppError('RESOURCE_CONFLICT', '主题目录中还有其他文件');
-      // Remove the whole package from the catalog in one rename.
-      const retired = join(styles, '.theme-delete-' + randomUUID());
-      renameSync(path, retired);
-      try { rmSync(retired, {recursive: true}); }
-      catch (error) { console.warn('Could not clean up removed theme', retired, error); }
-    } else {
-      rmSync(path);
-    }
+    const path = existingPath(id);
+    if (!path) throw new AppError('NOT_FOUND');
+    const retired = join(styles, '.theme-delete-' + randomUUID());
+    renameSync(path, retired);
+    cleanup(retired);
     return {id};
   }
-  async function initializePackage(id: string, importPackage: () => Promise<unknown>) {
-    if (!available()) throw new AppError('INVALID_REQUEST', '主题目录不可用');
-    const receipt = join(directory, '.initialized-' + id);
-    if (lstatSync(receipt, {throwIfNoEntry: false})) return;
-    try {
-      await importPackage();
-    } catch (error) {
-      // An existing theme or companion stylesheet belongs to the workspace.
-      if (!(error instanceof AppError) || error.code !== 'RESOURCE_CONFLICT') throw error;
-      console.info('Keeping existing workspace styles for initial theme', id);
-    }
-    try {
-      writeFileSync(receipt, '', {flag: 'wx'});
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-  }
-  return {list, prepareImport, install, remove, initializePackage};
+  return {list, prepareImport, install, remove};
 }

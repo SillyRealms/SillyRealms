@@ -7,4 +7,4 @@ import {schema as presets} from '../platform/presets/index.js';
 import {schema as settings} from '../platform/settings/index.js';
 import {schema as plugins} from '../platform/plugins/index.js';
 import {schema as worlds} from '../world/store/index.js';
-export const bootstrap=(root:string)=>application(root,[models,presets,settings,sessions,threads,worlds,plugins],migrations);
+export const bootstrap=(root:string,prepare:Parameters<typeof application>[3])=>application(root,[models,presets,settings,sessions,threads,worlds,plugins],migrations,prepare);

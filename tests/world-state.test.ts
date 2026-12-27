@@ -47,9 +47,9 @@ it('reads committed values after reopening the database without any plugin host 
   const {createWorldStore,openDatabase}=await import('@sillyrealms/server/testing');
   const {root,db,state,library,saves}=await world();
   const plain=card();
-  Reflect.deleteProperty(plain.data.publication,'update_url');
+  Reflect.deleteProperty(plain.data.publication,'updateUrl');
   await library.import(json(plain));
-  expect((await library.versions.refresh('demo')).updateStatus).toBe('no_source');
+  expect((await library.versions.refresh('demo')).updateStatus).toBe('noSource');
   const id=saves.create(choice).sessionId;
   state.update(id,{target:local,updates:[{path:'hp',value:1}]});
   db.close();

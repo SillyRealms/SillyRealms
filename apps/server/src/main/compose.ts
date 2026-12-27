@@ -1,9 +1,13 @@
+import {join,dirname} from 'node:path';
+import {createUpdates} from '../platform/app-update/index.js';
+import {updateRoutes} from '../api/routes/app-update.js';
+import {snapshot,trackReplacement} from './upgrade.js';
+import {migrations} from './migrations.js';
 import {createTrace} from '../platform/trace/index.js';
 import {traceRoutes} from '../api/routes/traces.js';
 import type {Launch,Running} from './index.js';
-import {bootstrap} from './bootstrap.js';
 import {lifecycle} from './close.js';
-import {readDistribution} from './distribution.js';
+import {openWorkspace} from './initialize-resources.js';
 import {cleanAbandonedAssetBatches} from '../infra/files/staging.js';
 import {assets} from '../infra/files/assets.js';
 import {createModels} from '../platform/models/index.js';
@@ -14,7 +18,7 @@ import {createSessions} from '../platform/sessions/index.js';
 import {createSessionRuntime} from '../platform/session-runtime/index.js';
 import {createPlugins} from '../platform/plugins/index.js';
 import {createPluginRuntime} from '../platform/plugin-runtime/index.js';
-import {appearance,languageNames,type ThemeDirectory} from '../platform/appearance/index.js';
+import {appearance,languageNames} from '../platform/appearance/index.js';
 import {media} from '../platform/media/index.js';
 import {createWorldStore} from '../world/store/index.js';
 import {createRunState,createWorldSessions} from '../world/sessions/index.js';
@@ -36,14 +40,14 @@ import {pluginRoutes} from '../api/routes/plugins.js';
 import {appearanceRoutes} from '../api/routes/appearance.js';
 import {mediaRoutes} from '../api/routes/media.js';
 
-type Adapters=Pick<Parameters<typeof createModels>[1],'registry'|'mediaFetch'>;
+type Adapters=Pick<Parameters<typeof createModels>[1],'registry'|'mediaFetch'>&{assetRoot?:string};
 export async function compose(options:Launch,adapters:Adapters={},includeWorld=true):Promise<Running>{
-  const {dataRoot:root,distributionRoot,webOrigin,stageOrigin,credentials}=options;
+  const {dataRoot:root,progress,webOrigin,stageOrigin,credentials}=options;
   const {api,build}=app(webOrigin,stageOrigin);
-  const {files,manifest,standard,other}=await readDistribution(distributionRoot,root);
   const life=lifecycle();
   try {
-    const db=await bootstrap(root);
+    const workspace=await openWorkspace(root,progress,adapters.assetRoot);
+    const {db,standard,packages,preinstalled,tasks}=workspace;
     life.own(db.close);
     await cleanAbandonedAssetBatches(root);
     const sessions=createSessions(db);
@@ -73,8 +77,7 @@ export async function compose(options:Launch,adapters:Adapters={},includeWorld=t
       requireText:models.requireText,bindText:models.bindText,defaultModel:()=>models.existingModelId(settings.get().defaultApiModelConfigId)});
     const host=createPluginRuntime(runtime,presets.install);
     plugins=createPlugins(db,root,host,{changed:hub.pluginsChanged,preset:presets.impact,
-      preinstalled:manifest.preinstalledPlugins.map(item=>({...item,open:()=>files.stream('preinstalled',item.file)})),
-      packages:manifest.plugins.map(({id,version,file})=>({id,version,open:()=>files.stream('plugins',file)})),
+      preinstalled,packages,onManual:id=>tasks.finish('plugins',id),
       native:includeWorld?[{
         version:'1.0.0',order:-1,catalog:{id:world.id,title:world.title,tools:world.tools,skills:[],...worldBase},
         prepare(instance,replacing){
@@ -83,22 +86,16 @@ export async function compose(options:Launch,adapters:Adapters={},includeWorld=t
         },
       }]:[]});
     life.own(plugins.close);
-    presets.ensure(other);
-    settings.ensure({defaultAgentId:standard.id});
+    db.transaction(()=>{presets.ensure();settings.ensure({defaultAgentId:standard.id});});
     life.own(life.finish);
     life.own(runtime.close);
     const {library,saves}=createWorldSessions(store,root,{sessions,threads,defaults:settings.get,
       requireAvailable:presets.requireAvailable,
-      existingModelId:models.existingModelId,publish:hub.publish});
+      existingModelId:models.existingModelId,publish:hub.publish},undefined,id=>tasks.finish('worlds',id));
     const state=createState(store,stateNotifications(store,hub.deliver));
-    const defaults=await Promise.all(manifest.interfaceThemes.map(async id=>({
-      manifest:await files.json('interface-themes',id,'manifest.json') as ThemeDirectory['manifest'],
-      css:(await files.bytes('interface-themes',id,'theme.css')).toString('utf8'),
-    })));
-    const styles=appearance(root,defaults);
-    for(const t of manifest.themes)await styles.initialize(t.id,async()=>styles.importTheme(t.file,await files.bytes('themes',t.file),t.id));
+    const styles=appearance(root,workspace.themes);
     await plugins.start();
-    for(const w of manifest.worlds)await library.builtin({format:'zip',bytes:await files.stream('worlds',w.file)},w);
+    await workspace.install(plugins.preinstall,library);
 
     const scope=access(options.canAccessSession);
     const identity=bindings((sid,provider)=>{
@@ -121,11 +118,27 @@ export async function compose(options:Launch,adapters:Adapters={},includeWorld=t
     pluginRoutes(api,scope,identity,plugins,life.track);
     appearanceRoutes(api,styles);
     mediaRoutes(api,scope,identity,media(models.operations,resources,hub.publishProvider,life.signal),resources);
+    let writes=0;
+    const original=options.update;
+    const update=original?.build.publicKey&&original.install&&original.build.platform!=='web'?
+      await trackReplacement(root,original.build,original.install):original;
+    const updates=update&&createUpdates({host:update,signal:life.signal,schema:migrations.current,
+      path:join(dirname(root),update.build.platform==='android-arm64'?'sr-update.apk':'sr-update.bin'),busy:()=>writes>0||runtime.busy(),
+      backup:()=>snapshot(root,db.backup)});
+    if(updates){
+      updateRoutes(api,updates,webOrigin);
+      life.own(updates.close);
+    }
     const server=build();
-    return {ready:()=>plugins.ready(life.signal),async fetch(request){
+    return {ready:()=>{plugins.ready(life.signal);updates?.ready();},async fetch(request){
       if(life.signal.aborted)return reject(Error('SHUTDOWN'));
       const signal=AbortSignal.any([life.signal,request.signal]);
-      return life.track(Promise.resolve(server.fetch(new Request(request,{signal}))));
+      const mutation=!['GET','HEAD','OPTIONS'].includes(request.method)&&
+        !new URL(request.url).pathname.startsWith('/api/v1/app-update/');
+      if(mutation&&updates?.locked())return reject(Error('UPDATE_BUSY'));
+      if(mutation)writes++;
+      try{return await life.track(Promise.resolve(server.fetch(new Request(request,{signal}))));}
+      finally{if(mutation)writes--;}
     },close:life.close};
   }catch(error){await life.close();throw error;}
 }

@@ -2,9 +2,11 @@ import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'reac
 import {NavLink,Outlet,useLocation,useMatch,useNavigationType} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {BookOpen,Box,Layers3,Puzzle,PanelLeft,Settings} from 'lucide-react';
+import {BrandWordmark} from '../../ui/index.js';
 import {trapTab} from '../../ui/components/ui/focus-navigation.js';
 import {IconButton} from '../../ui/components/ui/Button.js';
 import type {SidebarControls} from '../../ui/components/ui/SidebarToggle.js';
+import {useManagement} from '../controls/management/ManagementData.js';
 import {SidebarSessions} from './SidebarSessions.js';
 import {useDrawerGesture} from './useDrawerGesture.js';
 import styles from './AppShell.module.css';
@@ -22,6 +24,7 @@ function initialCollapse(){
 }
 export function AppShell(){
  const {t}=useTranslation('common');
+ const available=!!useManagement().updates.view?.candidate;
  const [viewport,setViewport]=useState(window.innerWidth);
  const narrow=viewport<=760;
  const [collapsed,setCollapsed]=useState(()=>location.hash.startsWith('#/sessions/')||initialCollapse()),[drawer,setDrawer]=useState(false);
@@ -68,10 +71,12 @@ export function AppShell(){
   {narrow&&<button className={styles.shade} inert={!drawer} tabIndex={-1} aria-label={t('closeNavigationShade')} onClick={()=>setDrawer(false)}/>}
   <aside ref={sidebar} id="sr-sidebar" className={styles.sidebar} inert={!shown} aria-label={t('navigation')} role={narrow&&drawer?'dialog':undefined} aria-modal={narrow&&drawer||undefined}
    onClick={e=>{if(narrow&&(e.target as Element).closest('a[href]'))setDrawer(false);}}>
-   <header><strong>SillyRealms</strong>{narrow&&<IconButton aria-controls="sr-sidebar" aria-expanded={true} aria-label={t('collapseSidebar')} onClick={toggle}><PanelLeft aria-hidden="true" strokeWidth={1.6} size={19}/></IconButton>}</header>
+   <header>
+    <strong className={styles.brand}><BrandWordmark/></strong>
+   </header>
    <nav>{navItems.map(({path,label,Icon})=><NavLink key={path} to={path} onClick={()=>setDrawer(false)}><Icon size={17}/>{t(label)}</NavLink>)}</nav>
    {shown&&<SidebarSessions/>}
-   <NavLink className={styles.settings!} to="/settings" onClick={()=>setDrawer(false)}><Settings size={17}/>{t('settings')}</NavLink>
+   <NavLink className={styles.settings!} aria-label={available?t('settings')+' · '+t('settings:newVersion'):undefined} to="/settings" onClick={()=>setDrawer(false)}><Settings size={17}/><span>{t('settings')}{available&&<i aria-hidden="true" className={styles.updateDot}/>}</span></NavLink>
    <div role="separator" aria-controls="sr-sidebar" aria-orientation="vertical" aria-label={t('sidebarWidth')} aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth} tabIndex={0} className={styles.handle}
     onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);}}
     onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))setPreferred(bounded(e.clientX));}}

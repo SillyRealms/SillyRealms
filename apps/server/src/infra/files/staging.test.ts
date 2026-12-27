@@ -26,3 +26,18 @@ it('cleans unfinished batches and cancellation and streams a suffix of a sparse 
     expect(await readdir(join(tmp.root,'staging'))).toEqual([]);
   }finally{await tmp.dispose();}
 });
+
+it('disposes a cancelled asset before attaching a file stream',async()=>{
+  const tmp=await createScratch();
+  try{
+    const path=join(tmp.root,'asset.txt');
+    await writeFile(path,'content');
+    const controller=new AbortController();
+    const request=new Request('http://localhost/',{signal:controller.signal});
+    let disposals=0;
+    const response=fileResponse(request,path,async()=>{disposals++;});
+    controller.abort();
+    await expect(response).rejects.toMatchObject({name:'AbortError'});
+    expect(disposals).toBe(1);
+  }finally{await tmp.dispose();}
+});

@@ -14,8 +14,8 @@ CREATE INDEX idx_definitions_page ON agent_definitions(updated_at DESC, id DESC)
 
 type Saved={id:string;source:string;document:string;revision:number;updated_at:number};
 export type Position={id:string;updatedAt:number};
-function document({version,name,instructions,plugins,context}:Preset) {
-  return JSON.stringify({version,name,instructions,plugins,context});
+function document({specVersion,name,instructions,plugins,context}:Preset) {
+  return JSON.stringify({specVersion,name,instructions,plugins,context});
 }
 export function store(db:Storage) {
   const read=db.prepare('SELECT id,source,document,revision,updated_at FROM agent_definitions WHERE id=?');

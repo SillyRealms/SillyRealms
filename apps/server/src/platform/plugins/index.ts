@@ -29,11 +29,11 @@ export interface Host {
 }
 type Archive=Parameters<typeof stagePackage>[1];
 type Release={id:string;version:string;open:()=>Promise<Archive>};
-type Registration={native?:Builtin[];packages?:Release[];preinstalled?:Preinstallation[];changed?:()=>void;preset?:(id:string,owner:string)=>PresetImpact};
+type Registration={native?:Builtin[];packages?:Release[];preinstalled?:Preinstallation[];onManual?:(id:string)=>void;changed?:()=>void;preset?:(id:string,owner:string)=>PresetImpact};
 type InstallOrigin={source:'builtin';release:Release}|{source:'github';github:Origin}|{source:'local'};
 function external(github?:Origin):InstallOrigin{return github?{source:'github',github}:{source:'local'};}
 type ImportOptions={github?:Origin;signal?:AbortSignal};
-export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=[],packages=[],preinstalled=[],changed,preset}:Registration={}) {
+export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=[],packages=[],preinstalled=[],onManual,changed,preset}:Registration={}) {
   const native=new Map(builtins.map(b=>[pluginId.parse(b.catalog.id),b]));
   const releases=new Map(packages.map(p=>[pluginId.parse(p.id),p]));
   if(native.size!==builtins.length||releases.size!==packages.length||packages.some(p=>native.has(p.id)))throw Error('PLUGIN_ID_CONFLICT');
@@ -213,7 +213,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
     });
   }
   type Confirmation=Pick<Awaited<ReturnType<typeof candidates.claim>>,'prior'|'preset'>;
-  async function publish(stage:Stage,signal:AbortSignal,from:InstallOrigin,confirmation?:Confirmation){
+  async function publish(stage:Stage,signal:AbortSignal,from:InstallOrigin,confirmation?:Confirmation,seeding=false){
     const {source}=from;
     const release=from.source==='builtin'?from.release:undefined;
     const github=from.source==='github'?from.github:undefined;
@@ -237,6 +237,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
         await host.inspect(stage.candidate,signal);
         signal.throwIfAborted();
         const install={github,revision:randomUUID()};
+        if(started&&!release&&!seeding)onManual?.(id);
         const backup=stage.publish(prior?.version,bundle=>commit({id,version,enabled,source,install},bundle,true,true,confirmation?.preset));
         const drains=backup?relocateReaders(id,backup):[];
         if(drains.length){
@@ -279,7 +280,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
         if(!impact||impact.revision!==null)throw Error('PLUGIN_PRESET_CONFLICT');
       }
     }catch(error){await stage.cleanup();throw error;}
-    await publish(stage,signal,{source:'github',github},{prior:undefined,preset:impact});
+    await publish(stage,signal,{source:'github',github},{prior:undefined,preset:impact},true);
   }
   async function install(bytes:Archive,options:ImportOptions={}){
     const signal=AbortSignal.any([closing.signal,...options.signal?[options.signal]:[]]);
@@ -296,6 +297,10 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
       const signal=AbortSignal.any([closing.signal,request]);
       const entry=await candidates.claim(id);
       return publish(entry.stage,signal,external(entry.github),entry);
+    },
+    async preinstall(id:string){
+      const item=preinstalled.find(p=>p.id===id);
+      if(item)await preinstall(item);
     },
     async start(){
       await cleanCandidates(root);
@@ -323,14 +328,6 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
         if(row.source==='builtin')continue;
         pluginId.parse(row.id);
         await serial(row.id,()=>load(row));
-      }
-      for(const item of preinstalled){
-        try{await preinstall(item);}
-        catch(error){
-          closing.signal.throwIfAborted();
-          const reason=error instanceof Error&&/^[A-Z_]+$/.test(error.message)?error.message:'INVALID_PACKAGE';
-          console.error({code:'PLUGIN_PREINSTALL_FAILED',id:item.id,reason});
-        }
       }
       started=true;
     },

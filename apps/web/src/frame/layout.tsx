@@ -1,10 +1,12 @@
 import {worldProviderId} from '@sillyrealms/contracts/session-events';
-import {useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SR,type StoryAfterProps,type StoryRunAsideProps} from '@sillyrealms/sdk';
 import type {StoryExpansion} from '@sillyrealms/contracts/session';
 import type {FrameRequest,StageUpdate,SidebarLayout} from '@sillyrealms/contracts/frame';
 import {applicable,orderedRules,ruleLimit,keyOf,localize,type StageSlot,type BoundRule} from '@sillyrealms/contracts/stage';
+import {RevealContext} from '@sillyrealms/sdk/runtime';
+import type {RevealTab} from './story-tabs.js';
 import {Composer} from './composer.js';
 import {Dynamic,FeedbackContext} from './extensions.js';
 import type {State} from './state.js';
@@ -22,6 +24,11 @@ function useRules(rows:BoundRule[],role:'user'|'assistant',stage:StageUpdate){
 }
 type Props={state:State;stage:StageUpdate;send:(request:FrameRequest)=>void;layouts:SidebarLayout[];storyExpansion:StoryExpansion;storyAfterSelection:string;storyRunAsideSelection:string};
 export function Layout({state,stage,send,layouts,storyExpansion,storyAfterSelection,storyRunAsideSelection}:Props){
+  const after=useRef<RevealTab>(null),aside=useRef<RevealTab>(null);
+  const reveal=useCallback((providerId:string,id:string)=>{
+    const key=keyOf({providerId,id});
+    return after.current?.(key)??aside.current?.(key)??'unavailable';
+  },[]);
   const {view}=stage,{ui,runtimeConfig}=view;
   const {t,i18n}=useTranslation('stage');
   const [matcher]=useState(()=>new MessageMatcher());
@@ -54,7 +61,7 @@ export function Layout({state,stage,send,layouts,storyExpansion,storyAfterSelect
   const group=(slot:StageSlot)=>groups.get(slot)??[];
   const render=(slot:StageSlot)=>group(slot).map(i=>i.content);
   const world=ui[worldProviderId],worldId=world?.kind==='world'?world.viewData?.id:null;
-  return <FeedbackContext.Provider value={send}><div className="frame-shell" style={{'--sr-story-font-size':runtimeConfig.fontSize+'px'} as React.CSSProperties}>
+  return <RevealContext.Provider value={reveal}><FeedbackContext.Provider value={send}><div className="frame-shell" style={{'--sr-story-font-size':runtimeConfig.fontSize+'px'} as React.CSSProperties}>
     <div className="stage-body"><main className="stage-main">
       <div className="frame-content" data-sr-stage="">
         {world?.kind==='world'&&world.style&&typeof worldId==='string'&&<style>{world.style.replaceAll('sr-asset://assets/',state.runtime.api+'/assets/worlds/'+encodeURIComponent(worldId)+'/assets/')}</style>}
@@ -62,9 +69,9 @@ export function Layout({state,stage,send,layouts,storyExpansion,storyAfterSelect
           {render('header')}
           {(['user','assistant'] as const).map(role=>rules[role].length>ruleLimit&&<div key={role} className="sr-error" role="alert">{t('ui.'+role)} · {t('matcher.rulesLimit')}</div>)}
           <Sidebars left={group('sidebar.left')} right={group('sidebar.right')} layouts={layouts}>
-            <StoryRunAsideScope items={storyAside} initial={storyRunAsideSelection} initialExpanded={storyExpansion.storyRunAsideExpanded}>
+            <StoryRunAsideScope revealRef={aside} items={storyAside} initial={storyRunAsideSelection} initialExpanded={storyExpansion.storyRunAsideExpanded}>
               <StoryAfterScope enabled={storyAfter.length>0} initialExpanded={storyExpansion.storyAfterExpanded}>
-                <SR.StoryView after={<StoryAfter items={storyAfter} initial={storyAfterSelection}/>}
+                <SR.StoryView after={<StoryAfter revealRef={after} items={storyAfter} initial={storyAfterSelection}/>}
                   {...storyAside.length>0&&{renderTurnAside:turn=><StoryRunAside runId={turn.id} status={turn.status}/>}}
                   renderMessage={item=><Body {...item} ui={ui} matcher={matcher} rules={rules[item.message.role]}/>}/>
               </StoryAfterScope>
@@ -76,5 +83,5 @@ export function Layout({state,stage,send,layouts,storyExpansion,storyAfterSelect
       <Composer state={state}>{render('composer.button')}</Composer>
       <Locator view={view}/>
     </main></div>
-  </div></FeedbackContext.Provider>;
+  </div></FeedbackContext.Provider></RevealContext.Provider>;
 }

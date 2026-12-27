@@ -17,7 +17,7 @@ async function checkAlignment(box:Locator){
 }
 
 it('confirms removal, warns before reusing data, and refuses to act on a replaced installation',async()=>{
-  const {page,call,webOrigin,requests,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,call,webOrigin,requests,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   await page.setViewportSize({width:1280,height:850});
   const zip=await pack();
   const path='/plugins/'+manifest.id;
@@ -88,7 +88,7 @@ it.each([
   {locale:'en',width:390,theme:'neutral-gray',button:'Uninstall plugin',confirm:'Uninstall',warning:'Deleted data cannot be recovered.'},
   {locale:'ja',width:340,theme:'warm-white',button:'プラグインをアンインストール',confirm:'アンインストール',warning:'削除したデータは復元できません。'},
 ])('deletes private data from a disabled plugin only after opt-in at $width px',async({locale,width,theme,button,confirm,warning})=>{
-  const {page,call,webOrigin,errors}=await browser([],true,resolve('distribution/dist'));
+  const {page,call,webOrigin,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const zip=await pack({...manifest,name:'Memory'.repeat(15)});
   const path='/plugins/'+manifest.id;
   await installZip(call,zip);

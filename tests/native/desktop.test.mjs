@@ -1,5 +1,6 @@
 import {demo} from '../fixtures/extensions/skill-demo.mjs';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -18,12 +19,18 @@ test('desktop starts without project data, mounts the stage and releases both po
   try{
     assert.equal(await app.evaluate(({app})=>app.getName()),'SillyRealms');
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
-    const page=await app.firstWindow({timeout:20000});
+    // A slow first launch may briefly display a separate progress window.
+    const deadline=Date.now()+20000;
+    const main=()=>app.windows().find(page=>page.url().startsWith(webOrigin+'/'));
+    while(!main()&&Date.now()<deadline)await delay(50);
+    const page=main();
+    assert.ok(page,'Desktop did not navigate to the local service');
     page.setDefaultTimeout(12000);
-    await page.locator('.sr-world-card').filter({hasText:'小饭馆'}).click();
+    await page.locator('.sr-world-card').filter({hasText:'教妹妹开车'}).click();
     await page.locator('[data-world-section=openings]').click();
-    await page.locator('[data-action=create-session]').click();
+    await page.locator('[data-action=create-session]').first().click();
     await page.getByRole('dialog').getByText('创建会话',{exact:true}).last().click();
+    await page.waitForURL('**/#/sessions/*');
     const frame=page.frameLocator('iframe');
     await frame.getByLabel('输入消息').fill('明天再来');
     assert.ok(await page.evaluate(()=>!!window.SRDesktopSpeech));
@@ -31,6 +38,11 @@ test('desktop starts without project data, mounts the stage and releases both po
     assert.equal((await fetch(webOrigin+'/api/v1/deployment')).status,403);
     assert.equal(await page.evaluate(async()=> (await fetch('/api/v1/worlds')).status),200);
     assert.equal(await frame.locator('body').evaluate(async()=> (await fetch('/api/v1/worlds')).status),404);
+    assert.equal((await fetch(webOrigin+'/api/v1/app-update')).status,403);
+    assert.equal(await frame.locator('body').evaluate(async()=> (await fetch('/api/v1/app-update')).status),404);
+    const update=await page.evaluate(async()=> (await (await fetch('/api/v1/app-update')).json()).data);
+    assert.equal(update.version,await app.evaluate(({app})=>app.getVersion()));
+    assert.equal(update.platform,await app.evaluate(()=>process.platform==='win32'?'win-x64':'mac-'+process.arch));
     const installed=await page.evaluate(async bytes=>{
       const preview=await fetch('/api/v1/plugins/inspect',{method:'POST',headers:{'content-type':'application/zip'},body:new Uint8Array(bytes)});
       if(!preview.ok)throw Error('inspect '+preview.status);

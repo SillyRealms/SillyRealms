@@ -80,7 +80,7 @@ export function createWorldSource({read,runState,languageName,instance,locale}:{
           if(hooks)settle=settlement(runState,data.worldId,snapshot.revision,fields,values);
           return [...entries,{retention:'temporary' as const,content}];
         }}),
-        ...(need.toolNames.includes(description.name)&&{tools:()=>reader(candidates(snapshot.data,'on_demand'))})};
+        ...(need.toolNames.includes(description.name)&&{tools:()=>reader(candidates(snapshot.data,'onDemand'))})};
       return {provider,revision:snapshot.revision,...hooks&&{hooks}};
     }};
 }

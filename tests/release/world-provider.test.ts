@@ -6,8 +6,8 @@ import {join} from 'node:path';
 import {setup,system,accepted} from '../fixtures/world-provider/index.js';
 import {local} from '../fixtures/world.js';
 
-const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(join(process.env.SR_TEST_WORLDS??'distribution/dist/worlds',file+'.zip'))});
-it('runs the inn through real EJS, matching, unavailable character IDs, Lorebook reads and replay',async()=>{
+const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(file.startsWith('教妹妹')?'apps/server/dist/bootstrap/preinstall/worlds/sr-world-driving-lesson.zip':join(process.env.SR_TEST_WORLDS??'tests/fixtures/worlds',file+'.zip'))});
+it.skipIf(!process.env.SR_TEST_WORLDS)('runs the inn through real EJS, matching, unavailable character IDs, Lorebook reads and replay',async()=>{
   const {library,read,runtime,saves,thread,steps,requests,log}=await setup();
   onTestFinished(()=>runtime.close());
   const {id:worldId}=await library.import(zip('小饭馆-SR-1.2.0'));

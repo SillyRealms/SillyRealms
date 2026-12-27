@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {id,formal,temporary,direct} from './agent-ui.js';
 import {runtimeConfig,storyExpansion,type StoryExpansion,type SessionRuntimeView} from './session.js';
 import {uiSchema,type ComponentSource} from './stage.js';
-import {eventEnvelope,type RunPage} from './session-events.js';
+import {eventEnvelope,toolDetailQuery,type RunPage} from './session-events.js';
 
 const active=z.strictObject({runId:id,status:z.enum(['running','stopping'])});
 const base=z.strictObject({sessionId:id,title:z.string().nullable(),runtimeConfig,effectiveAgentId:id.nullable(),
@@ -65,6 +65,7 @@ export const methods={
   'agent.run':formal,'agent.execute':temporary,'agent.complete':direct,
   'threads.create':z.strictObject({id}),'threads.get':z.strictObject({id}),'threads.delete':z.strictObject({id}),
   'threads.list':z.strictObject(page),'runs.query':thread.extend(page),'runs.get':run,'runs.delete':z.strictObject({threadId:id}),'usage':thread,'stop':run,
+  'runs.toolDetail':toolDetailQuery.extend({threadId:id,runId:id}),
   'runData.get':field,'runData.set':mutable.extend({value:z.json()}),'runData.delete':mutable,
   'state.query':z.strictObject({target:z.union([storedState,runState]),paths:z.array(z.string()).optional()}),
   'state.update':z.strictObject({target:z.union([storedState,runState.extend({runId:id,expectedVersion:z.int().positive()})]),updates:z.array(z.strictObject({path:id,value:stateValue}))}),

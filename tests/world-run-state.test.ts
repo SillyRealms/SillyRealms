@@ -22,7 +22,7 @@ async function story(source:unknown=runCard()){
 const title='【本轮叙事状态】';
 it.each([true,false])('separates world variable export (%s) from keyword messages and settlement',async variables=>{
   const c=runCard();
-  Object.assign(c.data,{lorebook:{entries:[{id:'market',prompt:'Market info',load:{mode:'on_mention',keywords:['buy']}}]}});
+  Object.assign(c.data,{lorebook:{entries:[{id:'market',prompt:'Market info',load:{mode:'onMention',keywords:['buy']}}]}});
   const {run,requests,log,params,row,definition}=await story(c);
   definition.instructions=[{id:'character',content:'character=<%- providers["sillyrealms/world"].user.name %>'}];
   Object.assign(params,{variables,context:!variables});
@@ -45,8 +45,8 @@ it.each([true,false])('separates world variable export (%s) from keyword message
 });
 it('uses one temporary user message after materials, including on continuation, without altering history',async()=>{
   const c=runCard();
-  Object.assign(c.data,{lorebook:{entries:[{id:'market',prompt:'Market info',load:{mode:'on_mention',keywords:['buy']}},
-    {id:'food',prompt:'Food info',load:{mode:'on_demand',description:'hint'}}]}});
+  Object.assign(c.data,{lorebook:{entries:[{id:'market',prompt:'Market info',load:{mode:'onMention',keywords:['buy']}},
+    {id:'food',prompt:'Food info',load:{mode:'onDemand',description:'hint'}}]}});
   const {run,rt,row,opening,requests,thread,t,steps}=await story(c);
   await rt.execute({input:'buy',agentId:'narrative'});
   expect(requests[0]!.messages.at(-2)?.content).toContain(title);

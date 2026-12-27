@@ -9,14 +9,21 @@ type SystemCommand={group:'system';ownerId:'platform';item:Omit<SessionCommand,'
 export function systemCommands(translate:(key:PanelId|'usageHint'|'statusHint')=>string):SystemCommand[]{
   return (['usage','status'] as const).map(id=>({group:'system',ownerId:'platform',item:{id,title:translate(id),description:translate(id==='usage'?'usageHint':'statusHint')}}));
 }
-type ExtensionCommand={group:'plugin'|'world';ownerId:string;item:SessionCommand;execute:(text:string,signal:AbortSignal)=>Promise<void>;controller:AbortController};
+export type CommandToken=Readonly<{key:string;providerId:string}>;
+type ExtensionCommand={group:'plugin'|'world';ownerId:string;token:CommandToken;item:SessionCommand;execute:(text:string,signal:AbortSignal)=>Promise<void>;controller:AbortController};
 export type Command=SystemCommand|ExtensionCommand;
+function matchesToken(command:Command,token:CommandToken){
+  return command.group!=='system'&&command.token.providerId===token.providerId&&command.token.key===token.key;
+}
+
 export function commands(onChange:()=>void){
   let list:ExtensionCommand[]=[];
   const register:Runtime['register']=(owner,item,execute)=>{
     if(owner.ownerKind==='platform')throw Error('PACKAGE_REQUIRED');
-    if(!/^[a-z][a-z0-9_-]*$/.test(item.id)||!label(item.title,'zh-CN')||typeof item.execute!=='function'||list.some(c=>c.item.id===item.id))throw Error('INVALID_COMMAND');
-    const entry={group:owner.ownerKind,ownerId:owner.ownerId,item,execute,controller:new AbortController()};
+    if(!/^[a-z][a-z0-9_-]*$/.test(item.id)||!label(item.title,'zh-CN')||typeof item.execute!=='function')throw Error('INVALID_COMMAND');
+    const token={key:'/'+item.id,providerId:owner.providerId};
+    if(list.some(c=>matchesToken(c,token)))throw Error('INVALID_COMMAND');
+    const entry={group:owner.ownerKind,ownerId:owner.ownerId,token,item,execute,controller:new AbortController()};
     list=[...list,entry];onChange();
     return ()=>{list=list.filter(c=>c!==entry);entry.controller.abort();onChange();};
   };
@@ -37,7 +44,12 @@ export function dispatchCommand(command:ExtensionCommand,args:string,report:Runt
 
 export function isCommandDraft(text:string) { return text.startsWith('/') && !text.startsWith('//'); }
 
-export function parseCommand(text:string, entries:readonly Command[], locale:Locale, savedArgs:string) {
+export function parseCommand(text:string, entries:readonly Command[], locale:Locale, savedArgs:string, token?:CommandToken) {
+  // A menu choice owns the prefix. Its arguments must never match a longer title or another provider.
+  if(token&&text.startsWith(token.key+' ')){
+    const matches=entries.filter(c=>matchesToken(c,token));
+    return {matches,query:token.key.slice(1),args:text.slice(token.key.length+1),editingArgs:true};
+  }
   if (!isCommandDraft(text)) return {matches:[],query:'',args:'',editingArgs:false};
   const head = text.slice(0,text.length - savedArgs.length);
   // Separate a slash-leading argument from the command without turning it into an escaped // draft.
@@ -66,9 +78,7 @@ export function parseCommand(text:string, entries:readonly Command[], locale:Loc
   return {matches,query:fragment.slice(0,boundary),args:args + savedArgs,editingArgs:false};
 }
 
-export function resolveCommand(matches:Command[],query:string,token?:string){
-  // Only explicitly chosen extensions own editor chips, even if their ID is also built in.
-  if(token)return matches.find(c=>c.group!=='system'&&'/'+c.item.id===token);
+export function resolveCommand(matches:Command[],query:string){
   return matches.find(c=>c.group==='system'&&c.item.id===query.toLowerCase())??
     (matches.length===1?matches[0]:undefined);
 }

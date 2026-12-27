@@ -20,7 +20,7 @@ it('uses one upsert without lookup, projects only the page and never writes back
   const group=(names:string[])=>({id:owner,title:'Shop',source:'local' as const,variables:[],context:false,hooks:['Stop'],enabled:true,skills:[],
     tools:names.map(name=>({name,title:name,description:name}))});
   let live=group(['price','count']);
-  const standard:Preset={version:1,id:'narrative',name:'story',plugins:{},instructions:[],context:{maxContextTokens:1000,maxOutputTokens:200}};
+  const standard:Preset={specVersion:'1.0',id:'narrative',name:'story',plugins:{},instructions:[],context:{maxContextTokens:1000,maxOutputTokens:200}};
   let scans=0;
   const p=createPresets(tracked,{standard,builtin:()=>false,displayOrder:()=>0,referenceCount:()=>0,defaultId:()=>standard.id,extensions(){scans++;return [live];}});
   p.ensure();

@@ -19,7 +19,7 @@ async function typography(root:Locator) {
 
 for(const narrow of [false,true]){
   it('shares message Markdown styles and sends original source on '+(narrow?'mobile dark':'desktop light'),async()=>{
-    const {setup,enter,call,page,frame,errors}=await browser(['ok'],true,resolve('distribution/dist'));
+    const {setup,enter,call,page,frame,errors}=await browser(['ok'],true,resolve('apps/server/dist/bootstrap'));
     const {sessionId,runs}=await setup();
     if(narrow)await page.setViewportSize({width:390,height:760});
     await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),narrow?'neutral-gray':'warm-white');

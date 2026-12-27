@@ -68,7 +68,7 @@ it('restores independent story switches per session without saving width changes
 },40000);
 
 it('sticks within each turn, shares selection across visible turns and evicts distant instances',async()=>{
-  const {frame,page,call,setup,enter,errors}=await browser([],true,resolve('distribution/dist'));
+  const {frame,page,call,setup,enter,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   const {sessionId,runs}=await setup();
@@ -288,10 +288,17 @@ it.each([
   ['en','Show story companion','Hide story companion'],
   ['ja','物語サイド欄を開く','物語サイド欄を閉じる']
 ])('keeps long tabs local and isolates failures across turns in %s',async(locale,show,hide)=>{
-  const {page,frame,setup,call,webOrigin,errors}=await browser(['ok'],true,resolve('distribution/dist'));
+  const {page,frame,setup,call,webOrigin,errors}=await browser(['ok'],true,resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
+  const saved:boolean[]=[];
+  page.on('response',response=>{
+    const request=response.request();
+    if(!response.ok()||request.method()!=='PATCH'||!response.url().endsWith('/sessions/'+sessionId))return;
+    const value=request.postDataJSON().storyRunAsideExpanded;
+    if(typeof value==='boolean')saved.push(value);
+  });
   await page.setViewportSize({width:1280,height:800});
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'neutral-gray'})));
   const opening=(await call(runs)).items[0].id;
@@ -329,6 +336,8 @@ it.each([
   await frame.getByRole('button',{name:show,exact:true}).press('Space');
   await tabs.last().waitFor();
   expect(await tabs.last().getAttribute('aria-selected')).toBe('true');
+  // The first open also reads as true while the close and reopen are still queued.
+  await expect.poll(()=>saved).toEqual([true,false,true]);
   await expect.poll(async()=>(await call('/sessions/'+sessionId+'/ui/prepare','POST',{})).storyRunAsideExpanded).toBe(true);
   await page.reload();
   await frame.getByRole('button',{name:hide,exact:true}).waitFor();

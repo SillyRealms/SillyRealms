@@ -2,7 +2,7 @@ import {test,expect,vi} from 'vitest';
 import {service,platformStream,sse,stream} from './fixtures/server.js';
 import {modelServer} from './fixtures/model-server.js';
 import {local} from './fixtures/world.js';
-import {start} from '@sillyrealms/server';
+import {start} from './fixtures/server.js';
 test('disconnected accepted run is observable and never repeated',async()=>{
   const m=await modelServer('hold');
   const {setup,call,request}=await service(m.url);

@@ -20,7 +20,7 @@ export async function files(dir){
 }
 export async function inventory(){
   const artifacts={};
-  for(const dir of ['distribution/dist','apps/web/dist','apps/server/dist','packages/contracts/dist','packages/sr-sdk/dist',
+  for(const dir of ['apps/web/dist','apps/server/dist','packages/contracts/dist','packages/sr-sdk/dist',
     'packages/sr-plugin-sdk/dist','packages/sr-ui-compiler/dist']){
     for(const entry of await files(dir)){
       const name=dir+'/'+entry;

@@ -1,3 +1,5 @@
+export {narrativeTemplate} from './template.js';
+import {draftFrom} from './template.js';
 import {randomUUID} from 'node:crypto';
 import type {Storage} from '../../infra/sqlite/connection.js';
 import {parsePreset,project,required,type Preset,type CatalogEntry} from './definition.js';
@@ -84,12 +86,14 @@ export function createPresets(db:Storage,catalog:Catalog) {
   }
   return {
     ensure(other:Preset[]=[]){
-      if(!saved.has(standard.id))db.transaction(()=>{
+      const existing=saved.get(standard.id);
+      if(existing&&existing.source!=='system')throw Error('SYSTEM_PRESET_CONFLICT');
+      if(!existing)db.transaction(()=>{
         for(const def of [standard,...other])saved.insert(system(def),'system');
       });
     },
     initialId:(defaultAgentId:string)=>defaultAgentId,requireAvailable,
-    resolve,options,details,create,
+    resolve,options,details,create,template:()=>draftFrom(standard),
     extensions:()=>({providers:structuredClone([...catalog.extensions()].sort((a,b)=>catalog.displayOrder(a.id,b.id)))}),
     exportDefinition:(id:string)=>details(id).definition,
     copy(id:string,draft?:Preset){const current=lookup(id);return create(draft??current.definition);},

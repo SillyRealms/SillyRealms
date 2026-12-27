@@ -114,8 +114,8 @@
 .loreMetadata [data-enabled]{color:var(--text-secondary)}
 .loreMetadata [data-enabled]::before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:currentColor}
 .loreMetadata [data-trigger="always"]::before{color:color-mix(in srgb,var(--info) 80%,var(--canvas));filter:saturate(7)}
-.loreMetadata [data-trigger="on_mention"]::before{color:var(--connection-online)}
-.loreMetadata [data-trigger="on_demand"]::before{color:color-mix(in srgb,var(--warning) 80%,var(--canvas));filter:saturate(5)}
+.loreMetadata [data-trigger="onMention"]::before{color:var(--connection-online)}
+.loreMetadata [data-trigger="onDemand"]::before{color:color-mix(in srgb,var(--warning) 80%,var(--canvas));filter:saturate(5)}
 .loreMetadata [data-enabled="false"]::before{
   color:color-mix(in srgb,var(--text-disabled) 45%,var(--media-bg));
   filter:grayscale(1);box-shadow:inset 0 0 0 1px var(--text-disabled);

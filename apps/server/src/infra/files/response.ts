@@ -35,6 +35,8 @@ export async function fileResponse(request:Request,path:string,dispose?:()=>Prom
     headers.set('Content-Length',String(end-start+1));
     const init={headers,status:partial?206:200};
     if(request.method==='HEAD'||!size)return new Response(null,init);
+    // Navigation may cancel a world asset while open/stat is pending.
+    request.signal.throwIfAborted();
     const input=file.createReadStream({start,end,autoClose:true,signal:request.signal});
     input.once('close',()=>void dispose?.().catch(()=>console.error({code:'FILE_RELEASE_FAILED'})));
     const response=new Response(Readable.toWeb(input) as ReadableStream<Uint8Array>,init);

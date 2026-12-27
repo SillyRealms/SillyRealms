@@ -2,10 +2,10 @@ import {createRunState,createWorldSessions,createWorldStore,createWorldRead,crea
 import {fixture} from './model-credentials.js';
 
 export function card(id='demo',name=id){
-  return {spec_version:'0.9',data:{id,name,tags:['A','B'],extensions:{custom:1},publication:{authors:[{name:'A'}],
-    release:{version:'1.0.0',published_at:'2026-01-01T00:00:00Z',notes:''},update_url:'https://example.org/versions'},
-    characters:[{id:'me',name:'Player',user_selectable:true},{id:'other',name:'Other',user_selectable:true}],
-    openings:[{id:'first',name:'Start',user_character_ids:['me'],content:'Hello {{user.name}}'}],
+  return {specVersion:'1.0',data:{id,name,tags:['A','B'],extensions:{custom:1},publication:{authors:[{name:'A'}],
+    release:{version:'1.0.0',publishedAt:'2026-01-01T00:00:00Z',notes:''},updateUrl:'https://example.org/versions'},
+    characters:[{id:'me',name:'Player',userSelectable:true},{id:'other',name:'Other',userSelectable:true}],
+    openings:[{id:'first',name:'Start',userCharacterIds:['me'],content:'Hello {{user.name}}'}],
     state:{session:[{id:'hp',type:'number',value:9,description:'Health',min:0,max:10},
       {id:'values',type:'json',value:{x:[null,false,1]},description:'Data'}],
       global:[{id:'night',type:'boolean',value:false,description:'Night'}]}}};

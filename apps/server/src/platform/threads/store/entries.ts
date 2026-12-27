@@ -8,6 +8,19 @@ export function entries(sql:SQL,t:ThreadRef) {
     'SELECT id AS entryId,seq,run_id AS runId FROM entries WHERE '+target+' ORDER BY seq DESC LIMIT 1',...args)??null;
   const present=(entryId:string,seq:number)=>!!sql.get('SELECT 1 FROM entries WHERE '+target+' AND id=? AND seq=?',...args,entryId,seq);
   const byId=(entryId:string)=>sql.one<Row>('SELECT * FROM entries WHERE '+target+' AND id=?',...args,entryId);
+  function toolPair(runId:string,assistantId:string,resultId:string){
+    return sql.one<{blocks:string;content:string;orderIndex:number;name:string;callId:string}>(
+      `SELECT a.payload->'$.message.content' AS blocks, r.payload->'$.message.content' AS content,
+        r.payload->>'$.message.toolName' AS name, r.payload->>'$.message.toolCallId' AS callId,
+        json_extract(r.ext_data,'$.tool.order') AS orderIndex
+       FROM entries a JOIN entries r
+         ON r.session_id=a.session_id AND r.thread_id=a.thread_id AND r.run_id=a.run_id
+       WHERE a.session_id=? AND a.thread_id=? AND a.run_id=? AND a.id=? AND r.id=?
+         AND a.type='message' AND a.role='assistant' AND a.status='complete'
+         AND r.type='message' AND r.role='toolResult'
+         AND json_extract(r.ext_data,'$.tool.assistantEntryId')=a.id`,
+      ...args,runId,assistantId,resultId);
+  }
   const at=(seq:number)=>sql.one<Row>('SELECT * FROM entries WHERE '+target+' AND seq=?',...args,seq);
   const latest=(seq:number)=>sql.get<Row>("SELECT * FROM entries WHERE "+target+" AND type='compaction' AND seq<=? ORDER BY seq DESC LIMIT 1",...args,seq);
   const priorBoundary=(upper:number)=>sql.get<{through:number|null;retained:string|null}>(
@@ -46,5 +59,5 @@ export function entries(sql:SQL,t:ThreadRef) {
     return sql.get<Row>("SELECT * FROM entries WHERE "+target+
       " AND run_id=? AND type='message' AND role='assistant' ORDER BY seq DESC LIMIT 1",...args,runId);
   }
-  return {tip,priorBoundary,present,at,byId,latest,retained,page,byCall,append,updateAssistant,lastOf,lastAssistant};
+  return {toolPair,tip,priorBoundary,present,at,byId,latest,retained,page,byCall,append,updateAssistant,lastOf,lastAssistant};
 }

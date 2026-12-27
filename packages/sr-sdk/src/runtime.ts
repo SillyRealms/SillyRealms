@@ -2,7 +2,7 @@ import {createContext,useContext,useSyncExternalStore,type ReactNode} from 'reac
 import type {Identity,Invoke,Locale,Draft} from '@sillyrealms/contracts/frame';
 import type {Message,RunPage,SessionEvent} from '@sillyrealms/contracts/session-events';
 import type {SessionRuntimeView} from '@sillyrealms/contracts/session';
-import type {SessionView,SessionCommand} from './types.js';
+import type {SessionView,SessionCommand,SRUI} from './types.js';
 export {quoteParts} from './markdown.js';
 export type Live={view:SessionRuntimeView|null;status:SessionView['status'];latestRunId:string|null};
 export type Watch=(fn:()=>void)=>()=>void;
@@ -19,11 +19,14 @@ export type Runtime={
   liveTextStart?:(message:Message)=>number|undefined;
   history:()=>RunPage;historyWatch:Watch;earlier:()=>Promise<void>;
   mount?:(item:Mount)=>ReactNode;
+  activityLabel:(name:'thinking'|'complete'|'calls'|'running'|'success'|'failed'|'interrupted'|'failures'|'interruptions',count?:number)=>string;
+  renderToolDetail?:(run:RunPage['items'][number],resultId:string,close:()=>void)=>ReactNode;
   renderActions?:(run:RunPage['items'][number])=>ReactNode;
   report:(error:unknown)=>void;
 };
 export type Owner=Identity & {signal:AbortSignal};
 export const RuntimeContext=createContext<Runtime|null>(null);
+export const RevealContext=createContext<(providerId:string,id:string)=>ReturnType<SRUI['reveal']>>(()=>'unavailable');
 export const OwnerContext=createContext<Owner|null>(null);
 export function useRuntime(){
   const runtime=useContext(RuntimeContext);

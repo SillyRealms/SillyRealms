@@ -4,12 +4,12 @@ import {useLayoutEffect, useRef, type RefObject} from 'react';
 import {Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
 import {Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder} from '@codemirror/view';
 import {standardKeymap, insertNewline, history, historyKeymap, invertedEffects, isolateHistory} from '@codemirror/commands';
-type RegisteredCommand={key:string};
+import type {CommandToken} from './commands.js';
 import styles from '../ui/styles/Sessions.module.css';
 
-const bind = StateEffect.define<RegisteredCommand | null>();
+const bind = StateEffect.define<CommandToken | null>();
 const fromRuntime = Annotation.define<boolean>();
-const token = StateField.define<RegisteredCommand | null>({
+const token = StateField.define<CommandToken | null>({
   create: () => null,
   update(entry, tr) {
     for (const effect of tr.effects) if (effect.is(bind)) return effect.value;
@@ -26,7 +26,7 @@ function removeToken(view:EditorView) {
   return true;
 }
 
-export function chooseCommand(view:EditorView, entry:RegisteredCommand, args:string) {
+export function chooseCommand(view:EditorView, entry:CommandToken, args:string) {
   const prefix = entry.key+' ';
   const to = view.state.doc.length - args.replace(/\r\n/g,'\n').length;
   const range = view.state.selection.main;
@@ -73,10 +73,10 @@ class CommandWidget extends WidgetType {
 }
 
 type Props = {
-  hidden:boolean; editor:RefObject<EditorView|null>; text:string; selected:RegisteredCommand|undefined;
+  hidden:boolean; editor:RefObject<EditorView|null>; text:string; selected:CommandToken|undefined;
   chip:Chip|null; hint:string; attributes:Record<string,string>;
   getPrediction:()=>string|null;
-  onEdit:(text:string,entry:RegisteredCommand|null)=>void;
+  onEdit:(text:string,entry:CommandToken|null)=>void;
   onKey:(event:KeyboardEvent)=>boolean;
 };
 

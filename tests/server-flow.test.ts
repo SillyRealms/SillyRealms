@@ -131,7 +131,7 @@ test('consumer losing response in a tool run can read it from thread without ano
   const job=stream(await request(runs,'POST',{agentId:'plugin:demo/test#story',input:'go'},sse));
   const accepted=await job.until('accepted');
   const first=await job.until('run.tool');
-  expect(first.tool.status).toBe('running');
+  expect(first.tool).toMatchObject({status:'running',label:'记录'});
   await job.cancel();
   await watch.until('run.tool');
   expect((await watch.until('run.tool')).tool.status).toBe('success');
@@ -141,6 +141,15 @@ test('consumer losing response in a tool run can read it from thread without ano
   const view=await call(runs+'/'+accepted.runId);
   expect(view.tools).toHaveLength(1);
   expect(view.tools[0]).toMatchObject({status:'success',toolCallId:first.tool.toolCallId,assistantEntryId:first.tool.assistantEntryId});
+  const {assistantEntryId,resultEntryId,toolCallId}=view.tools[0];
+  const query={assistantEntryId,resultEntryId,toolCallId};
+  const path=runs+'/'+accepted.runId+'/tool-details';
+  expect(JSON.stringify(view)).not.toContain('saved-0');
+  expect(await call(path,'POST',query)).toEqual({toolCallId,arguments:{},content:[{type:'text',text:'saved-0'}]});
+  expect((await request(path,'POST',query,{'X-SR-Binding':'component'})).status).toBe(403);
+  expect((await request(path,'POST',{...query,extra:true})).status).toBe(400);
+  expect((await request(path,'POST',{...query,toolCallId:'missing'})).status).toBe(404);
+  expect((await request(path.replace('/main/','/other/'),'POST',query)).status).toBe(404);
   expect((await call('/plugins/demo/test/data/get','POST',{key:'k',scope:'notes',scopeId:accepted.sessionId})).version).toBe(1);
   expect(mock.requests).toHaveLength(2);
   expect((await call(session+'/threads/main/usage')).totalTokens).toBe(24);

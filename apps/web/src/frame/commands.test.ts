@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {commands,dispatchCommand,isCommandDraft,parseCommand,resolveCommand,systemCommands} from './commands.js';
+import {type CommandToken,commands,dispatchCommand,isCommandDraft,parseCommand,resolveCommand,systemCommands} from './commands.js';
 
 it.each([
   ['zh-CN','用量','会话状态'],['en','Usage','Session status'],['ja','使用量','セッション状態'],
@@ -22,15 +22,16 @@ it('keeps an explicitly picked extension distinct from a system command after un
   const owner={ownerKind:'plugin',providerId:'demo/test',ownerId:'demo/test',scope:'instance'} as const;
   const off=registry.register(owner,{id:'usage',title:'用量',execute(){}},async()=>{});
   const entries=systemCommands(id=>id==='usage'?'用量':'会话状态');
-  function resolve(text:string,chip?:string){
-    const parsed=parseCommand(text,[...entries,...registry.read()],'zh-CN','');
-    return resolveCommand(parsed.matches,parsed.query,chip);
+  const token=registry.read()[0]!.token;
+  function resolve(text:string,chip?:CommandToken){
+    const parsed=parseCommand(text,[...entries,...registry.read()],'zh-CN','',chip);
+    return resolveCommand(parsed.matches,parsed.query);
   }
   expect(resolve('/usage')?.group).toBe('system');
   expect(resolve('/用量')).toBeUndefined();
-  expect(resolve('/usage args','/usage')?.group).toBe('plugin');
+  expect(resolve('/usage args',token)?.group).toBe('plugin');
   off();
-  expect(resolve('/usage args','/usage')).toBeUndefined();
+  expect(resolve('/usage args',token)).toBeUndefined();
   expect(resolve('/usage')?.group).toBe('system');
 });
 
@@ -72,4 +73,31 @@ it('skips queued work and ignores late failures after command removal',async()=>
   expect(execute).toHaveBeenCalledWith('started',command.controller.signal);
   expect(command.controller.signal.aborted).toBe(true);
   expect(report).not.toHaveBeenCalled();
+});
+
+it('scopes IDs to providers and keeps an explicit selection through re-registration',()=>{
+  const registry=commands(()=>{});
+  function add(providerId:string,id='draw',title='插图'){
+    return registry.register({ownerKind:providerId==='world'?'world':'plugin',ownerId:providerId,providerId,scope:'slot'},
+      {id,title,execute(){}},async()=>{});
+  }
+  function read(text:string,token?:CommandToken){
+    const parsed=parseCommand(text,registry.read(),'zh-CN','',token);
+    return resolveCommand(parsed.matches,parsed.query);
+  }
+  add('demo/a');
+  const off=add('demo/b');
+  const token=registry.read()[1]!.token;
+  expect(()=>add('demo/a','draw','另一条')).toThrow('INVALID_COMMAND');
+  expect(read('/draw 参数')).toBeUndefined();
+  expect(read('/插图 参数')).toBeUndefined();
+  expect(read('/draw 参数',token)?.ownerId).toBe('demo/b');
+  off();
+  expect(read('/draw 参数',token)).toBeUndefined();
+  expect(read('/draw 参数')?.ownerId).toBe('demo/a');
+  add('demo/b');
+  add('world','draw','draw 参数');
+  expect(read('/draw 参数')?.group).toBe('world');
+  expect(read('/draw 参数',token)?.ownerId).toBe('demo/b');
+  expect(parseCommand('/draw 参数',registry.read(),'zh-CN','',token).args).toBe('参数');
 });

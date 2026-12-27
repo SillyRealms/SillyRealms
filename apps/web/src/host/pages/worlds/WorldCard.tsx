@@ -12,7 +12,7 @@ export function WorldCard({world,onClick}:{world:WorldListItem;onClick:()=>void}
   const {t} = useTranslation('worlds');
   const {coverMosaicDensity}=useManagement();
   const tags=world.tags.join(' · ');
-  const {value}=useResource<WorldVersionsView>(world.publication.update_url?'/worlds/'+encodeURIComponent(world.id)+'/versions':null,world.revision);
+  const {value}=useResource<WorldVersionsView>(world.publication.updateUrl?'/worlds/'+encodeURIComponent(world.id)+'/versions':null,world.revision);
   const updated=value&&hasWorldUpdate(value);
   return <button className={styles.card+' sr-world-card'} type="button" onClick={onClick} aria-label={t('worlds:viewWorld',{name:world.name})+(updated?' · '+t('publication.updateAvailable',{version:value.latestVersion}):'')}>
     <WorldCover key={world.id+world.revision} className={styles.cover} source={world.cover} worldId={world.id} mosaicEnabled={world.coverMosaicEnabled} density={coverMosaicDensity}/>

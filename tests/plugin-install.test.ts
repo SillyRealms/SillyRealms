@@ -1,5 +1,6 @@
 import {it,onTestFinished,expect,vi} from 'vitest';
-import {start,type Running} from '@sillyrealms/server';
+import {start} from './fixtures/server.js';
+import {type Running} from '@sillyrealms/server';
 import {join} from 'node:path';
 import {readdir,rename,writeFile} from 'node:fs/promises';
 import {launch,service,sse,stream} from './fixtures/server.js';

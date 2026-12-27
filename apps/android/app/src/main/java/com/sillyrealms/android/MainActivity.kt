@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         }
         savedInstanceState?.getString("workspaceRoute")?.let { rememberRoute(it) }
         supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-        runtime = RuntimeConnection(this, ::waitForRuntime, ::runtimeReady) { reason ->
+        runtime = RuntimeConnection(this, ::waitForRuntime, ::runtimeReady, { phase -> showStatus("$phase…") }) { reason ->
             token = null
             pageFailed = false
             destroyWeb()
@@ -370,7 +370,7 @@ class MainActivity : Activity() {
         val v = web
         if (overlay != null || v == null) { finish(); return }
         // A same-document pushState can be skipped by WebView.canGoBack().
-        v.evaluateJavascript("(() => { if (!history.state?.sr) return false; history.back(); return true })()") { handled ->
+        v.evaluateJavascript("(() => { if (!window.dispatchEvent(new Event('sr-update-back',{cancelable:true}))) return true; if (!history.state?.sr) return false; history.back(); return true })()") { handled ->
             if (web === v && handled != "true") {
                 if (v.canGoBack()) v.goBack() else finish()
             }

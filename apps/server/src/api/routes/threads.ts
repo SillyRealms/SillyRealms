@@ -3,16 +3,19 @@ import {z} from 'zod';
 import type {createSessionRuntime} from '../../platform/session-runtime/index.js';
 import type {Threads} from '../../platform/threads/index.js';
 import type {Bindings} from '../binding.js';
-import type {Access} from '../access.js';
+import type {ToolDetailQuery} from '@sillyrealms/contracts/session-events';
+import {management,type Access} from '../access.js';
 import {id,json,page} from '../request.js';
 import {ok} from '../response.js';
 
 const base='/sessions/:id/threads',T=base+'/:threadId',R=T+'/runs/:runId';
+const entryId=z.string().min(1);
+const toolDetailQuery=z.strictObject({assistantEntryId:entryId,resultEntryId:entryId,toolCallId:entryId}) satisfies z.ZodType<ToolDetailQuery>;
 const creation=z.strictObject({id:z.string().min(1)});
 const key=z.strictObject({key:z.string().min(1)});
 const version=key.extend({version:z.int().nonnegative().optional()});
 export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typeof createSessionRuntime>,'createThread'|'removeThread'|'deleteTail'>,
-  threads:Pick<Threads,'list'|'tip'|'showRun'|'showPage'|'displayUsage'|'runData'>,bindings:Bindings){
+  threads:Pick<Threads,'list'|'tip'|'showRun'|'showPage'|'toolDetail'|'displayUsage'|'runData'>,bindings:Bindings){
   const ref=async(c:Context)=>({sessionId:await access.check(c),threadId:id(c,'threadId')});
   api.post(base,async c=>{
     const session=await access.check(c);
@@ -33,6 +36,12 @@ export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typ
     return ok(platform.deleteTail(t.sessionId,t.threadId));
   });
   api.get(T+'/runs',async c=>ok(threads.showPage(await ref(c),page(c))));
+  api.post(R+'/tool-details',async c=>{
+    management(c);
+    const t=await ref(c);
+    const query=toolDetailQuery.parse(await json(c));
+    return ok(threads.toolDetail(t,id(c,'runId'),query));
+  });
   api.get(R,async c=>ok(threads.showRun(await ref(c),id(c,'runId'))));
   api.get(T+'/usage',async c=>ok(threads.displayUsage(await ref(c))));
   for(const op of ['get','set','delete']){

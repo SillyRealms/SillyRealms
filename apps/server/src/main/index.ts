@@ -1,9 +1,11 @@
 import type {CredentialStore} from '../infra/credentials.js';
 import {compose} from './compose.js';
 export {MacKeychainStore,type CredentialStore} from '../infra/credentials.js';
+export {installChannel} from './upgrade.js';
 export interface Launch {
+  update?:import('../platform/app-update/index.js').UpdateHost;
   dataRoot:string;
-  distributionRoot:string;
+  progress?:(phase:string)=>void;
   credentials:CredentialStore;
   webOrigin:string;
   stageOrigin:string;

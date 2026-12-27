@@ -2,6 +2,8 @@ import type {Runtime,Live} from '@sillyrealms/sdk/runtime';
 import type {Boot,StageUpdate,Method,Controls} from '@sillyrealms/contracts/frame';
 import {readSessionEvent,readPlatformEvent,type PlatformEvent,type SessionEvent,type RunPage,type RunDeletion,type RunView} from '@sillyrealms/contracts/session-events';
 import type {connect} from './channel.js';
+import {toolDetails} from './tool-detail.js';
+import {i18n} from '../ui/i18n/instance.js';
 import {commands} from './commands.js';
 import {liveTextStart,reduce,removeRun} from './history.js';
 import {submission} from './submission.js';
@@ -23,6 +25,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   let draft=boot.kind==='session'?boot.draft:{text:'',revision:0};
   let prediction:{text:string}|undefined;
   const local=new Map<string,unknown>();
+  const details=toolDetails(channel.invoke);
   const deleted=new Set<string>();
   const pending=new Map<string,Promise<void>>();
   const registry=commands(()=>composer.emit());
@@ -60,6 +63,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   function removed(d:RunDeletion){
     if(d.threadId!=='main'||deleted.has(d.deletedRunId))return;
     deleted.add(d.deletedRunId);
+    details.clear(d.deletedRunId);
     const before=page;
     page=removeRun(page,d);
     if(latest===d.deletedRunId)latest=d.latestRunId;
@@ -113,6 +117,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
       const entry={text};prediction=entry;composer.emit();
       return ()=>{if(prediction===entry){prediction=undefined;composer.emit();}};
     },
+    activityLabel:(key,count)=>i18n.t('stage:'+(key==='thinking'||key==='complete'?'reasoning.':'tools.')+key,{count}),
     liveTextStart,history:()=>page,historyWatch:history.subscribe,
     async earlier(){
       if(!page.nextCursor)return;
@@ -130,8 +135,8 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     if(surface)applyPlatform(immutable(readPlatformEvent(name,value,surface.view.sessionId)),true);
   });
   sync();
-  return {runtime,submit,notify,anchor:(rect:{x:number;y:number;width:number;height:number}|null)=>channel.send({type:'composer.anchor',rect}),changes:composer.subscribe,commands:registry.read,prediction:()=>prediction?.text,
-    error:errors.subscribe,disconnect(){online=false;sync();},update(stage:StageUpdate){
+  return {runtime,submit,notify,details,anchor:(rect:{x:number;y:number;width:number;height:number}|null)=>channel.send({type:'composer.anchor',rect}),changes:composer.subscribe,commands:registry.read,prediction:()=>prediction?.text,
+    error:errors.subscribe,disconnect(){details.clear();online=false;sync();},update(stage:StageUpdate){
       for(const key of local.keys()){
         const [source]=JSON.parse(key);
         if(surface?.view.ui[source]?.version!==stage.view.ui[source]?.version)local.delete(key);

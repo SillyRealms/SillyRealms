@@ -10,7 +10,7 @@ export type TurnPanel =
   | { kind: 'regenerate'; confirm: () => void };
 
 // Sandboxed stages can support a user-initiated copy event even without the async clipboard API.
-function copyWithEvent(text: string) {
+export function copyWithEvent(text: string) {
   let written = false;
   function onCopy(event: ClipboardEvent) {
     if (!event.clipboardData) return;

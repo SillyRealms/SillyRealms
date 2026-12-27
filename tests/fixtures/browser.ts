@@ -6,17 +6,19 @@ import {buffer} from 'node:stream/consumers';
 import {onTestFinished} from 'vitest';
 import {chromium} from 'playwright';
 import {ZipFile} from '@sillyrealms/server/testing';
+import {shopFixture} from './shop.js';
 import {service} from './server.js';
 import {modelServer} from './model-server.js';
 // The current release starts with two system commands and one extension command.
 export const shippedCommandCount=3;
 export async function shippedGithub(){
-  const manifest=JSON.parse(await readFile('distribution/dist/manifest.json','utf8'));
+  const manifest=JSON.parse(await readFile('apps/server/dist/bootstrap/index.json','utf8'));
   return (manifest.preinstalledPlugins as {id:string;version:string}[]).map(({id,version})=>({id,version,source:'github',enabled:true,error:null}))
     .sort((a,b)=>a.id<b.id?-1:1);
 }
 export async function bundle(name:string){
-  const root=join('distribution/sources',name);
+  if(name==='inn')return process.env.SR_TEST_WORLDS?readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.2.0.zip')):shopFixture();
+  const root=join('distribution',name==='cream'?'builtin/themes':'preinstall/worlds',name);
   const zip=new ZipFile(),body=buffer(zip.outputStream);
   for(const e of await readdir(root,{recursive:true,withFileTypes:true})){
     if(!e.isFile())continue;
@@ -29,7 +31,7 @@ async function serve(side:string,api:()=>string){
   const server=createServer(async(req,res)=>{
     const path=new URL(req.url!,'http://localhost').pathname;
     const file=path==='/'?'/index.html':path;
-    const types:Record<string,string>={'.wasm':'application/wasm','.html':'text/html','.js':'text/javascript','.css':'text/css'};
+    const types:Record<string,string>={'.wasm':'application/wasm','.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
     try{
       const data=await readFile(join('apps/web/dist',side,file));
       res.setHeader('Content-Type',types[extname(file)]??'application/octet-stream');
@@ -41,11 +43,11 @@ async function serve(side:string,api:()=>string){
   onTestFinished(()=>new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();}));
   return 'http://127.0.0.1:'+(server.address() as {port:number}).port;
 }
-export async function browser(answers:Parameters<typeof modelServer>=['ok'],world=true,distributionRoot?:string,mediaFetch?:typeof fetch){
+export async function browser(answers:Parameters<typeof modelServer>=['ok'],world=true,assetRoot?:string,mediaFetch?:typeof fetch){
   const model=await modelServer(...answers);
   let api='';
   const webOrigin=await serve('host',()=>api),stageOrigin=await serve('frame',()=>api);
-  const env=await service(model.url,world,undefined,mediaFetch,{webOrigin,stageOrigin,...distributionRoot&&{distributionRoot}});
+  const env=await service(model.url,world,undefined,mediaFetch,{webOrigin,stageOrigin,...assetRoot&&{assetRoot}});
   api=env.root;
   const app=await chromium.launch({headless:true,...process.platform==='darwin'&&{channel:'chrome'},args:['--enable-unsafe-swiftshader']});
   onTestFinished(()=>app.close());

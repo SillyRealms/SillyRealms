@@ -1,3 +1,4 @@
+import {paperWorld} from './fixtures/content.js';
 import {expect,it} from 'vitest';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
@@ -11,7 +12,7 @@ it('checks author references, state selectors, templates and forbidden fields',(
   for(const delta of [{openings:[]},{characters:[...c.data.characters,...c.data.characters]},{state:{unknown:[]}},
     {agents:[]},{extensions:{defaultAgentId:'x'}},{ui:{stage_main:'Missing'}},
     {lorebook:{entries:[{id:'me',prompt:'x'}]}},{lorebook:{entries:[{id:'x',prompt:'<% if ( %>'}]}},
-    {openings:[{...c.data.openings[0],user_character_ids:['no']}]},{openings:[{...c.data.openings[0],state:{}}]}]){
+    {openings:[{...c.data.openings[0],userCharacterIds:['no']}]},{openings:[{...c.data.openings[0],state:{}}]}]){
     expect(()=>parseCard({...c,data:{...c.data,...delta}})).toThrow();
   }
 });
@@ -75,7 +76,7 @@ it('manages tags, literal search, conflict freshness, clean copy export and conf
     const data=parsed.card.data;
     expect(data.state?.global?.[0]?.value).toBe(false);
     expect(data.id).toBe(id);
-    if(id===copy.id)expect(data.publication.update_url).toBeUndefined();
+    if(id===copy.id)expect(data.publication.updateUrl).toBeUndefined();
     else expect(data).toMatchObject({name:'Modified',tags:['A','C']});
     await parsed.dispose();
     await output.dispose();
@@ -105,10 +106,10 @@ it('rejects narrowed bounds and lost roles, allows old openings to disappear and
   next.data.state.session[0]!.max=9;
   await expect(install(next)).rejects.toThrow('WORLD_UPDATE_INCOMPATIBLE');
   next.data.state.session[0]!.max=11;
-  next.data.openings[0]!.user_character_ids=['other'];
-  next.data.characters[0]!.user_selectable=false;
+  next.data.openings[0]!.userCharacterIds=['other'];
+  next.data.characters[0]!.userSelectable=false;
   await expect(install(next)).rejects.toThrow('WORLD_UPDATE_INCOMPATIBLE');
-  next.data.characters[0]!.user_selectable=true;
+  next.data.characters[0]!.userSelectable=true;
   const replace=store.worlds.replace;
   store.worlds.replace=(...args)=>{replace(...args);throw Error('WRITE_FAILED');};
   await expect(install(next)).rejects.toThrow('WRITE_FAILED');
@@ -124,8 +125,8 @@ it('validates downloaded hashes and origin, cancellation and failure without aut
   const payload=json(next).bytes;
   let body=payload;
   const hash=createHash('sha256').update(body).digest('hex');
-  const index={schema_version:1,id:'demo',versions:[{...next.data.publication.release,spec_version:'0.9',
-    artifact:{sha256:hash,size_bytes:body.length,url:'https://example.org/card',format:'json'}}]};
+  const index={schemaVersion:2,id:'demo',versions:[{...next.data.publication.release,specVersion:'1.0',
+    artifact:{sha256:hash,sizeBytes:body.length,url:'https://example.org/card',format:'json'}}]};
   let requests=0;
   const {root,library}=await world(async url=>{
     requests++;
@@ -135,11 +136,11 @@ it('validates downloaded hashes and origin, cancellation and failure without aut
   const {versions}=library;
   expect((await versions.refresh('demo')).latestVersion).toBe('1.1.0');
   const apply=()=>versions.apply('demo',{version:'1.1.0',expectedRevision:1,expectedSha256:hash});
-  index.versions[0]!.spec_version='0.8';
+  index.versions[0]!.specVersion='0.8';
   expect((await versions.refresh('demo')).versions[0]?.supported).toBe(false);
   await expect(apply()).rejects.toThrow('WORLD_UPDATE_CONFLICT');
   expect(requests).toBe(2);
-  index.versions[0]!.spec_version='0.9';
+  index.versions[0]!.specVersion='1.0';
   expect((await versions.refresh('demo')).versions[0]?.supported).toBe(true);
   body=Buffer.concat([payload,Buffer.from(' ')]);
   await expect(apply()).rejects.toThrow('WORLD_ARTIFACT_INVALID');
@@ -158,11 +159,11 @@ it('validates downloaded hashes and origin, cancellation and failure without aut
   expect((await readdir(root)).filter(n=>n.startsWith('.world-'))).toEqual([]);
 });
 
-it('accepts 0.9 run fields and checks each scope independently',async()=>{
+it('accepts 1.0 run fields and checks each scope independently',async()=>{
   const c=runCard();
   expect(parseCard(c).data.state?.run).toEqual(c.data.state.run);
   const {library}=await world();
-  await expect(library.import(json({...c,spec_version:'0.8'}))).rejects.toThrow();
+  await expect(library.import(json({...c,specVersion:'0.8'}))).rejects.toThrow();
   const money=c.data.state.run[1]!;
   for(const scope of ['global','session','run']){
     const check=(fields:unknown[])=>parseCard({...c,data:{...c.data,state:{...c.data.state,[scope]:fields}}});
@@ -191,4 +192,45 @@ it('permits run definitions before saves and only compatible replacements afterw
   Object.assign(c.data.state.run[1]!,{description:'New',rules:{money:'new'},min:-1});
   await install(c);
   expect(store.worlds.content('demo').data.state?.run?.[1]?.description).toBe('New');
+});
+
+it('preserves original bytes and author keys when exporting a current card',async()=>{
+  const {library,root}=await world();
+  const input=paperWorld(),source=json(input);
+  const {id}=await library.import(source);
+  expect(library.details(id)).toMatchObject({
+    publication:{creatorNotes:'author_notes',release:{publishedAt:'2026-01-01T00:00:00Z'}},
+    characters:[{id:'user_id',userSelectable:true,load:{mode:'onMention',keywordLogic:'all',excludeKeywords:['no']}}],
+    openings:[{userCharacterIds:['user_id']}],lorebook:{entries:[{load:{mode:'onDemand'}}]},
+    extensions:{coverMosaicEnabled:false,custom:{cover_mosaic_enabled:'keep'}},ui:{messageRules:[]},
+    state:{global:[{id:'hp_max',value:{user_selectable:42}}]},
+  });
+  expect(await readFile((await library.original(id)).path)).toEqual(source.bytes);
+  const exported=await library.export(id);
+  try{
+    const stage=await createFiles(root).prepare({format:'zip',bytes:await readFile(exported.path)});
+    try{
+      expect(stage.card.specVersion).toBe('1.0');
+      expect(stage.card).toEqual(parseCard(input));
+    }finally{await stage.dispose();}
+  }finally{await exported.dispose();}
+});
+
+it('rejects old directories and disables unsupported cards without losing the last good index',async()=>{
+  const input=paperWorld(),bytes=json(input).bytes;
+  const sha256=createHash('sha256').update(bytes).digest('hex');
+  const release={...input.data.publication.release,specVersion:'0.9',
+    artifact:{sha256,sizeBytes:bytes.length,url:'https://example.org/file',format:'json'}};
+  let index:unknown={schemaVersion:2,id:'paper',versions:[release]};
+  const {library}=await world(async()=>Readable.from([json(index).bytes]));
+  await library.import(json(input));
+  const {versions}=await library.versions.refresh('paper');
+  expect(versions[0]).toMatchObject({supported:false,specVersion:'0.9'});
+  await expect(library.versions.apply('paper',{version:'1.0.0',expectedRevision:1,expectedSha256:sha256}))
+    .rejects.toThrow('WORLD_UPDATE_CONFLICT');
+  index={schema_version:1,id:'paper',versions:[]};
+  await expect(library.versions.refresh('paper')).rejects.toThrow();
+  index={schemaVersion:1,id:'paper',versions:[]};
+  await expect(library.versions.refresh('paper')).rejects.toThrow('WORLD_INDEX_SCHEMA_UNSUPPORTED');
+  expect(library.versions.get('paper').versions).toEqual(versions);
 });

@@ -120,6 +120,13 @@ export type ProviderEvent<K extends string = string> = HookEvent<K> | MediaEvent
 export type SessionEvent<K extends string = string> = PlatformEvent<Extract<keyof SessionEventData,K>> | ProviderEvent<K>
 
 const key=z.string().min(1),count=z.int().nonnegative();
+export const toolDetailQuery=z.strictObject({assistantEntryId:key,resultEntryId:key,toolCallId:key});
+export type ToolDetailQuery=z.infer<typeof toolDetailQuery>;
+export type ToolDetail={
+  toolCallId:string;
+  arguments:JsonObject;
+  content:{type:'text';text:string}[];
+};
 export const eventName=z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/);
 export const eventProvider=z.custom<ProviderId>(v=>typeof v==='string'&&pluginIdPattern.test(v));
 const pluginId=z.string().regex(pluginIdPattern);

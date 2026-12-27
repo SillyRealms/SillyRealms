@@ -1,9 +1,9 @@
-import {createContext,memo,useContext,useId,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {createContext,useImperativeHandle,type Ref,memo,useContext,useId,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {StoryRunAsideProps} from '@sillyrealms/sdk';
 import {useLive,useOwner,useRuntime} from '@sillyrealms/sdk/runtime';
 import {FeedbackContext} from './extensions.js';
-import {StoryTabs,type StoryTab} from './story-tabs.js';
+import {StoryTabs,type RevealTab,type StoryTab} from './story-tabs.js';
 import {storyRunVisibility,type Proximity} from './story-run-visibility.js';
 
 export type StoryRunAsideItem=StoryTab&{render:(props:StoryRunAsideProps)=>ReactNode};
@@ -16,7 +16,7 @@ type Display={
 const Aside=createContext<Display|null>(null);
 const trackId=(prefix:string,runId:string)=>prefix+'-'+encodeURIComponent(runId);
 
-export function StoryRunAsideScope({items,initial,initialExpanded,children}:{items:StoryRunAsideItem[];initial:string;initialExpanded:boolean;children:ReactNode}){
+export function StoryRunAsideScope({items,initial,initialExpanded,children,revealRef}:{revealRef:Ref<RevealTab>;items:StoryRunAsideItem[];initial:string;initialExpanded:boolean;children:ReactNode}){
   const id=useId(),send=useContext(FeedbackContext),{latestRunId}=useLive();
   const area=useRef<HTMLDivElement>(null),bounds=useRef<HTMLDivElement>(null);
   const [visibility]=useState(storyRunVisibility);
@@ -44,6 +44,14 @@ export function StoryRunAsideScope({items,initial,initialExpanded,children}:{ite
     return visibility.connect(root,bounds.current!);
   },[shown,visibility]);
   const index=Math.max(0,items.findIndex(item=>item.key===preferred));
+  useImperativeHandle(revealRef,()=>key=>{
+    if(!items.some(item=>item.key===key))return;
+    if(!latestRunId)return 'unavailable';
+    if(!wide)return 'narrow';
+    prefer(key);
+    expand(true);
+    return 'accepted';
+  });
   function toggle(){
     expand(!expanded);
     send({type:'ui.story.expanded',key:'storyRunAsideExpanded',expanded:!expanded});

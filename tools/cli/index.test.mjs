@@ -26,7 +26,7 @@ async function workspace(t, build) {
   await put('apps/web/package.json', '{"name":"web","scripts":{"build":"echo frontend"}}');
   await put('apps/server/package.json', '{"name":"server","scripts":{"build":"node build.mjs"}}');
   await put('apps/server/build.mjs', build);
-  await put('distribution/build.mjs', 'console.log("distribution built")');
+  await put('tools/release/build-resources.mjs', 'console.log("distribution built")');
   function run(...args) {
     const child = spawnSync(process.execPath, [join(import.meta.dirname, 'index.mjs'), ...args], {
       cwd, encoding: 'utf8', timeout: 15000, env: {...process.env, CI: 'true', FORCE_COLOR: '0'},

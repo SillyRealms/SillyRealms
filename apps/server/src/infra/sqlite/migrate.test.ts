@@ -95,6 +95,19 @@ it('rolls back the entire chain on a late error, releases the lock and permits r
   try{expect(row(db)?.score).toBe(42);}finally{db.close();}
 });
 
+it('keeps the V7 data and backup when SQLite runs out of space during a write',async()=>{
+  const root=await seed();
+  const full={from:8,to:9,up(db:Statements):undefined{
+    // Cap this disposable database at its existing page count.
+    db.exec('PRAGMA max_page_count=1');
+    db.exec("UPDATE sample SET label=hex(zeroblob(65536))");
+  }};
+  await expect(application(root,[v8,index],{...latest,steps:[latest.steps[0]!,full]}))
+    .rejects.toMatchObject({cause:{errcode:13}});
+  expectOriginal(join(root,file));
+  expectOriginal(join(root,backup));
+});
+
 it('rolls back a successful callback when the final index or column layout differs',async()=>{
   const root=await seed();
   for(const schema of [[v8],[v8,index.replace('score);','id);')],[v8.replace('DEFAULT 0','DEFAULT 1'),index]]){

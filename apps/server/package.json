@@ -1,6 +1,6 @@
 {
   "name": "@sillyrealms/server",
-  "version": "0.1.0",
+  "version": "0.1.1-beta.1",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -39,6 +39,10 @@
     "zod": "4.6.7"
   },
   "exports": {
+    "./resources": {
+      "types": "./src/main/resources.ts",
+      "default": "./dist/main/resources.js"
+    },
     "./preinstall": {
       "types": "./src/platform/plugins/snapshot.ts",
       "default": "./dist/platform/plugins/snapshot.js"

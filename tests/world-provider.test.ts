@@ -3,28 +3,28 @@ import {card,choice,json,conflict} from './fixtures/world.js';
 import {accepted,setup,system} from './fixtures/world-provider/index.js';
 
 const raw="<%- providers['sillyrealms/world'].user.name %> {{user.name}}";
-function sample(mode:'on_demand'|'on_mention'){
-  return {spec_version:'0.9',data:{...card().data,characters:[
-    {id:'me',name:'Player',user_selectable:true,load:{mode:'never'},prompt:'hidden'},
-    {id:'visitor',name:'Visitor',load:{mode:'on_demand',description:'Visitor hint'},prompt:'Visitor profile'},
+function sample(mode:'onDemand'|'onMention'){
+  return {specVersion:'1.0',data:{...card().data,characters:[
+    {id:'me',name:'Player',userSelectable:true,load:{mode:'never'},prompt:'hidden'},
+    {id:'visitor',name:'Visitor',load:{mode:'onDemand',description:'Visitor hint'},prompt:'Visitor profile'},
     {id:'first',name:'First',prompt:'First body'},
     {id:'early',name:'Early',prompt:'Early body',load:{order:-1}}],
     lorebook:{entries:[
-      {id:'off',enabled:false,prompt:'Disabled',load:{mode:'on_demand',description:'Disabled hint'}},
+      {id:'off',enabled:false,prompt:'Disabled',load:{mode:'onDemand',description:'Disabled hint'}},
       {id:'normal',title:'Normal',prompt:'always <%- providers["sillyrealms/world"].user.name %>'},
-      {id:'school',title:'S<&',prompt:mode==='on_demand'?raw:'school <%- providers["sillyrealms/world"].user.id %> &',
-        load:mode==='on_demand'?{mode,description:'A school'}:{mode,keywords:['学校']}},
+      {id:'school',title:'S<&',prompt:mode==='onDemand'?raw:'school <%- providers["sillyrealms/world"].user.id %> &',
+        load:mode==='onDemand'?{mode,description:'A school'}:{mode,keywords:['学校']}},
     ]}}};
 }
 async function story(){
   const env=await setup();
   const {saves,library,runtime,thread}=env;
-  await library.import(json(sample('on_demand')));
+  await library.import(json(sample('onDemand')));
   const {sessionId}=saves.create(choice);
   const rt=runtime.getSessionRuntime(sessionId);
   const target={sessionId,threadId:'main'};
   const replace=async()=>{
-    const incoming=json(sample('on_mention'));
+    const incoming=json(sample('onMention'));
     const {token}=await conflict(library.import(incoming));
     await library.import(incoming,{action:'replace',token,targetId:'demo'});
   };

@@ -7,9 +7,9 @@ import {checkReplacement} from './replacement.js';
 
 const patch=z.strictObject({title:z.string().trim().min(1).nullable().optional(),fontSize:z.int().min(13).max(21).optional()})
   .refine(p=>p.title!==undefined||p.fontSize!==undefined);
-export function createWorldSessions(store:WorldStore,root:string,d:Dependencies,fetcher?:Parameters<typeof createLibrary>[3]) {
+export function createWorldSessions(store:WorldStore,root:string,d:Dependencies,fetcher?:Parameters<typeof createLibrary>[3],onManual?:(id:string)=>void) {
   const {transaction,saves,worlds}=store;
-  const {removeFiles,...library}=createLibrary(store,root,(id,next)=>checkReplacement(store,d,id,next),fetcher);
+  const {removeFiles,...library}=createLibrary(store,root,(id,next)=>checkReplacement(store,d,id,next),fetcher,onManual);
   function get(sessionId:string) {
     const worldId=saves.owner(sessionId);
     const {name:worldName,cover}=worlds.get(worldId);

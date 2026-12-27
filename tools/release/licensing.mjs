@@ -7,7 +7,7 @@ import {apache,dependencies} from './notices.mjs';
 
 const json=async path=>JSON.parse(await readFile(path,'utf8'));
 // Pin the reviewed SRCL 1.0 and unmodified ASF texts, including package copies.
-const srclHash='be2c533a42becc872b835370944a774e2f07eafc12729ae4fd139cd74e3a1993';
+const srclHash='d2533e85df241cf452286a63bbb831cdf36b6d742e88bc932d40165bb791e648';
 const apacheHash='cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30';
 
 async function checkPackages(){
@@ -26,20 +26,19 @@ async function checkPackages(){
     const text=(await readFile(path,'utf8')).replaceAll('\r\n','\n');
     assert.equal(createHash('sha256').update(text).digest('hex'),standard?apacheHash:srclHash,path);
   }
-  for(const path of ['LICENSING.md','TRADEMARK.md','THIRD-PARTY-NOTICES.md',
+  for(const path of ['LICENSE.zh-CN.md','LICENSING.md','TRADEMARK.md','THIRD-PARTY-NOTICES.md',
     'apps/android/app/src/main/assets/NOTICE-node.txt','apps/android/app/src/main/assets/NOTICE-libcxx.txt']){
     assert.ok((await readFile(path,'utf8')).trim(),path);
   }
 }
 
 export function inputs(manifest){
-  return [...manifest.worlds.map(p=>p.source),...manifest.themes.map(p=>p.source),...manifest.plugins.map(p=>p.directory),
-    ...manifest.agents.map(p=>'agents/'+p.file),...manifest.interfaceThemes.map(id=>'interface-themes/'+id),
-    ...manifest.preinstalledPlugins.map(p=>'preinstalled/'+p.file)].sort();
+  return Object.entries(manifest).flatMap(([kind,groups])=>Object.entries(groups).flatMap(([type,items])=>
+    items.map(({source})=>kind+'/'+type+'/'+source))).sort();
 }
 
 async function fingerprint(name){
-  const dir=join('distribution/sources',name);
+  const dir=join('distribution',name);
   if((await stat(dir)).isFile())return digest(dir);
   const hash=createHash('sha256');
   for(const path of await files(dir))hash.update(path+'\0'+await digest(join(dir,path))+'\n');
@@ -63,7 +62,7 @@ export function pendingRights(current,rights,sourceFiles=[]){
 export async function checkLicenses({publish=false}={}){
   await checkPackages();
   const current=Object.create(null);
-  const sourceFiles=await files('distribution/sources');
+  const sourceFiles=(await files('distribution')).filter(f=>!['manifest.json','rights.json','README.md'].includes(f));
   for(const name of inputs(await json('distribution/manifest.json'))){
     assert.ok(sourceFiles.some(path=>path===name||path.startsWith(name+'/')),'Unknown distribution source '+name);
     current[name]=await fingerprint(name);

@@ -9,18 +9,18 @@ export const format=(m:Material,body:string)=>'【'+(m.kind==='character'?'角�
 const order=(a:{load?:Load},b:{load?:Load})=>(a.load?.order??0)-(b.load?.order??0);
 const always=(x:{load?:Load})=>(x.load?.mode??'always')==='always';
 const lore=(data:Data)=>(data.lorebook?.entries??[]).filter(e=>e.enabled!==false);
-export function candidates(data:Data,mode:'on_demand'|'on_mention'){
+export function candidates(data:Data,mode:'onDemand'|'onMention'){
   const entries:Material[]=[];
   for(const e of lore(data)) if(e.load?.mode===mode)
     entries.push({id:e.id,kind:'lorebook',name:e.title||e.id,load:e.load,prompt:e.prompt});
-  if(mode==='on_mention'){
+  if(mode==='onMention'){
     for(const c of data.characters) if(c.load?.mode===mode)
       entries.push({id:c.id,kind:'character',name:c.name,load:c.load,prompt:c.prompt??''});
   }
   return entries.sort((a,b)=>a.kind===b.kind?order(a,b):a.kind==='lorebook'?-1:1);
 }
 export function base(data:Data,need={includeVariables:true,includeContext:true}){
-  const matched=need.includeContext?candidates(data,'on_mention'):[];
+  const matched=need.includeContext?candidates(data,'onMention'):[];
   const bodies:Body[]=matched.map(e=>({key:key(e),prompt:e.prompt}));
   const characters=(need.includeVariables?data.characters:[]).filter(always).sort(order).map(({id,name,avatar,prompt},i)=>{
     bodies.push({key:'character:'+id,prompt:prompt??'',path:['characters',i,'prompt']});

@@ -24,5 +24,5 @@ export const worldUI=z.strictObject({
   components:componentEntries.optional(),
   style:z.string().refine(path=>{try{return parseSRAssetUri(path,'assets').endsWith('.css');}catch{return false;}}).optional(),
   slots:contributions.slots.optional(),
-  message_rules:contributions.messageRules.optional(),
-}).superRefine((ui,ctx)=>references(ui.components??[],ui.slots??[],ui.message_rules??[],ctx,'message_rules'));
+  messageRules:contributions.messageRules.optional(),
+}).superRefine((ui,ctx)=>references(ui.components??[],ui.slots??[],ui.messageRules??[],ctx,'messageRules'));

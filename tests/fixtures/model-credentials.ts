@@ -13,7 +13,7 @@ export class Vault {
   async has(k:string){this.check();this.probes++;return this.values.has(k);}
   async delete(k:string){this.check();this.values.delete(k);}
 }
-export const standard={id:'narrative',name:'Story',instructions:[{id:'first',content:'Start'}],version:1 as const,plugins:{},
+export const standard={id:'narrative',name:'Story',instructions:[{id:'first',content:'Start'}],specVersion:'1.0' as const,plugins:{},
   context:{maxContextTokens:900,maxOutputTokens:128}};
 export const group=(id:string,names:string[],context=true)=>({id,source:'local' as const,title:id,variables:[],context,enabled:true,hooks:[],skills:[],
   tools:names.map(name=>({name,title:name,description:name}))});

@@ -128,6 +128,44 @@ test('bound media with actual MOSI and MiniMax adapters, asset streaming and cac
   await phases(events,'tts','sillyrealms/world',world.data.id,speech.invocationId);
   await events.cancel();
 });
+async function themeZip(version:string, name:string, reading?:string, id='paper'){
+  const zip=new ZipFile(),body=buffer(zip.outputStream);
+  const manifest={id,version,author:'Test',name:{'zh-CN':name,en:name,ja:name}};
+  zip.addBuffer(Buffer.from(JSON.stringify(manifest)),'manifest.json');
+  zip.addBuffer(Buffer.from('.theme-light { --accent: #735398 }'),'theme.css');
+  if(reading!==undefined)zip.addBuffer(Buffer.from(reading),'reading.css');
+  zip.end();
+  return body;
+}
+
+test('manual theme imports replace the same ID across versions and update the accompanying reading style',async()=>{
+  const {call,request}=await service();
+  for(const [index,version] of ['1.0.0','2.0.0','2.0.0','1.0.0'].entries()){
+    const name='Paper '+index, height='1.'+(5+index);
+    const result=await call('/themes/import','POST',await themeZip(version,name,'p {line-height:'+height+'}'));
+    expect(result.items).toContainEqual(expect.objectContaining({id:'paper',name}));
+    expect(result.readingStyle.id).toBe('theme-paper');
+    expect((await call('/markdown-styles/theme-paper')).css).toContain(height);
+  }
+  const before=await call('/themes'),reading=await call('/markdown-styles/theme-paper');
+  expect((await request('/themes/import','POST',await themeZip('3.0.0','Broken','@import "bad";'))).status).toBe(400);
+  expect((await request('/themes/import','POST',await themeZip('1.0.0','Builtin',undefined,'warm-white'))).status).toBe(409);
+  expect(await call('/themes')).toEqual(before);
+  expect(await call('/markdown-styles/theme-paper')).toEqual(reading);
+  await call('/themes/import','POST',await themeZip('3.0.0','No companion'));
+  expect((await call('/themes')).items).toContainEqual(expect.objectContaining({id:'paper',name:'No companion'}));
+  expect(await call('/markdown-styles/theme-paper')).toEqual(reading);
+});
+
+test('startup theme installation preserves an existing manual import and its reading style',async()=>{
+  const {server,options,call}=await service();
+  await call('/themes/import','POST',await themeZip('1.0.0','Local','p {line-height:1.6}'));
+  await server.close();
+  const next=await service(undefined,true,undefined,undefined,options);
+  expect((await next.call('/themes')).items).toContainEqual(expect.objectContaining({id:'paper',name:'Local'}));
+  expect((await next.call('/markdown-styles/theme-paper')).css).toContain('1.6');
+});
+
 test('style imports are scoped, invalid styles leave previous values and defaults intact',async()=>{
   const {root,call,request,options}=await service();
   const importStyle=(text:string)=>{
@@ -138,11 +176,12 @@ test('style imports are scoped, invalid styles leave previous values and default
   expect((await importStyle('p {line-height:1.7}')).status).toBe(201);
   const before=await call('/markdown-styles/reader');
   expect(before.css).toContain('.sr-markdown');
+  expect((await importStyle('p {line-height:1.9}')).status).toBe(409);
   expect((await importStyle('@import "https://example.org/unknown";')).status).toBe(400);
   expect(await call('/markdown-styles/reader')).toEqual(before);
   expect((await request('/themes/neutral-gray','DELETE')).ok).toBe(false);
   expect((await request('/themes/import','POST',Buffer.from('broken'))).ok).toBe(false);
-  expect((await call('/themes')).items).toHaveLength(0);
+  expect((await call('/themes')).items).toMatchObject([{id:'neutral-gray'},{id:'warm-white'}]);
   await call('/markdown-styles/reader','DELETE');
   expect((await call('/markdown-styles')).items).toHaveLength(0);
 });

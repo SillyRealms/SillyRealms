@@ -99,4 +99,4 @@ export function createFiles(base:string) {
   };
 }
 export type Files=ReturnType<typeof createFiles>;
-export {WORLD_CARD_VERSION} from './world-card-version.js';
+export {WORLD_CARD_VERSION,supportsWorldCard} from './world-card-version.js';

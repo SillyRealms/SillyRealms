@@ -40,16 +40,16 @@ test('desktop uses the public native contract and host without private or testin
     'packages/contracts/src/native.ts':'','packages/contracts/src/frame.ts':'',
     'apps/server/src/main/index.ts':'','apps/server/src/main/testing/index.ts':'','apps/server/src/platform/plugins/index.ts':'',
     'apps/server/src/platform/plugins/snapshot.ts':'',
-    'distribution/build.mjs':"import 'server/preinstall'",
+    'tools/release/build-resources.mjs':"import 'server/preinstall'",
     [script]:"import 'contracts/native'\nconst host=import('server')",
   });
   mkdirSync(join(root,'node_modules'));
   symlinkSync(join(root,'packages/contracts'),join(root,'node_modules/contracts'));
   symlinkSync(join(root,'apps/server'),join(root,'node_modules/server'));
   assert.deepEqual(check(root,modules),[]);
-  write('distribution/build.mjs',"\nimport 'server/plugins'");
-  rejects(check(root,modules),'distribution/build.mjs','boundary','apps/server/src/platform/plugins/index.ts');
-  write('distribution/build.mjs',"import 'server/preinstall'");
+  write('tools/release/build-resources.mjs',"\nimport 'server/plugins'");
+  rejects(check(root,modules),'tools/release/build-resources.mjs','boundary','apps/server/src/platform/plugins/index.ts');
+  write('tools/release/build-resources.mjs',"import 'server/preinstall'");
   for(const [name,reason,target] of [
     ['contracts/frame','boundary','packages/contracts/src/frame.ts'],
     ['server/plugins','boundary','apps/server/src/platform/plugins/index.ts'],
@@ -394,16 +394,32 @@ test('source metadata and provider identities use the public plugin contract onl
 });
 
 test('distribution browser tests share test fixtures without giving packaged code access to tests',t=>{
-  const spec='distribution/authoring/package/stage.test.ts',source='distribution/sources/package/index.ts';
+  const spec='distribution/authoring/package/stage.test.ts',source='distribution/preinstall/worlds/package/index.ts';
   const {root,write}=fixture(t,{
     'package.json':{type:'module'},
     'tests/fixtures/browser.ts':'','tests/fixtures/private.ts':'',
     [spec]:"import {browser} from '../../../tests/fixtures/browser.js'",
   });
   assert.deepEqual(check(root,modules),[]);
-  write(source,"\nimport {browser} from '../../../tests/fixtures/browser.js'");
+  write(source,"\nimport {browser} from '../../../../tests/fixtures/browser.js'");
   write(spec,"\nimport {host} from '../../../tests/fixtures/private.js'");
   const errors=check(root,modules);
   rejects(errors,source,'testing','tests/fixtures/browser.ts');
   rejects(errors,spec,'boundary','tests/fixtures/private.ts');
+});
+
+test('app updates stay in the host, isolated from the plugin runtime and frame',t=>{
+  const update='apps/server/src/platform/app-update/index.ts';
+  const api='apps/server/src/api/routes/app-update.ts';
+  const {root,write}=fixture(t,{
+    [update]:'export type Manager=unknown',
+    [api]:"import type {Manager} from '../../platform/app-update/index.js'",
+    'apps/server/src/main/compose.ts':"import '../platform/app-update/index.js'",
+    'apps/server/src/platform/plugins/index.ts':'',
+  });
+  assert.deepEqual(check(root,modules),[]);
+  write('apps/server/src/platform/plugins/index.ts',"\nimport '../app-update/index.js'");
+  rejects(check(root,modules),'apps/server/src/platform/plugins/index.ts','boundary',update);
+  write(api,"\nimport '../../platform/app-update/index.js'");
+  rejects(check(root,modules),api,'boundary',update);
 });

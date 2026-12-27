@@ -1,9 +1,12 @@
 # 产品行为对照
 
-以下场景使用隔离数据验证。基础检查与端到端测试命令见[仓库首页](../README.md)。
+以下场景使用隔离数据验证。基础检查与端到端测试命令见[本地检查](../CONTRIBUTING.md#本地检查)。
 
 | 准备 | 操作 | 应观察到 | 禁止副作用 | 验证 |
 |---|---|---|---|---|
+| 浏览器冷启动及路由分包缺失 | 世界库进入详情与模型页、模拟模型模块 404 后点击重试 | 按路由加载、重试保留目标、连接测试只在点击后发送一次 | 不预载会话与详情、不自动刷新 | [页面加载](product/page-loading.spec.ts)、[资源交付](release/standalone.test.mjs) |
+| 无组件的会话和并发挂载的两个组件 | 打开会话、编辑草稿，再带组件进入 | 无组件时跳过编译器和 Wasm，有组件时每个文档仅加载一份 | 不阻塞基础输入，不因一个调用取消而中止其他调用 | [编译器加载](stage/compiler-loading.spec.ts)、[并发取消](../apps/web/src/frame/loader.test.ts) |
+| 应用升级 | 启动、手查、查看版本、取消、验证失败与安装拒绝 | 分端选版，设置红点，双按钮对话框，按任务取消并保护用户库 | 无弹窗打扰、无跨端误装、Web 无安装路由 | [接口](app-update.test.ts)、[浏览器](product/app-update.spec.ts)、[签名](../tools/release/update-manifest.test.mjs) |
 | GitHub 预装与软删除 | 离线首次启动、更新、停用、卸载、重启及手动换源 | 新 ID 安装一次，卸载后预检仅显示候选版本 | 损坏的包独立重试，不覆盖已有安装或恢复已卸载项 | [预装](preinstall.test.ts)、[发行包](release/standalone.test.mjs)、[卸载界面](product/plugin-uninstall.spec.ts) |
 | 插件来源与完整 ID | 模拟仓库改名、转移、同名重建、大小写变化及同 ID 跨渠道覆盖 | 仅规范全名小写与清单 ID 一致才可在线安装，独立发行与内置保护按实际来源区分 | 错配不下载整包，旧记录不执行、不迁移，定向更新不换源 | [安装](plugin-install.test.ts)、[启动与存储](../apps/server/src/platform/plugins/store.test.ts)、[管理页面](product/plugin-install.spec.ts) |
 | 通用 GitHub Release 与本地 ZIP | 安装、重启、检查缓存、更新及换源 | 只在可升级时显示版本入口，预检复核来源和标签、按提交复用清单，显示下载进度，确认使用同一包 | 无直接上传发布、无自动升级、无陈旧结果回写 | [安装接口](plugin-install.test.ts)、[管理页面](product/plugin-install.spec.ts) |
@@ -51,9 +54,9 @@ distribution 通过公开入口验证数据根、退回和再启动。server-flo
 
 ## P10
 
-运行 pnpm test:stage。bridge 观察 50 次开关、导航和实例失败重试。composer 验证无 World 来源、输入法、模拟语音、拒绝、预算、停止和重进。plugins 走 SDK、命令、媒体、状态、私聊及两类压缩。world 使用发行源验证 WebGL 教学、结算与卸载。[外部命令与完成通知](stage/extension-command.spec.ts)使用单独安装的测试包验证组件卸载、取消请求和重开会话。composition 验证 CSS、跨包素材、自定义位置、惰性挂载、双侧栏与规则，stage-layout 覆盖两种视口和主题。Frame 的 history 与 Host 的 channel 单测补充校验。详见 [页面](../docs/runtime/stage.md)。
+运行 pnpm test:stage。bridge 观察 50 次开关、导航和实例失败重试。composer 验证无 World 来源、输入法、模拟语音、拒绝、预算、停止和重进。plugins 走 SDK、命令、媒体、状态、私聊及两类压缩。world 使用发行源验证 WebGL 教学、结算与卸载。[命令来源](stage/command-sources.spec.ts)覆盖跨插件同 ID、重名来源标签、长描述在三种宽度与两种主题下的单行布局、参数保留与注销保护。[外部命令与完成通知](stage/extension-command.spec.ts)使用单独安装的测试包验证组件卸载、取消请求和重开会话。composition 验证 CSS、跨包素材、自定义位置、惰性挂载、双侧栏与规则，stage-layout 覆盖两种视口和主题。Frame 的 history 与 Host 的 channel 单测补充校验。详见 [页面](../docs/runtime/stage.md)。
 
-[逐轮伴随栏](stage/story-run-aside.spec.ts)覆盖双栏居中与自适应宽度、正文吸附范围、相邻轮同时激活、短轮滚动、延迟挂载与回收、两个容器的默认开合与会话记忆、输入框对齐和双来源组件。[叙事附属区](stage/story-after.spec.ts)验证最新轮上下文与独立标签。组件定位与宽度提示见[组件管理](product/session-components.spec.ts)。
+[逐轮伴随栏](stage/story-run-aside.spec.ts)覆盖双栏居中与自适应宽度、正文吸附范围、相邻轮同时激活、短轮滚动、延迟挂载与回收、两个容器的默认开合与会话记忆、输入框对齐和双来源组件。[叙事附属区](stage/story-after.spec.ts)验证最新轮上下文与独立标签。[命令展开组件](stage/story-reveal.spec.ts)验证同来源限制、停用和窄屏处理、展开并选中标签以及手动偏好恢复。组件定位与宽度提示见[组件管理](product/session-components.spec.ts)。
 
 [阅读滚动](stage/reading-scroll.spec.ts)在真实浏览器中逐帧检查流式跟随、滚轮、触摸惯性、分页、视口变化和会话恢复。构建后运行 `SR_SCROLL_TRACE=/tmp/sr-scroll pnpm exec vitest run tests/stage/reading-scroll.spec.ts` 可追加长文场景并导出 `scroll.json`。每帧包含时间、位置、底部、程序写入次数、内容高度读取次数和自由阅读状态。[流式正文](stage/streaming-text.spec.ts)同时核对选区、后置链接引用、正文清理与重载后排版。
 
@@ -75,4 +78,4 @@ pnpm test:product 使用正式 Host 和 Frame 构建，验证开局未配置模�
 | release/faults.test.ts | 外部效果已有但结果未写、SQLite 受理阶段磁盘满，恢复后新任务独立执行 |
 | release/load.test.ts | 三组固定有效窗口，带索引计划和可选 SQLite 虚拟机重放 |
 
-使用本版发行包小饭馆-SR-1.2.0.zip 和教妹妹开车-1.2.0.zip。默认读取 distribution/dist/worlds，也可指定独立的 SR_TEST_WORLDS。运行 `pnpm exec vitest run --no-file-parallelism tests/baseline/worlds.test.ts tests/release/world-provider.test.ts`。常规构建和测试不要求这个目录。见[验证矩阵](../docs/release/matrix.md)和[未测项](../docs/release/limitations.md)。
+练车使用服务端 bootstrap 的预装归档。普通界面及恢复测试可使用独立的最小商店夹具。真实小饭馆专项测试需要将 SR_TEST_WORLDS 指向含协议 1.0 的 小饭馆-SR-1.2.0.zip 的外部目录。运行 `pnpm exec vitest run --no-file-parallelism tests/baseline/worlds.test.ts tests/release/world-provider.test.ts`。常规构建和测试不要求这个目录。见[验证矩阵](../docs/release/matrix.md)和[未测项](../docs/release/limitations.md)。

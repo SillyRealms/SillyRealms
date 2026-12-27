@@ -1,10 +1,11 @@
 import {it,expect} from 'vitest';
 import {resolve} from 'node:path';
-import {browser} from '../fixtures/browser.js';
+import {bundle,browser} from '../fixtures/browser.js';
 
 async function openSession(width:number,height:number,theme?:string){
-  const env=await browser([],true,resolve('distribution/dist'));
+  const env=await browser([],true,resolve('apps/server/dist/bootstrap'));
   const {call,page,enter}=env;
+  await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width,height});
   if(theme)await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
 
@@ -109,6 +110,33 @@ it.each([1360,390])('keeps sidebar navigation and toggle aligned across routes a
   await expect.poll(async()=>(await sidebar.boundingBox())?.x).toBe(0);
   const after=await positions();
   const brand=(await sidebar.locator('header strong').boundingBox())!;
+  const wordmark=sidebar.getByRole('img',{name:'SillyRealms',exact:true});
+  const mark=(await wordmark.boundingBox())!;
+  const star=sidebar.locator('header img');
+  await star.evaluate(image=>image.decode());
+  const icon=(await star.boundingBox())!;
+  expect(icon.width).toBe(26);
+  expect(icon.height).toBe(26);
+  expect(icon.y+icon.height/2).toBe(brand.y+brand.height/2);
+  expect(mark.x-icon.x-icon.width).toBe(7);
+  expect(mark.width).toBe(125);
+  expect(mark.y+mark.height/2).toBeCloseTo(brand.y+brand.height/2,1);
+  // The leading S measures the visible letter height without the descender of y.
+  const capital=(await wordmark.locator('path').first().boundingBox())!;
+  expect(Math.abs(capital.y+capital.height/2-(icon.y+icon.height/2))).toBeLessThan(0.5);
+  if(process.env.SR_HEADER_SHOTS){
+    await page.screenshot({path:process.env.SR_HEADER_SHOTS+'/sidebar-'+width+'.png',animations:'disabled',
+      clip:{x:0,y:0,width:Math.min(width,480),height:260}});
+  }
+  expect(await wordmark.evaluate(el=>{
+    const view=el.ownerDocument.defaultView!;
+    return view.getComputedStyle(el).fill===view.getComputedStyle(el.parentElement!).color;
+  })).toBe(true);
+  await page.locator('link[rel="icon"][type="image/svg+xml"]').evaluate(async link=>{
+    const image=link.ownerDocument.createElement('img');
+    image.src=link.getAttribute('href')!;
+    await image.decode();
+  });
   const nav=(await sidebar.locator('nav').boundingBox())!;
   const title=(await page.locator('main [data-page-header] h1').boundingBox())!;
   const header=(await page.locator('main [data-page-header]').boundingBox())!;
@@ -117,7 +145,7 @@ it.each([1360,390])('keeps sidebar navigation and toggle aligned across routes a
   expect(title.y+title.height/2).toBe(brand.y+brand.height/2);
   expect(header.y).toBe(brand.y);
   expect(await page.locator('main [data-page-header]').evaluate(el=>parseFloat(el.ownerDocument.defaultView!.getComputedStyle(el).marginBottom))).toBe(header.y);
-  if(width===390)await sidebar.getByRole('button',{name:'收起侧边栏'}).click();
+  if(width===390)await page.keyboard.press('Escape');
   else await toggle.click();
   await expect.poll(async()=>(await toggle.boundingBox())?.x).toBe(closed!.x);
   const library=await toggle.boundingBox();

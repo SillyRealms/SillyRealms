@@ -1,0 +1,59 @@
+.sr-tool-dialog {
+  --tool-pad: clamp(16px, 4vw, 30px);
+  width: min(640px, calc(100% - 40px)); max-width: 100%; max-height: min(80dvh, 760px);
+  padding: 0; margin: auto; overflow: hidden; border: 0; border-radius: 16px;
+  background: var(--_story-surface); color: var(--_story-text); font: 13px/1.6 var(--font-ui, system-ui);
+  box-shadow: 0 16px 52px rgb(0 0 0 / .2);
+}
+.sr-tool-dialog[open] { display: flex; flex-direction: column; }
+.sr-tool-dialog::backdrop { background: rgb(0 0 0 / .34); backdrop-filter: blur(2px); }
+.sr-tool-dialog header, .sr-tool-controls {
+  flex: none; display: flex; align-items: center; color: var(--_story-muted);
+  padding: 7px calc(var(--tool-pad) - 8px); min-height: 52px;
+}
+.sr-tool-dialog header { border-bottom: 1px solid var(--_story-line); padding-left: var(--tool-pad); }
+.sr-tool-dialog h2 {
+  font: inherit; font-weight: 500; color: var(--_story-text); margin: 0 auto 0 8px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sr-tool-dialog header span { flex: none; font-variant-numeric: tabular-nums; }
+.sr-tool-dialog header i { height: 16px; margin: 0 8px; border-left: 1px solid var(--_story-line); }
+.sr-tool-dialog svg { flex: none; width: 16px; height: 16px; stroke-width: 1.7; }
+.sr-tool-dialog button {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 6px;
+  padding: 0 8px; min-width: 34px; min-height: 34px; border: 0;
+}
+.sr-tool-dialog button:disabled { opacity: .4; cursor: default; }
+.sr-tool-dialog button:enabled:hover { background: var(--_story-bg); color: var(--_story-text); }
+.sr-tool-dialog :focus-visible { outline: 2px solid var(--_story-focus); outline-offset: -2px; }
+.sr-tool-content, .sr-tool-args {
+  min-height: 0; margin: 0; padding: 20px var(--tool-pad); white-space: pre-wrap; overflow-wrap: anywhere;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--_story-line) transparent;
+  user-select: text;
+}
+.sr-tool-content { flex: 1 1 auto; font-size: var(--sr-story-font-size,16px); line-height: 1.85; }
+.sr-tool-content strong { font-family: "Songti SC",serif; font-size: 1.2em; font-weight: 600; line-height: 2; }
+.sr-tool-controls { justify-content: space-between; border-top: 1px solid var(--_story-line); }
+.sr-tool-controls [aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.sr-tool-args {
+  flex: none; max-height: min(160px, 24dvh); padding-block: 12px;
+  background: var(--_story-bg); font: 13px/1.65 ui-monospace,monospace;
+}
+.sr-tool-feedback { padding: 32px 16px; text-align: center; color: var(--_story-muted); overflow: auto; }
+@media (pointer:coarse) {
+  .sr-activity summary,.sr-activity .sr-tool,.sr-tool-dialog button { min-height: 44px; min-width: 44px; }
+}
+@media (max-width:600px) {
+  .sr-tool-dialog {
+    width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0;
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
+  .sr-tool-dialog header i { margin: 0 2px; }
+  .sr-tool-args { max-height: min(140px, 24dvh); }
+}
+@media (max-height:340px) {
+  .sr-tool-dialog header,.sr-tool-controls { padding-block: 0; min-height: 0; }
+  .sr-tool-content,.sr-tool-args { padding-block: 6px; }
+  .sr-tool-args { max-height: min(20dvh, max(0px, 80dvh - 126px)); }
+}

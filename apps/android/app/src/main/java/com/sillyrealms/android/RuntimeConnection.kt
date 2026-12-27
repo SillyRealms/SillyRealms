@@ -17,6 +17,7 @@ internal class RuntimeConnection(
     private val context: Context,
     private val waiting: () -> Unit,
     private val ready: (String) -> Unit,
+    private val progress: (String) -> Unit,
     private val failed: (String) -> Unit,
 ) {
     private enum class State { IDLE, BINDING, STARTING, READY, FAILED }
@@ -121,9 +122,17 @@ internal class RuntimeConnection(
         fun watch() {
             val service = endpoint ?: return
             val replies = Messenger(Handler(Looper.getMainLooper()) { msg ->
+                if (msg.what == INSTALL) {
+                    try {
+                        check(binding === this && endpoint === service && visible)
+                        context.startActivity(Intent(context, AppUpdate::class.java)
+                            .putExtras(msg.data).putExtra("reply", msg.replyTo))
+                    } catch (_: Exception) { rejectInstall(msg.replyTo, msg.data.getString("task")) }
+                }
                 if (msg.what == STATUS && binding === this && endpoint === service) {
                     when (msg.data.getString("state")) {
                         "stopping" -> lost()
+                        "progress" -> if (visible && state != State.READY) msg.data.getString("phase")?.let(progress)
                         "ready" -> {
                             val session = msg.data.getString("token")
                             if (session.isNullOrEmpty()) fail("本地服务未提供授权")

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { authHeader, desktopDataRoot, desktopStorageName, managementPage, sidebarMaterial, stagePage, webOrigin } from './config.ts';
 import { windowsVault, type CredentialCall } from './credentials.ts';
 
+import {installedBuild,prepareUpdate} from './update.ts';
 import {bindSpeech} from './speech.ts';
 
 let window: BrowserWindow | null = null;
@@ -101,19 +102,59 @@ function start() {
   const vault = windowsVault(dataRoot, safeStorage);
   const service = utilityProcess.fork(join(resources, 'runtime', 'service.cjs'), [], { serviceName: 'SillyRealms Server' });
   child = service;
+  let phase='正在打开 SillyRealms';
+  let progress:BrowserWindow|undefined;
+  const delay=setTimeout(()=>{
+    if(ready||quitting||child!==service)return;
+    progress=new BrowserWindow({width:380,height:126,resizable:false,minimizable:false,maximizable:false,
+      title:phase,autoHideMenuBar:true,backgroundColor:'#17151f',webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true}});
+    progress.on('closed',()=>{progress=undefined;});
+    const html='<body style="color:#edeaf6;font:18px system-ui;text-align:center;padding:22px">SillyRealms</body>';
+    void progress.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html)).catch(()=>finishProgress());
+  },800);
+  const finishProgress=()=>{clearTimeout(delay);progress?.destroy();};
+  let apply:(()=>void)|undefined;
+  let preparing=false;
   service.on('message', message => {
     if (child !== service) return;
+    if(message.type==='progress'){
+      phase=message.phase+'…';
+      progress?.setTitle(phase);
+      return;
+    }
+    if(message.type==='install'&&!preparing&&!quitting){
+      preparing=true;
+      void prepareUpdate(dataRoot,message).then(install=>{
+        if(child!==service||quitting)return;
+        apply=install;
+        service.postMessage({type:'stop'});
+        setTimeout(()=>{
+          if(child!==service||!apply)return;
+          apply=undefined;
+          dialog.showErrorBox('升级已停止','本地服务未正常退出。请重新启动后再试。');
+        },30000).unref();
+      }).catch(()=>{
+        preparing=false;
+        if(child===service)service.postMessage({type:'installFailed',task:message.task});
+      });
+    }
     if (message.type === 'credential' && process.platform === 'win32') {
       void vault(message as CredentialCall).then(reply => { if (child === service) service.postMessage(reply); });
     }
     if (message.type === 'error') reason = message.message;
-    if (message.type === 'ready' && !quitting) { ready = true; showWindow(); }
+    if (message.type === 'ready' && !quitting) { finishProgress(); ready = true; showWindow(); }
   });
   service.once('exit', code => {
+    finishProgress();
     child = null;
     ready = false;
     token = '';
     if (quitting) { app.quit(); return; }
+    if(apply&&code===0){
+      quitting=true;
+      apply();
+      return;
+    }
     // Keep the app alive on Windows while the recovery dialog replaces its only window.
     const oldWindow = window;
     window = null;
@@ -123,7 +164,7 @@ function start() {
       buttons: ['重新启动', '退出'], cancelId: 1,
     }).then(({ response }) => { if (response === 0) start(); else app.quit(); });
   });
-  service.postMessage({ type: 'start', resources, root: dataRoot, token, parentPid: process.pid });
+  service.postMessage({ type: 'start', update:installedBuild(), resources, root: dataRoot, token, parentPid: process.pid });
 }
 
 app.setName('SillyRealms');

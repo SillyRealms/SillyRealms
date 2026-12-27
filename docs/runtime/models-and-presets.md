@@ -22,7 +22,11 @@ Models 按连接 ID 和供应商型号查能力。bindText 绑定公开模型信
 
 `agent_definitions` 中每个预设一行，source 由服务端维护。系统初始化写入 system，用户新建、导入和复制为 user，插件安装写入插件 ID。导出只包含定义。所有预设均可直接编辑，保存检查版本，共享修改核对引用数。恢复标准叙事替换内容并保留原 ID。标准叙事、默认预设和仍有引用的预设受删除保护。
 
-预设定义包含 `version: 1`、`id`、`name`、`instructions`、`context` 和 `plugins`，参见[标准叙事](../../distribution/sources/agents/narrative.json)。`plugins: {}` 跟随全部已启用的 Agent 插件。按插件 ID 记录例外，例如 `{"sillyrealms/world":{"context":false},"studio/shop":{"disabledTools":["delete"]}}`。`enabled`、`variables` 和 `context` 分别控制整个插件、模板变量与主动消息。保存时仅保留 false。`disabledTools` 和 `disabledSkills` 按声明原名去重，去掉空列表和空项。停用整组保留明细。顶层 `context` 管理预算和摘要。
+模板只随应用发布，独立的 `version` 不写进预设。首次创建或缺失时补齐系统预设 `narrative`。更新保留现有编辑和有效默认选择，只有用户主动恢复才按当前模板重置。新建时 `GET /api/v1/agent-definitions/template` 只返回 specVersion、instructions、context 和 plugins。名称由用户填写，保存时分配新 ID。
+
+文件导入和插件携带的预设均只接受 `specVersion: "1.0"`，拒绝整数版本、混用声明和未知协议。保存和导出统一使用当前格式。编辑修订号 `revision` 独立计数。
+
+当前预设定义包含 `specVersion: "1.0"`、`id`、`name`、`instructions`、`context` 和 `plugins`，正文来自[叙事模板](../../distribution/builtin/templates/narrative-template.json)。`plugins: {}` 跟随全部已启用的 Agent 插件。按插件 ID 记录例外，例如 `{"sillyrealms/world":{"context":false},"studio/shop":{"disabledTools":["delete"]}}`。`enabled`、`variables` 和 `context` 分别控制整个插件、模板变量与主动消息。保存时仅保留 false。`disabledTools` 和 `disabledSkills` 按声明原名去重，去掉空列表和空项。停用整组保留明细。顶层 `context` 管理预算和摘要。
 
 缺席的例外仍可编辑或恢复默认。相同 ID 或原名重现会恢复旧选择，改名及新增能力按默认处理。导入后目标机全局启用项会生效。旧版 `providers` 清单、混合定义和文件内的来源字段均被拒绝。
 

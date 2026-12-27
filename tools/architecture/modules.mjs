@@ -1,7 +1,7 @@
 // Targets are public entry points relative to the destination owner.
 export const server = 'apps/server/src/';
 const web='apps/web/src/';
-const webTypes={contracts:['frame','stage','session-events','type:session','type:deployment','type:agent-ui','type:stream']};
+const webTypes={contracts:['type:app-update','frame','stage','session-events','type:session','type:deployment','type:agent-ui','type:stream']};
 const controls={
   'controls/appearance':['index','reading-style'],
   'controls/management':['ManagementData','data','cover-mosaic','SessionActionDialog'],
@@ -18,15 +18,15 @@ const presentation=[
 const product={...webTypes,ui:presentation,client:['index','world','plugins','presets','appearance','world-sessions','model-types','preset-editor','request']};
 export const modules = [
   {path:'tools/cli',name:'cli',imports:{}},
-  {path:'tools/release',name:'release',imports:{}},
+  {path:'tools/release',name:'release',imports:{plugins:['snapshot'],main:['resources']}},
   ...['android','desktop'].flatMap(app=>[
     {path:'apps/'+app+'/scripts',name:app+'-build',imports:{}},
-    {path:'apps/'+app+'/'+(app==='android'?'runtime':'src'),name:app,imports:{contracts:['native'],main:['index']}},
+    {path:'apps/'+app+'/'+(app==='android'?'runtime':'src'),name:app,imports:{contracts:['native','type:app-update'],main:['index']}},
   ]),
   {path:'apps/desktop/tests',name:'desktop-tests',imports:{main:['index'],desktop:['config','credentials','speech'],contracts:['native']}},
   ...Object.keys(controls).map(name=>({path:web+'host/'+name,name,imports:product})),
   ...Object.keys(pages).map(name=>({path:web+'host/'+name,name,imports:{...product,...controls,stage:['index']}})),
-  {path:'distribution',name:'distribution',imports:{plugins:['snapshot']},testImports:{tests:['fixtures/browser','fixtures/model-credentials','fixtures/plugins/index']}},
+  {path:'distribution',name:'distribution',imports:{},testImports:{tests:['fixtures/browser','fixtures/model-credentials','fixtures/plugins/index']}},
   {path:'packages/sr-sdk/src',name:'sdk',imports:{contracts:['type:frame','type:stage','type:session','type:agent-ui','type:plugin','session-events','type:stream','type:media']}},
   {path:'apps/web/vite.config.ts',imports:{}},
   {path:web+'ui',name:'ui',imports:{sdk:['markdown'],contracts:['type:frame']}},
@@ -35,12 +35,14 @@ export const modules = [
   {path:web+'host/client',imports:{...webTypes,contracts:[...webTypes.contracts,'type:trace','type:plugin'],transport:['http','sse']}},
   {path:web+'host/stage',imports:{...product,...controls,contracts:[...webTypes.contracts,'type:trace','type:observation'],transport:['channel','http'],client:[...product.client,'session','agent','sdk','trace']}},
   {path:web+'host/shell',imports:{...product,...pages,...controls,transport:['http']}},
-  {path:server+'infra/distribution',name:'infra/distribution',imports:{}},
-  {path:server+'api',imports:{contracts:['type:session-events','type:deployment','type:http','type:observation'],trace:['type:index'],threads:['type:index'],'session-runtime':['type:index'],
+  {path:server+'infra/bootstrap-assets',name:'infra/bootstrap-assets',imports:{}},
+  {path:server+'platform/app-update',imports:{contracts:['type:app-update']}},
+  {path:server+'api',imports:{'app-update':['type:index'],contracts:['type:session-events','type:deployment','type:http','type:observation'],trace:['type:index'],threads:['type:index'],'session-runtime':['type:index'],
     settings:['type:index'],models:['type:index'],presets:['type:index'],plugins:['type:index'],appearance:['type:index'],
     'world/read':['type:index'],'world/state':['type:index'],'world/sessions':['type:index'],media:['type:index'],
     'infra/files':['response','package-path','type:assets']}},
   {path:server+'platform/appearance',imports:{}},
+  {path:server+'platform/initialization',imports:{}},
   {path:server+'platform/media',imports:{models:['type:index'],contracts:['media','session-events'],'infra/files':['type:assets','package-path']}},
   {path:'packages/sr-plugin-sdk/src',name:'plugin-sdk',imports:{contracts:['type:plugin','type:hooks','type:session','type:stage']}},
   {path:'packages/sr-ui-compiler/src',name:'ui-compiler',imports:{}},
@@ -76,8 +78,8 @@ export const modules = [
   { path: server+'platform/trace', imports:{contracts:['type:observation','type:trace'],'infra/sqlite':['connection']} },
   { path: server+'infra/templates', imports:{} },
   { path: server+'main', testImports:{plugins:['index'],'plugin-runtime':['index'],'world-provider':['index'],'world/sessions':['index','list'],'world/store':['index'],'world/state':['index'],'world/read':['index'],'world/content':['index'],'world/library':['index'],agent:['index'],threads:['index'],models:['index'],presets:['index'],settings:['index'],sessions:['index'],'session-runtime':['index']}, imports: {
-    'infra/files':['scratch','assets','staging'], 'infra/sqlite':['connection','application'],'infra/distribution':['index'],credentials:[''],contracts:['native'],
-    trace:['index'],api:['routes/traces','app','access','binding','response','subscriptions','routes/session-providers','routes/agent','routes/threads','routes/world-state',
+    initialization:['index'],'infra/files':['scratch','assets','staging'], 'infra/sqlite':['connection','application'],'infra/bootstrap-assets':['index'],credentials:[''],'app-update':['index'],contracts:['native','type:app-update'],
+    trace:['index'],api:['routes/app-update','routes/traces','app','access','binding','response','subscriptions','routes/session-providers','routes/agent','routes/threads','routes/world-state',
       'routes/worlds','routes/preferences','routes/plugins','routes/appearance','routes/media'],
     plugins:['index'],'plugin-runtime':['index'],'world-provider':['index'],'world/sessions':['index'],'world/store':['index'],
     'world/state':['index'],'world/read':['index'],media:['index'],appearance:['index'],threads:['index'],

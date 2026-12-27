@@ -1,4 +1,5 @@
 import {TurnActions,type TurnPanel} from './turn-actions.js';
+import {ToolDetailDialog} from './tool-detail-dialog.js';
 import {TurnDialog} from './copy-dialog.js';
 import {useState,useSyncExternalStore} from 'react';
 import type {RunView} from '@sillyrealms/contracts/session-events';
@@ -33,6 +34,8 @@ const owner={providerId:'platform',scope:'platform',ownerId:'',ownerKind:'platfo
 async function render(stage:StageUpdate,store:State){
   const {runtime}=store;
   runtime.mount=item=><Dynamic {...item}/>;
+  runtime.renderToolDetail=(run,resultId,close)=>
+    <ToolDetailDialog run={run} resultId={resultId} close={close} details={store.details}/>;
   runtime.renderActions=run=><Actions run={run} store={store}/>;
   flushSync(()=>{
     store.update(stage);

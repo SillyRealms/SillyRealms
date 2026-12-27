@@ -31,6 +31,11 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
     case 'threads.list':return get(threads+query(input));
     case 'threads.get':case 'threads.delete':return client.call(T(methods[method].parse(value).id),method==='threads.get'?'GET':'DELETE',undefined,opts);
     case 'runs.delete':return client.call(T(methods[method].parse(value).threadId)+'/runs/tail','DELETE',undefined,opts);
+    case 'runs.toolDetail':{
+      if(ownerKind!=='platform'||caller.scope!=='platform')throw Error('INVALID_CALLER');
+      const {threadId,runId,...query}=methods[method].parse(value);
+      return post(R(threadId,runId)+'/tool-details',query);
+    }
     case 'runs.query':{
       const {threadId,...q}=methods[method].parse(value);return get(T(threadId)+'/runs'+query(q));
     }
