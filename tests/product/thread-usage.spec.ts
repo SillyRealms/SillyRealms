@@ -209,8 +209,11 @@ it.each([
     if(id==='usage'){
       expect(await panel.getByRole('listitem').count()).toBe(4);
       expect(await panel.innerText()).toContain('12,346,000 Tokens');
-      expect(await panel.locator('section>div:first-child,ul').evaluateAll(rows=>rows.every(row=>
-        row.getBoundingClientRect().height<26&&row.scrollWidth<=row.clientWidth))).toBe(true);
+      const overflow=await panel.locator('section>div:first-child,ul').evaluateAll(rows=>rows
+        .map(row=>({text:row.textContent,height:row.getBoundingClientRect().height,
+          width:row.clientWidth,contentWidth:row.scrollWidth}))
+        .filter(row=>row.height>=26||row.contentWidth>row.width));
+      expect(overflow).toEqual([]);
     }else expect(await panel.getByRole('progressbar').getAttribute('aria-valuetext')).toBe('35,000 / 65,535 (53.4%)');
     expect(await draft.locator('.cm-line').allTextContents()).toEqual(['line one','line two']);
     if(process.env.SR_USAGE_SHOTS)await page.screenshot({path:process.env.SR_USAGE_SHOTS+'/'+locale+'-'+id+'.png'});

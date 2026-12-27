@@ -108,12 +108,24 @@ export function SessionInfoPanel({runtime,sessionId,kind,close}:Props){
       panel.style.zoom='1';
       panel.style.removeProperty('--info-scale');
       // Keep the three headings at one size, including locales with longer labels.
+      const rows=panel.querySelectorAll<HTMLElement>('.'+styles.infoHeading+',.'+styles.infoLegend);
       let scale=1;
-      for(const row of panel.querySelectorAll<HTMLElement>('.'+styles.infoHeading+',.'+styles.infoLegend)){
-        if(row.scrollWidth>row.clientWidth)scale=Math.min(scale,(row.clientWidth-2)/row.scrollWidth);
-      }
-      if(scale<1)panel.style.setProperty('--info-scale',String(scale));
+      // Font metrics can round differently after zoom, especially for CJK glyphs.
+      // Recheck actual widths at the applied scale, with a bound on layout passes.
+      const fitRows=()=>{
+        let ratio=1;
+        for(const row of rows){
+          if(row.clientWidth>2&&row.scrollWidth>row.clientWidth)
+            ratio=Math.min(ratio,(row.clientWidth-2)/row.scrollWidth);
+        }
+        if(ratio===1)return false;
+        scale*=ratio;
+        panel.style.setProperty('--info-scale',String(scale));
+        return true;
+      };
+      fitRows();
       if(panel.offsetHeight>room)panel.style.zoom=String(Math.max(0.1,room/panel.offsetHeight));
+      if(fitRows())fitRows();
     };
     const observer=new ResizeObserver(measure);
     observer.observe(composer);observer.observe(panel);measure();
