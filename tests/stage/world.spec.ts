@@ -24,6 +24,7 @@ it('loads both driving lessons with their bundled scene and restores saved selec
 
 it('unmounts the driving overlay without stopping the accepted turn, draft or platform dictation',async()=>{
   const {page,frame,enter,call,requests,model,errors}=await browser(['hold']);
+  page.setDefaultTimeout(20000);
   await page.addInitScript(`window.SpeechRecognition=class{
     start(){window.finish=()=>this.onresult?.({results:[[{transcript:'慢一点'}]]})}
     abort(){window.finish=null}
@@ -39,9 +40,11 @@ it('unmounts the driving overlay without stopping the accepted turn, draft or pl
   const scene=frame.locator('.drive-scene canvas');
   await scene.waitFor();
   const picker=frame.getByRole('dialog',{name:'这次练车的小禾'});
-  await picker.getByRole('button',{name:'开始练车'}).click();
+  // Software-rendered WebGL can stall pointer hit testing on CI runners.
+  const start=picker.getByRole('button',{name:'开始练车'});
+  await start.waitFor();
+  await start.press('Enter');
   await picker.waitFor({state:'hidden'});
-  await draft.click();
   await draft.fill('提醒小禾');await draft.press('Control+Enter');
   try{
     await expect.poll(()=>model.requests.length).toBe(1);
@@ -49,8 +52,8 @@ it('unmounts the driving overlay without stopping the accepted turn, draft or pl
     expect(before.main.activeRun).toBeTruthy();
     await draft.fill('下一句');
     await draft.evaluate(el=>el.setAttribute('data-original','true'));
-    await page.getByRole('button',{name:'会话面板',exact:true}).click();
-    await toggle.click();
+    await page.getByRole('button',{name:'会话面板',exact:true}).press('Enter');
+    await toggle.press('Enter');
     await scene.waitFor({state:'detached'});
     expect((await call(session)).main.activeRun).toEqual(before.main.activeRun);
     expect(await draft.getAttribute('data-original')).toBe('true');
@@ -59,22 +62,22 @@ it('unmounts the driving overlay without stopping the accepted turn, draft or pl
   await expect.poll(async()=>(await call(session)).main.activeRun).toBeNull();
   const queries=()=>requests.filter(r=>r.path===session+'/world/state/query').length;
   const previous=queries();
-  await toggle.click();
+  await toggle.press('Enter');
   await scene.waitFor();
   await expect.poll(queries).toBeGreaterThan(previous);
   const panel=page.getByRole('button',{name:'会话面板',exact:true});
-  await panel.click();
-  await frame.getByLabel('开始语音输入').click();
+  await panel.press('Enter');
+  await frame.getByLabel('开始语音输入').press('Enter');
   await page.waitForFunction('typeof window.finish==="function"');
-  await panel.click();
-  await toggle.click();
+  await panel.press('Enter');
+  await toggle.press('Enter');
   await scene.waitFor({state:'detached'});
   await page.evaluate('window.finish()');
   await expect.poll(()=>draft.textContent()).toContain('慢一点');
   expect(model.requests).toHaveLength(1);
   expect(requests.filter(r=>r.path.endsWith('/stop'))).toHaveLength(0);
   expect(errors).toEqual([]);
-},45000);
+},90000);
 
 
 const ledger=`

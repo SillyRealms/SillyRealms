@@ -31,7 +31,8 @@ test('desktop starts without project data, mounts the stage and releases both po
     await page.locator('[data-action=create-session]').first().click();
     await page.getByRole('dialog').getByText('创建会话',{exact:true}).last().click();
     await page.waitForURL('**/#/sessions/*');
-    const frame=page.frameLocator('iframe');
+    // The new session route may still contain cached world previews while mounting.
+    const frame=page.frameLocator('iframe[title="会话舞台"]');
     await frame.getByLabel('输入消息').fill('明天再来');
     assert.ok(await page.evaluate(()=>!!window.SRDesktopSpeech));
     assert.equal(await frame.locator('body').evaluate(()=>typeof window.SRDesktopSpeech),'undefined');
