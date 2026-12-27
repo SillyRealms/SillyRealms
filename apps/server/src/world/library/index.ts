@@ -34,12 +34,23 @@ export function createLibrary(store:WorldStore,root:string,check:Check,fetcher:D
       rename:(name:string,next:string)=>transaction(()=>tags.change(label.parse(name),label.parse(next))),
       remove:(name:string)=>transaction(()=>tags.change(label.parse(name)))},
     hasCandidate:install.hasCandidate,import:install.import,author:install.author,builtin:install.builtin,versions:versions(store,files,install,fetcher),
-    original(id:string){worlds.get(id);return files.original(id);},
-    async asset(id:string,path:string){worlds.get(id);return files.resolve(id,validatePackagePath(path,'assets'));},
-    export(id:string){
-      const card=worlds.content(id);
-      if(worlds.get(id).updateSourceId)delete card.data.publication.updateUrl;
-      return files.export(id,card);
+    async initializeFiles(){
+      await files.recover(worlds.findInstall);
+      for(const target of worlds.installations()){
+        if(files.legacy(target.id))await files.migrate(target,worlds.content(target.id),worlds.get(target.id).updateSourceId);
+      }
+    },
+    async asset(id:string,path:string){
+      const target=worlds.installed(id);
+      const file=await files.resolve(target,validatePackagePath(path,'assets'));
+      worlds.verify(target);
+      return {...file,verify:()=>worlds.verify(target)};
+    },
+    async export(id:string){
+      const target=worlds.installed(id),name=worlds.get(id).name;
+      const output=await files.export(target);
+      try{worlds.verify(target);return {...output,name};}
+      catch(error){await output.dispose();throw error;}
     },
     removeFiles:files.remove};
 }

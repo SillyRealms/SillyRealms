@@ -89,9 +89,9 @@ test('Web starts after a port failure, streams events, and returns to the same s
   assert.deepEqual((await api(session)).runtimeConfig.ui,{components:[],messageRules:[]});
   const view=await api(session+'/ui/prepare',{});
   assert.deepEqual(view.uiErrors,[]);
-  assert.deepEqual(view.ui['sillyrealms/world'].slots.map(s=>s.id),['driving','world-engine.state-notice']);
+  assert.deepEqual(view.ui['sillyrealms/world'].slots.map(s=>s.id),['driving']);
   assert.deepEqual(view.runtimeConfig.ui.components.map(c=>[c.providerId,c.id]),[
-    ['sillyrealms/world','driving'],['sillyrealms/world','world-engine.state-notice'],
+    ['sillyrealms/world','driving'],
     ...plugins.slice(1).flatMap(p=>(p.manifest.ui?.slots??[]).map(slot=>[p.id,slot.id]))]);
   controller.abort();
   first.child.kill('SIGKILL');

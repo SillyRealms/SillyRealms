@@ -123,7 +123,6 @@ it('retains the editor and one formal task while disabling a contribution',async
     const after=await call(session);
     expect(after.main.activeRun).toEqual(before.main.activeRun);
     expect(after.runtimeConfig).toEqual({...before.runtimeConfig,ui:{components:[
-      {providerId:'sillyrealms/world',id:'world-engine.state-notice',enabled:true},
       {providerId:manifest.id,id:'demo',enabled:false},
     ],messageRules:[]}});
     await draft.press('End');await draft.press('!');

@@ -40,12 +40,38 @@ export function bindLaunch(win:BrowserWindow, restore:boolean, reveal:()=>void) 
   let seq = 0, attempt = 0;
   let view:WebContentsView|undefined;
   let mounted = false, failed = false, done = false, committed = false;
+  let uiVisible = false, introComplete = false, staticOnly = false;
+  let introTimeout:NodeJS.Timeout|undefined;
   let timeout:NodeJS.Timeout|undefined, removal:NodeJS.Timeout|undefined, fallback:NodeJS.Timeout|undefined;
   const reducedMotion = systemPreferences.getAnimationSettings().prefersReducedMotion;
   function send(type='state') {
     if (!mounted || !view || view.webContents.isDestroyed()) return;
     view.webContents.send('sr:state',JSON.stringify({type,protocol:1,id:view.webContents.id,seq:++seq,
-      phase,mode,language:language || app.getLocale(),reducedMotion,error:failed?'page':undefined}));
+      phase,mode,paused:win.isMinimized() || !win.isVisible(),language:language || app.getLocale(),reducedMotion,error:failed?'page':undefined}));
+  }
+  function finish() {
+    close();
+    if (!win.isDestroyed() && win.isFocused() && !main.isDestroyed()) main.focus();
+  }
+  function dismissIfReady() {
+    if (!uiVisible || done || failed || (!introComplete && !staticOnly)) return;
+    done = true;
+    clearTimeout(introTimeout);
+    reveal();
+    if (staticOnly || reducedMotion) return finish();
+    send('dismiss');
+    removal = setTimeout(finish,1500);
+  }
+  function visibility() {
+    clearTimeout(introTimeout);
+    if (done || !mounted) return;
+    send();
+    if (!failed && !introComplete && win.isVisible() && !win.isMinimized()) {
+      introTimeout = setTimeout(()=>{
+        staticOnly = true;
+        dismissIfReady();
+      },3000);
+    }
   }
   function resize() {
     if (win.isDestroyed()) return;
@@ -56,7 +82,12 @@ export function bindLaunch(win:BrowserWindow, restore:boolean, reveal:()=>void) 
     clearTimeout(timeout);
     clearTimeout(removal);
     clearTimeout(fallback);
+    clearTimeout(introTimeout);
     win.off('resize',resize);
+    win.off('show',visibility);
+    win.off('hide',visibility);
+    win.off('minimize',visibility);
+    win.off('restore',visibility);
     if (!view) return;
     const old = view;
     view = undefined;
@@ -75,6 +106,7 @@ export function bindLaunch(win:BrowserWindow, restore:boolean, reveal:()=>void) 
   function fail() {
     if (done || failed || win.isDestroyed()) return;
     failed = true;
+    clearTimeout(introTimeout);
     clearTimeout(timeout);
     if (mounted) send(); else prompt();
   }
@@ -87,25 +119,43 @@ export function bindLaunch(win:BrowserWindow, restore:boolean, reveal:()=>void) 
     load();
   }
   function attach() {
-    done = false;
+    done = uiVisible = introComplete = staticOnly = false;
     const current = view = isolatedView();
     const wc = current.webContents;
     win.contentView.addChildView(current);
     win.on('resize',resize);
+    win.on('show',visibility);
+    win.on('hide',visibility);
+    win.on('minimize',visibility);
+    win.on('restore',visibility);
+    wc.on('dom-ready',()=>{
+      if (view===current) void wc.insertCSS('body::before{content:"";position:fixed;inset:0 0 auto;height:52px;z-index:1;app-region:drag}');
+    });
     resize();
     wc.ipc.on('sr:launch',(event,value)=>{
-      if (view!==current || done || event.senderFrame!==wc.mainFrame || wc.getURL()!==page) return;
+      if (view!==current || event.senderFrame!==wc.mainFrame || wc.getURL()!==page) return;
+      if (done) {
+        if (value==='dismissComplete') finish();
+        return;
+      }
       if (value==='mounted' && !mounted) {
         mounted = true;
         clearTimeout(fallback);
-        send();
+        visibility();
+      } else if (value==='introComplete' && mounted && !failed) {
+        introComplete = true;
+        clearTimeout(introTimeout);
+        dismissIfReady();
       } else if (value==='retry' && mounted) retry();
     });
     function staticMark() {
       if (view!==current || done || wc.isDestroyed()) return;
       const showPrompt = failed && mounted;
       mounted = false;
+      staticOnly = true;
+      clearTimeout(introTimeout);
       clearTimeout(fallback);
+      if (uiVisible) return dismissIfReady();
       const image = readFileSync(join(files,'logo.png')).toString('base64');
       const html = `<body style="background:${background};display:grid;place-items:center"><img width="96" src="data:image/png;base64,${image}">`;
       void wc.loadURL('data:text/html,'+encodeURIComponent(html)).catch(()=>{});
@@ -137,14 +187,9 @@ export function bindLaunch(win:BrowserWindow, restore:boolean, reveal:()=>void) 
     const frame = event.senderFrame;
     if (phase!=='ready' || !committed || done || failed || !frame || frame!==main.mainFrame || !trusted(frame.url)) return;
     if (locale==='zh-CN'||locale==='ja'||locale==='en') language=locale;
-    done = true;
+    uiVisible = true;
     clearTimeout(timeout);
-    reveal();
-    send('dismiss');
-    removal = setTimeout(()=>{
-      close();
-      if (win.isFocused()&&!main.isDestroyed()) main.focus();
-    },mounted&&!reducedMotion?185:0);
+    dismissIfReady();
   });
   main.on('render-process-gone',()=>{
     if (win.isDestroyed() || phase!=='ready') return;

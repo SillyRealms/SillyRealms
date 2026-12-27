@@ -15,7 +15,7 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('runs the inn through real EJS, matching,
   const rt=runtime.getSessionRuntime(sessionId),target={sessionId,threadId:'main'};
   const capture=vi.spyOn(read,'capture');
   const {ui}=await rt.prepare();
-  expect(ui['sillyrealms/world']).toMatchObject({kind:'world',slots:[{id:'inn-header'},{id:'inn-ledger'},{id:'world-engine.state-notice',slot:'floating'}]});
+  expect(ui['sillyrealms/world']).toMatchObject({kind:'world',slots:[{id:'inn-header'},{id:'inn-ledger'}]});
   expect(capture).not.toHaveBeenCalled();
   steps.push(['li-niaoer'],['sealed-past']);
   const result=await rt.run({input:'谈起武学'},accepted);
@@ -53,21 +53,22 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('runs the inn through real EJS, matching,
 },30000);
 it('opens driving UI on a platform stage and renders each lesson from newly captured data',async()=>{
   const {library,runtime,saves,state,params,requests,definition,read}=await setup();
+  onTestFinished(()=>runtime.close());
   const {id:worldId}=await library.import(zip('教妹妹开车-1.2.0'));
   const start=(openingId:string)=>runtime.getSessionRuntime(saves.create({worldId,userCharacterId:'brother',openingId}).sessionId);
   const rt=start('harbor'),b=start('s-course');
   const v=await rt.prepare();
   expect(v.uiErrors).toEqual([]);
-  expect(v.ui['sillyrealms/world']).toMatchObject({kind:'world',name:'教妹妹开车',slots:[{component:'DrivingStage',slot:'floating'},{id:'world-engine.state-notice',slot:'floating'}]});
+  expect(v.ui['sillyrealms/world']).toMatchObject({kind:'world',name:'教妹妹开车',slots:[{component:'DrivingStage',slot:'floating'}]});
   const root=v.ui['sillyrealms/world']!.components.find(c=>c.id==='DrivingStage')!;
   expect(root.path).toBe('components/DrivingStage.tsx');
   expect(await rt.components('sillyrealms/world',[root])).toHaveLength(1);
-  const notice=v.ui['sillyrealms/world']!.components.find(c=>c.id==='world-engine.state-notice')!;
-  const batch=await rt.components('sillyrealms/world',[notice,root]);
-  expect(batch.map(item=>item.id)).toEqual([notice.id,root.id]);
-  expect(Object.keys(batch[0]!.files)).toEqual([notice.path]);
+  const cover=v.ui['sillyrealms/world']!.components.find(c=>c.id==='ReleaseCover')!;
+  const batch=await rt.components('sillyrealms/world',[cover,root]);
+  expect(batch.map(item=>item.id)).toEqual([cover.id,root.id]);
+  expect(batch[0]!.files[cover.path]).toBeTruthy();
   expect(batch[1]!.files[root.path]).toBeTruthy();
-  await expect(rt.components('sillyrealms/world',[{...notice,path:root.path}])).rejects.toThrow('COMPONENT_MISMATCH');
+  await expect(rt.components('sillyrealms/world',[{...cover,path:root.path}])).rejects.toThrow('COMPONENT_MISMATCH');
   const target=rt.target.sessionId;
   const write=()=>state.update(target,{target:local,updates:[{path:'lesson',value:{observed:{上次所见:'新观察值'}}}]});
   params.during=write;

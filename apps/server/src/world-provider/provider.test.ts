@@ -8,18 +8,13 @@ import {project} from './variables.js';
 import type {WorldSnapshot} from '../world/read/index.js';
 import {presentation} from './ui.js';
 
-it('keeps card declarations intact when their slot names collide with the built-in notice',()=>{
-  const slots=['world-engine.state-notice','world-engine.state-notice-2'].map(id=>({
-    id,slot:'floating' as const,component:'StateNotice',name:'Custom',
-  }));
-  const card={id:'demo',name:'Demo',revision:1,characters:[],resources:null,cover:null,
-    ui:{components:[{id:'StateNotice',path:'sr-asset://components/StateNotice.tsx'}],slots}};
-  const view=presentation(card);
-  expect(view.components).toEqual([{id:'StateNotice',path:'components/StateNotice.tsx'},
-    {id:'world-engine.state-notice',path:'world-engine/StateNotice.tsx'}]);
-  expect(view.slots).toMatchObject([...slots,{id:'world-engine.state-notice-3',slot:'floating',component:'world-engine.state-notice'}]);
-  expect(presentation(card)).toEqual(view);
-  expect(card.ui.slots).toHaveLength(2);
+it('exposes only the UI declared by the world card',()=>{
+  const card={id:'demo',name:'Demo',revision:1,characters:[],resources:null,cover:null};
+  expect(presentation({...card,ui:null})).toMatchObject({components:[],slots:[],messageRules:[]});
+  const slots=[{id:'panel',slot:'floating' as const,component:'Panel',name:'Custom'}];
+  const view=presentation({...card,ui:{components:[{id:'Panel',path:'sr-asset://components/Panel.tsx'}],slots}});
+  expect(view.components).toEqual([{id:'Panel',path:'components/Panel.tsx'}]);
+  expect(view.slots).toEqual(slots);
 });
 
 const entry:Material={kind:'character',name:'A',id:'x',prompt:'text',

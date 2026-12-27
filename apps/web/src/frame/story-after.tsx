@@ -31,7 +31,7 @@ export function StoryAfterToggle(){
   const display=useContext(Display),owner=useOwner();
   const {t}=useTranslation('stage');
   if(!display?.turn||owner.ownerKind!=='platform')return null;
-  const label=t(display.expanded?'ui.hideStoryAfter':'ui.showStoryAfter');
+  const label=t('ui.storyAfterLabel');
   return <button type="button" data-story-after-toggle="" aria-controls={display.id} aria-expanded={display.expanded}
     aria-label={label} title={label} onClick={display.toggle}>
     <svg viewBox="0 0 24 24" aria-hidden="true">

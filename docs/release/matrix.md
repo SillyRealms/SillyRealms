@@ -1,5 +1,7 @@
 # 本地验收记录
 
+本页保留各阶段的验收证据和复验入口。发布新版本时按[发布规范](README.md)核对本次提交、目标平台和实际验收范围。不要把历史结果填作本版结论。
+
 ## 仓库根目录切换验收
 
 在 macOS arm64 使用 Node 22.23.2 和 pnpm 10.12.1，从锁文件重新安装。测试使用临时数据目录，未迁移旧存档。
@@ -51,9 +53,9 @@
 
 | 检查 | 复验入口 | 已覆盖 |
 |---|---|---|
-| 服务与安装交接 | `pnpm exec vitest run tests/app-update.test.ts` | 启动与手查合并、限流、版本和签名校验、Windows x64 与 macOS 双架构选包、撤回、取消、备份失败、系统拒绝、Web 不开放安装 |
-| 交互 | `pnpm exec vitest run tests/product/app-update.spec.ts --no-file-parallelism` | 模拟接口，检查设置红点、版本行、弹窗、取消、Web 限制和窄屏 |
-| 发行清单 | `node --test tools/release/update-manifest.test.mjs` | 草稿签名、资产校验与签名密钥匹配 |
+| 服务与安装交接 | `pnpm exec vitest run tests/app-update.test.ts` | 启动与手查合并、限流、Beta 与正式版比较、签名校验、双架构 Mac 和 Windows 选包、二次确认打开、撤回、取消、备份失败、系统拒绝、Web 不联网检查 |
+| 交互 | `pnpm exec vitest run tests/product/app-update.spec.ts --no-file-parallelism` | 模拟接口，检查设置红点、版本行、窄屏与桌面弹窗、下载按钮和取消操作 |
+| 发行清单 | `node --test tools/release/update-manifest.test.mjs` | Beta 和正式版统一清单、资产摘要、构建回执与签名密钥匹配 |
 | 原生宿主 | `SR_TEST_DESKTOP` 指向 macOS arm64 内部包可执行文件，运行 `pnpm test:native` | 桌面版本和架构、未认证访问与舞台隔离、两端打包服务离线重开 |
 | 隔离演练 | 临时数据根、模拟 GitHub 和系统交接 | 同包名同测试证书直发 APK，0.1.0 到 0.1.1，versionCode 从 4 到 5。用实际目标包验证签名清单、下载、快照、重启版本和存档 |
 

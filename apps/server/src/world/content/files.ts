@@ -5,7 +5,7 @@ import {validatePackagePath} from '../../infra/files/package-path.js';
 import {WorldError} from './error.js';
 
 export type PackageFile={path:string,stat:Stats};
-export type ImportFileStage={root:string,format:'json'|'zip'};
+export type ImportFileStage={root:string,source:string,format:'json'|'zip'};
 function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }

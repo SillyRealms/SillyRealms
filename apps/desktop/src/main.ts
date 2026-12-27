@@ -60,10 +60,11 @@ function createWindow(restore:boolean) {
   const current = new BrowserWindow({
     title: 'SillyRealms', width: 1240, height: 860,
     backgroundColor: background, show:false,
-    titleBarStyle: 'default',
+    titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
-      ? { vibrancy: 'sidebar' }
-      : { backgroundMaterial: material === 'acrylic' ? material : 'none', autoHideMenuBar: true }),
+      ? { vibrancy: 'sidebar', trafficLightPosition: {x:16,y:19} }
+      : { backgroundMaterial: material === 'acrylic' ? material : 'none', autoHideMenuBar: true,
+          titleBarOverlay:{height:52,color:'#00000000',symbolColor:'#f4f4f5'} }),
     webPreferences: { preload: join(__dirname,'speech-preload.cjs'), partition, sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true },
   });
   window = current;
@@ -76,6 +77,19 @@ function createWindow(restore:boolean) {
     if (!ready && child && !quitting) app.quit();
   });
   const contents = current.webContents;
+  const reportFullscreen = () => {
+    if (!contents.isDestroyed() && contents.getURL() && managementPage(new URL(contents.getURL())))
+      contents.send('sr:fullscreen',current.isFullScreen());
+  };
+  current.on('enter-full-screen',reportFullscreen);
+  current.on('leave-full-screen',reportFullscreen);
+  contents.on('dom-ready',reportFullscreen);
+  if (process.platform==='win32') {
+    contents.ipc.on('sr:window-theme',(event,mode)=>{
+      if (event.senderFrame!==contents.mainFrame || !managementPage(new URL(contents.getURL()))) return;
+      if (mode==='light'||mode==='dark') current.setTitleBarOverlay({symbolColor:mode==='light'?'#202124':'#f4f4f5'});
+    });
+  }
   if (material) {
     contents.on('dom-ready', () => {
       if (managementPage(new URL(contents.getURL()))) {

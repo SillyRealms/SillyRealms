@@ -14,10 +14,9 @@ import styles from './Plugins.module.css';
 
 type Preview={
   installId:string;manifest:PluginManifest;operation:'install'|'upgrade'|'reinstall'|'downgrade'|'replace';
-  source:PluginSource;commit?:string;
-  previous:{version:string;enabled:boolean;commit?:string}|null;
-  retainedData:boolean;previousTasks:boolean;
-  versionChange:number;notes?:string;
+  source:PluginSource;
+  previous:{version:string}|null;
+  notes?:string;
   preset:{name:string;revision:number|null;referenceCount:number}|null;
 };
 const labels={install:'pluginConfirmInstall',upgrade:'pluginConfirmUpgrade',downgrade:'pluginConfirmDowngrade',
@@ -46,18 +45,10 @@ function Review({item}:{item:Preview}){
       {preset&&<><dt>{t('pluginInstallPreset')}</dt><dd>{preset.name} · {preset.revision===null?t('pluginNewPreset'):
         t('pluginPresetImpact',{total:preset.referenceCount})}</dd></>}
     </dl>
-    <section className={styles.risk}>
-      <b><TriangleAlert size={16} aria-hidden="true"/>{t('pluginRisk')}</b>
-      <p>{t('pluginRiskText')} {item.source==='github'&&t('pluginGithubRisk')}</p>
-      <p>{t(previous?'pluginReuse':'pluginFirstInstall')}</p>
-      {item.retainedData&&<p className={styles.warning}>{t('pluginRetainedData')}</p>}
-      {item.previousTasks&&<p>{t('pluginPreviousTasks')}</p>}
-      {previous&&!previous.enabled&&<p>{t('pluginStayOff')}</p>}
-      {item.operation==='replace'&&<p>{t('pluginOriginWarning')}</p>}
-      {item.versionChange<0&&<p>{t('pluginDowngradeWarning')}</p>}
-      {previous&&item.versionChange===0&&<p>{t('pluginSameVersion')}</p>}
-      {previous?.commit&&item.commit&&previous.commit!==item.commit&&item.versionChange<=0&&item.operation!=='replace'&&
-        <p>{t('pluginAnomaly')}</p>}
+    <section className={styles.disclaimer}>
+      <b><TriangleAlert size={16} aria-hidden="true"/>{t('pluginDisclaimer')}</b>
+      <p>{t('pluginDisclaimerRisks')}</p>
+      <p>{t('pluginDisclaimerLiability')}</p>
     </section>
   </div>;
 }

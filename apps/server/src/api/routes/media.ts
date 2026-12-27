@@ -24,7 +24,7 @@ export function mediaRoutes(api:Hono,access:Access,bindings:Bindings,service:Ret
   api.get('/assets/*',async c=>{
     const v=resource(new URL(c.req.url).pathname);
     const file=await assets.open({ownerId:v.id,ownerKind:v.type==='plugins'?'plugin':'world'},v.path);
-    return fileResponse(c.req.raw,file.path);
+    return fileResponse(c.req.raw,file.path,undefined,file.verify);
   });
   api.post('/assets/*',async c=>{
     const caller=bindings.read(c);

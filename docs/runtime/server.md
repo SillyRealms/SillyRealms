@@ -37,7 +37,7 @@
 | GET / PATCH app-settings | Settings 管理连接、预设、语言和代理 |
 | GET worlds、GET / PATCH / DELETE worlds/:id、POST worlds/import | World 管理、确认、导入。删除核对 expectedSessionCount、deleteSessions |
 | GET worlds/tags、POST worlds/tags/move、/rename、/delete | 标签顺序 names、名称 name 与 next |
-| GET worlds/:id/original、/export、/versions、/session-count、/ui/component-sources，POST /versions/refresh、/apply-version | 世界管理，组件源码仅供管理，版本确认 version、expectedSha256、expectedRevision |
+| GET worlds/:id/export、/versions、/session-count、/ui/component-sources，POST /versions/refresh、/apply-version | 世界管理，组件源码仅供管理，版本确认 version、expectedSha256、expectedRevision |
 | GET / POST world-sessions、GET / PATCH / DELETE world-sessions/:id | 世界存档分组、建档、管理。列表先按访问条件筛选 |
 | POST sessions/:id/ui/prepare | 进入会话传 `{enter:true}`，普通刷新传 `{}`。按当前包合并选择，返回基础视图、ui、uiErrors 和会话偏好。Host 通过 PATCH sessions/:id 每次提交一个布尔字段 `observationEnabled`、`storyAfterExpanded` 或 `storyRunAsideExpanded`。准备和 PATCH 都拒绝组件调用凭证 |
 | GET / PATCH sessions/:id、GET /events、POST /providers/components | Session Runtime 视图、局部设置、观察、按来源批量加载。组件请求含 providerId、视图中的 version 及 components 数组，每项含 id 和 path。组件结果附 version 和 Host 使用的 binding，含 ownerKind、ownerId、token |
@@ -77,7 +77,7 @@
 `startEmbedded(boot, credentials, onLost)` 由桌面 utilityProcess 和 Android 私有服务调用。Boot 含 type、root、resources、token。两个入口只监听回环地址，Host 45860、Frame 45861。宿主控制通道负责令牌与退出。Frame 只能读取单独构建的静态入口，管理请求由 Host 发起。除 GET 或 HEAD 公开资源外，嵌入 API 要求宿主请求头。网络凭据不会发给 Frame。
 
 - 在创建存档前，介绍组件可通过平台 World SDK 使用 `POST worlds/:id/state/query` 与 `POST worlds/:id/state/update` 操作 global。进入会话后使用 sessions 路由。两者都由 World 执行状态写入与通知。
-- 世界导出和下载原件返回带 UTF-8 文件名的 Content-Disposition。Android 使用系统文件选择器，取消不写目标。
+- 世界卡统一通过 export 下载当前安装版本的 ZIP，响应包含带 UTF-8 文件名的 Content-Disposition。原件下载路由已移除，旧请求返回 404。Android 使用系统文件选择器，取消不写目标。
 - 修改模型连接时省略 `apiKey` 保留已存凭据，传入新密钥会替换原密钥。传入 `null`、空串或纯空白时拒绝整个更新。切换供应商必须提供新密钥。删除连接时清理对应凭据。密钥存储不可用时报告失败。
 - 进入会话时由服务端在返回视图前为模型仍为空的会话补入当前默认配置。单独调用 `PATCH sessions/:id` 提交 `{onlyIfModelUnset:true}` 也遵守相同条件。组件刷新保留当前选择。
 - 删除连接时提交 `{expectedRevision:revision}` 确认当前引用。配置或引用变化返回 `MODEL_DELETE_CONFLICT`，需要重新预览。引用查询和确认删除均要求管理权限及相关会话的访问权限。无请求体的 DELETE 仅允许删除无引用配置，有引用时返回 `MODEL_IN_USE`。

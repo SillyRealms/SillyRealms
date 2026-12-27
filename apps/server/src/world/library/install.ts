@@ -20,7 +20,7 @@ export function installer({worlds,transaction}:WorldStore,files:Files,check:Chec
     const current=worlds.get(id);
     if(current.revision!==revision) throw Error('WORLD_REVISION_CONFLICT');
     check(id,stage.card.data);
-    return stage.publish(id,true,()=>transaction(()=>{
+    return stage.publish(id,worlds.installed(id),()=>transaction(()=>{
       worlds.replace(current,stage.card);
       return worlds.get(id);
     }));
@@ -45,7 +45,7 @@ export function installer({worlds,transaction}:WorldStore,files:Files,check:Chec
     }else if(choice)throw Error('WORLD_REVISION_CONFLICT');
     if(!builtin)onManual?.(id);
     const localId=choice?randomUUID():id;
-    return stage.publish(localId,false,()=>transaction(()=>{
+    return stage.publish(localId,undefined,()=>transaction(()=>{
       worlds.insert(localId,stage.card,initial(state,'global'));
       return worlds.get(localId);
     }));

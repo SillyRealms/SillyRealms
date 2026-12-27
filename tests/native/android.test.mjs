@@ -39,8 +39,10 @@ test('service in a clean directory, startup, host authentication, frame, package
   assert.equal((await fetch(stageOrigin+'/esbuild.wasm',{method:'HEAD'})).status,200);
   const worlds=await (await fetch(api+'worlds',{headers})).json();
   assert.deepEqual(worlds.data.items.map(world=>world.id),['sr-world-driving-lesson']);
-  for(const key of ['export','original']){
-    const result=await fetch(api+'worlds/'+worlds.data.items[0].id+'/'+key,{headers});
+  {
+    const path=api+'worlds/'+worlds.data.items[0].id;
+    assert.equal((await fetch(path+'/original',{headers})).status,404);
+    const result=await fetch(path+'/export',{headers});
     assert.match(result.headers.get('content-disposition'),/filename\*=UTF-8''.+\.zip/);
     assert.equal(Buffer.from(await result.arrayBuffer()).readUInt16BE(),0x504b);
   }

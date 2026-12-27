@@ -61,6 +61,16 @@
  .backdrop[data-mobile-sheet="true"][data-state="exit"]{--motion-overlay:var(--motion-sheet-exit)}
  .backdrop[data-mobile-sheet="true"]:not([data-state="open"]) .panel{transform:translateY(100%)}
 }
+/* The dialog portal sits outside the app shell. Keep the close button below
+   the native window controls, including when an editor fills a short window. */
+:global(html:not([data-sr-fullscreen]):has([data-desktop])) .backdrop .panel{
+ max-height:calc(100dvh - 2 * var(--desktop-toolbar-height));
+}
+@media(max-width:760px){
+ :global(html:not([data-sr-fullscreen]):has([data-desktop])) .backdrop[data-mobile-sheet=true] .panel{
+  max-height:calc(100dvh - var(--desktop-toolbar-height));
+ }
+}
 @media(max-height:360px){
  .backdrop .panel{overflow-y:auto}
  .body{flex:none;overflow:visible}

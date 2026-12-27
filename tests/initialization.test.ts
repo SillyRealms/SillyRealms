@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {cp,mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,it,onTestFinished} from 'vitest';
+import {card} from './fixtures/world.js';
 import {launch,start} from './fixtures/server.js';
 
 const read=async(file:string)=>JSON.parse(await readFile(file,'utf8'));
@@ -148,4 +149,22 @@ it('preserves foreign files in interrupted creation and never claims a nonempty 
   await expect(start(options)).rejects.toThrow();
   expect(await readFile(db,'utf8')).toBe('foreign');
   await expect(stat(join(options.dataRoot,'application.sqlite'))).rejects.toMatchObject({code:'ENOENT'});
+});
+
+it('converts an old JSON world under the workspace lock before serving, once across restarts',async()=>{
+  const options=await launch();
+  const server=await boot(options);
+  const current=await server.call('worlds/import','POST',card());
+  await server.close();
+  const root=join(options.dataRoot,'worlds','demo');
+  await mkdir(join(root,'source'));
+  await rename(join(root,'1.0.0'),join(root,'package'));
+  await rename(join(root,'package','world.json'),join(root,'source','original.json'));
+  for(let step=0;step<2;step++){
+    const next=await boot(options);
+    expect(await next.call('worlds/demo')).toMatchObject({revision:current.revision,id:'demo'});
+    expect(await read(join(root,'1.0.0','world.json'))).toEqual(card());
+    await expect(stat(join(root,'source'))).rejects.toMatchObject({code:'ENOENT'});
+    await next.close();
+  }
 });

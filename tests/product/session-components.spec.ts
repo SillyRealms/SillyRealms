@@ -29,7 +29,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
   await expect.poll(()=>illustration.getAttribute('aria-selected')).toBe('true');
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('sr.session.storyAfter'))).toContain('demo/illustrations');
   expect(await frame.locator('.stage-after').count()).toBe(1);
-  expect(await frame.getByRole('button',{name:'收起叙事附属区'}).count()).toBe(1);
+  expect(await frame.getByRole('button',{name:'附属区',exact:true,expanded:true}).count()).toBe(1);
   await enter(sessionId);
   await tabs.getByRole('tab',{name:'剧情插画与生图命令',selected:true}).waitFor();
   await frame.getByRole('region',{name:'饭馆账本'}).waitFor();

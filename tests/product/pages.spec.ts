@@ -475,6 +475,7 @@ it('imports, edits, exports and deletes an independent world copy without changi
   await dialog.getByRole('button',{name:'继续导入'}).click();
   async function menu(name:string){
     await page.getByLabel('世界卡更多操作').click();
+    expect(await page.getByRole('menu').getByText('下载导入原件').count()).toBe(0);
     await page.getByRole('menu').getByText(name,{exact:true}).click();
   }
   await menu('编辑名称与标签');
@@ -485,6 +486,7 @@ it('imports, edits, exports and deletes an independent world copy without changi
   expect(download.suggestedFilename()).toBe('晚市副本.zip');
   expect(await download.failure()).toBeNull();
   await menu('删除世界卡');
+  await dialog.getByText(/所有本地版本/).waitFor();
   await dialog.getByRole('button',{name:'确认删除',exact:true}).click();
   await page.locator('.sr-world-card').filter({hasText:'小饭馆'}).waitFor();
   expect((await call('/worlds')).items.map((v:{name:string})=>v.name).sort()).toEqual(['小饭馆','教妹妹开车'].sort());

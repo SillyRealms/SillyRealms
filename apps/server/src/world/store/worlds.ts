@@ -101,6 +101,36 @@ export function worlds(db:Storage) {
     if(labels) setTags(id,labels);
     return get(id);
   }
+  const locationQuery=`SELECT id,revision,created_at,publication_json->>'$.release.version' AS version FROM worlds`;
+  function location(row:Record<string,unknown>){
+    return {id:String(row.id),revision:Number(row.revision),createdAt:Number(row.created_at),version:String(row.version)};
+  }
+  function findInstall(id:string){
+    const row=db.prepare(locationQuery+' WHERE id=?').get(id);
+    return row&&location(row);
+  }
+  function installed(id:string){
+    const target=findInstall(id);
+    if(!target)throw Error('WORLD_NOT_FOUND');
+    return target;
+  }
+  function verify(target:ReturnType<typeof installed>){
+    const current=findInstall(target.id);
+    if(!current||current.revision!==target.revision||current.createdAt!==target.createdAt||current.version!==target.version)
+      throw Error('WORLD_REVISION_CONFLICT');
+  }
+  function* installations(){
+    let after='';
+    for(;;){
+      const rows=db.prepare(locationQuery+' WHERE id>? ORDER BY id LIMIT 100').all(after);
+      if(!rows.length)return;
+      for(const row of rows){
+        const target=location(row);
+        after=target.id;
+        yield target;
+      }
+    }
+  }
   function revision(id:string){
     const row=db.prepare('SELECT revision FROM worlds WHERE id=?').get(id);
     if(!row)throw Error('WORLD_NOT_FOUND');
@@ -111,7 +141,7 @@ export function worlds(db:Storage) {
     if(!row)throw Error('WORLD_NOT_FOUND');
     return JSON.parse(String(row.ui_json)) as NonNullable<Content['ui']>|null;
   }
-  return {get,page,content,presentation,revision,ui,patch,insert,replace,
+  return {get,page,content,presentation,revision,ui,patch,insert,replace,installed,findInstall,verify,installations,
     candidates:(id:string,name:string)=>query(' WHERE w.id=? OR w.name=?',[id,name]),
     remove(id:string){if(!db.prepare('DELETE FROM worlds WHERE id=?').run(id).changes)throw Error('WORLD_NOT_FOUND');prune();}};
 }

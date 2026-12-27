@@ -68,10 +68,14 @@ class MainActivity : Activity() {
             endWatch()
             token = null
             pageFailed = false
+            if (overlay?.ending == true) clearStatus()
             ensureOverlay().failure("service")
             destroyWeb()
         }
-        if (supported) ensureOverlay(restore = savedInstanceState != null).cover()
+        if (supported) {
+            ensureOverlay(restore = startedInProcess && savedInstanceState != null).cover()
+            startedInProcess = true
+        }
         else windowContent.addView(TextView(this).apply {
             text = "请更新 Android System WebView 或 Chrome 后重新打开 SillyRealms。"
             gravity = Gravity.CENTER
@@ -358,8 +362,7 @@ class MainActivity : Activity() {
     private fun prepareExport(data: JSONObject, reply: JavaScriptReplyProxy, session: String) {
         val id = data.optLong("id")
         val world = data.optString("world")
-        val kind = data.optString("kind")
-        if (export != null || !world.matches(Regex("[a-zA-Z0-9_-]+")) || kind !in setOf("export", "original")) {
+        if (export != null || !world.matches(Regex("[a-zA-Z0-9_-]+")) || data.has("kind")) {
             replyError(reply, id, "无法开始导出")
             return
         }
@@ -367,7 +370,7 @@ class MainActivity : Activity() {
         export = item
         thread(name = "sr-export") {
             try {
-                val conn = URL("$WEB/api/v1/worlds/$world/$kind").openConnection() as HttpURLConnection
+                val conn = URL("$WEB/api/v1/worlds/$world/export").openConnection() as HttpURLConnection
                 val filename: String
                 val mime: String
                 try {
@@ -458,6 +461,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        var startedInProcess = false
         const val PICK_FILE = 11
         const val SAVE_FILE = 12
         val ROUTE = Regex("""/(?:settings|(?:worlds|models)(?:/[\w.-]+)?|sessions/[\w.-]+|plugins(?:/[\w.-]+/[\w.-]+)?|presets(?:\?id=[\w.-]+)?)""")

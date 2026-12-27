@@ -135,8 +135,7 @@ it('prepares via POST only and rejects forged declarations, identities and compo
   expect((await call(path,'POST',{})).ui['test/b']).toBeUndefined();
   const order=keys.reverse();
   const saved=await call(session,'PATCH',{ui:{op:'rules.order',order}});
-  const notice={providerId:'sillyrealms/world',id:'world-engine.state-notice',enabled:true};
-  expect(saved.runtimeConfig.ui).toEqual({components:[notice,{...target,enabled:false}],messageRules:order.map((k,i)=>({...k,enabled:i!==2}))});
+  expect(saved.runtimeConfig.ui).toEqual({components:[{...target,enabled:false}],messageRules:order.map((k,i)=>({...k,enabled:i!==2}))});
   await call('/plugins/test/b/enabled','PATCH',{enabled:true});
   expect((await call(path,'POST',{})).runtimeConfig).toEqual(saved.runtimeConfig);
   const legacy=await request('/plugins/inspect','POST',await pack({...manifest,ui:{...manifest.ui,stage:'Demo'}}));

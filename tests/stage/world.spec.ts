@@ -55,9 +55,12 @@ it('unmounts the driving overlay without stopping the accepted turn, draft or pl
     await expect.poll(()=>model.requests.length,timing).toBe(1);
     const before=await call(session);
     expect(before.main.activeRun).toBeTruthy();
+    expect(await frame.getByText('世界状态已更新',{exact:true}).count()).toBe(0);
     await draft.fill('下一句');
     await draft.evaluate(el=>el.setAttribute('data-original','true'));
     await page.getByRole('button',{name:'会话面板',exact:true}).press('Enter');
+    await toggle.waitFor();
+    expect(await page.getByRole('switch',{name:'状态更新提示'}).count()).toBe(0);
     await toggle.press('Enter');
     await scene.waitFor({state:'detached'});
     expect((await call(session)).main.activeRun).toEqual(before.main.activeRun);
@@ -217,10 +220,9 @@ it('shows the story first and refreshes the original transaction only after sett
   expect(await notice.count()).toBe(0);
   const before=requests.filter(r=>r.path.includes('/runs/')).length;
   reply.release();
-  await notice.waitFor();
-  expect(await notice.count()).toBe(1);
   await expect.poll(async()=>(await read())[0]).toBe(400);
   await expect.poll(()=>frame.locator('[data-bag]').getAttribute('data-bag')).toBe('[10,true,"001"]');
+  expect(await notice.count()).toBe(0);
   expect(await draft.textContent()).toContain('next');
   expect(requests.filter(r=>r.path.includes('/runs/'))).toHaveLength(before);
   await page.reload();

@@ -18,7 +18,7 @@ export default function Edit(){
    await api.update(local,[{path:'hp',value:${hp}}])
    set('${label} '+(await api.query(local,['hp']))[0].value)
  }
- if(c.ui.components.length!==3||c.provider['sillyrealms/world'].worldId!=='demo'||['worldId','openingId','userCharacterId','characters','apiKey'].some(k=>k in c))throw Error('unexpected binding')
+ if(c.ui.components.length!==2||c.provider['sillyrealms/world'].worldId!=='demo'||['worldId','openingId','userCharacterId','characters','apiKey'].some(k=>k in c))throw Error('unexpected binding')
  return <button onClick={apply}>{label}</button>
 }`;
 it('lets both same-named components commit state while a model stream is held, with no inference dependencies',async()=>{
@@ -60,7 +60,7 @@ it('lets both same-named components commit state while a model stream is held, w
     }
     expect(requests.filter(r=>r.path===session+'/world/state/update')).toHaveLength(2);
     expect(requests.filter(r=>r.path.endsWith('/providers/components')).map(r=>JSON.parse(r.body!).components[0].id).sort())
-      .toEqual(['Edit','Edit','world-engine.state-notice']);
+      .toEqual(['Edit','Edit']);
     expect(requests.filter(r=>r.path.startsWith('/world-sessions'))).toHaveLength(0);
   }finally{model.release();}
   await expect.poll(async()=>(await call(session)).main.activeRun).toBeNull();

@@ -19,4 +19,4 @@ export type CredentialReply = { type: 'result'; id: number; value?: string | nul
 export type LaunchPhase='workspace'|'themes'|'plugins'|'preinstall'|'content'|'updates';
 export type Boot={update?:import('./app-update.js').UpdateBuild;type:'start';resources:string;root:string;token:string};
 export type Control=Boot|{type:'installerOpened';task:string}|import('./app-update.js').InstallFailure|CredentialReply|{type:'stop'};
-export type AndroidRequest={action:'session'}|{action:'uiVisible';generation:string;language:string}|{action:'saveWorld';world:string;kind:'original'|'export'};
+export type AndroidRequest={action:'session'}|{action:'uiVisible';generation:string;language:string}|{action:'saveWorld';world:string};

@@ -6,13 +6,13 @@ import {mediaType} from './media-type.js';
 import {validateMedia} from './validate.js';
 
 type Owner={ownerKind:'world'|'plugin';ownerId:string};
-type File={path:string};
+type File={path:string;verify?:()=>void};
 const prefix=(o:Owner)=>['uploads',o.ownerKind,Buffer.from(o.ownerId).toString('base64url')];
 function parts(path:string){
   try{return validatePackagePath(path,'assets').split('/');}catch{throw Error('INVALID_ASSET_PATH');}
 }
 export function assets(root:string,installed:(owner:Owner,relative:string)=>Promise<File>){
-  async function open(o:Owner,path:string) {
+  async function open(o:Owner,path:string):Promise<File> {
     const names=[...prefix(o),...parts(path)];
     let current=root;
     for(const [i,name] of names.entries()){
@@ -27,7 +27,9 @@ export function assets(root:string,installed:(owner:Owner,relative:string)=>Prom
     const path=parseSRAssetUri(uri,'assets');
     const file=await open(o,path);
     if((await lstat(file.path)).size>limit)throw Error('INVALID_MEDIA');
-    return {bytes:await readFile(file.path,{signal}),mimeType:mediaType(path)};
+    const bytes=await readFile(file.path,{signal});
+    file.verify?.();
+    return {bytes,mimeType:mediaType(path)};
   }
   async function write(o:Owner,path:string,body:AssetBody,signal:AbortSignal,check:()=>void){
     const destination=[...prefix(o),...parts(path)];

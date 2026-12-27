@@ -4,10 +4,15 @@
 /* One title line and compact actions share a fixed toolbar; the stage receives the freed space. */
 .topbar{height:var(--session-toolbar-height);min-height:var(--session-toolbar-height);flex:none;padding:1px var(--page-inset) 0;display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);border-bottom:1px solid var(--sidebar-edge);z-index:1}
 :global([data-desktop]) .topbar{
-  padding-left:max(var(--page-inset),var(--window-controls-left,0px));
-  padding-right:calc(var(--page-inset) + var(--window-controls-right,0px));
+  padding-left:var(--window-title-inset);gap:var(--space-2);
+  padding-right:calc(var(--window-action-inset) + var(--window-controls-right,0px));
   app-region:drag;user-select:none;
 }
+@media(min-width:761px){
+  :global([data-desktop]) .topbar{transition:padding-left var(--motion-layout) var(--ease-layout)}
+}
+:global([data-desktop]) .topbar [data-sidebar-toggle]{margin-left:calc(-1 * var(--window-toggle-space))}
+:global([data-desktop]) .topActions{--touch-target:var(--window-action-size)}
 :global([data-desktop]) [inert] .topbar,
 :global([data-desktop]) .topbar [data-sidebar-toggle],
 :global([data-desktop]) .topActions{app-region:no-drag}

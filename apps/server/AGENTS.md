@@ -2,7 +2,7 @@
 
 工作区初始化由 main 串联，SQLite 持有数据根锁，platform/initialization 管理首次快照和 initialization.json。已有库缺失记录时禁止重建待办。appearance 统一管理主题目录和内置权限，presets 保持 narrative 不可删除且不随模板覆盖，settings 保证默认引用有效。首次安装和手动安装共用业务校验。
 
-World Content 和 Presets 各自识别输入协议。世界目录按下载原件的协议、字节数和摘要校验。只接受当前定义，不推断版本或转换历史字段。
+World Content 和 Presets 各自识别输入协议。远程世界版本以本次下载的协议、字节数和摘要校验。只接受当前定义，不推断版本或转换历史字段。
 
 Agent 仅接收本次绑定的执行能力。Scope 不含连接凭据、存储写入口或业务配置。Provider 可通过宿主按来源绑定的能力准备上下文与本轮私有数据。受理前 Hook 和变量阶段已成功的轮次写入、通过接纳判断的上下文变更随正式受理一次提交。Hook 不干预主循环，正式历史记录器写入失败必须传播。模型和工具循环由 Pi 驱动。外部模块只使用公开的实际入口，禁止导入测试实现。
 
@@ -29,6 +29,8 @@ Sessions 单独拥有会话表和通用配置，按来源名取 JSON，不解释
 ## World
 
 世界的表与 SQL 归 world/store。world/sessions 组合建档、替换检查和删除，按公开操作读写 Sessions 与 Threads。world/library 不访问会话，world/state 不感知执行任务。世界来源通过 world/read 读取卡片与存档信息。轮次状态由 world/sessions 组合受限的 RunData 操作和 world/state 的纯校验函数，组合根向来源注入这些操作。世界内容变动不写会话活动时间。
+
+World Store 持有每个安装唯一的当前定义。World Content 只按显式安装 ID 与作品版本定位文件，负责同卷切换与还原。Library 在数据根持锁期间编排启动恢复和旧布局转换。版本目录不得代替数据库选择当前版本。跨异步边界交付文件前核对安装身份和修订。
 
 ## World Provider
 

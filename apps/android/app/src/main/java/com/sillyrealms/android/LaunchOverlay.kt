@@ -36,15 +36,19 @@ internal class LaunchOverlay(
     private var error: String? = null
     private var active = false
     private var staticOnly = false
-    var ending = false
-        private set
+    private var exiting = false
+    private var introComplete = false
+    private var onDismissed: (() -> Unit)? = null
+    val ending get() = exiting || onDismissed != null
+    private val introTimeout = Runnable { useStatic() }
+    private val exitTimeout = Runnable { finish() }
     private var sequence = 0
     private val started = SystemClock.uptimeMillis()
     private var revealAt = 0L
     private val base = context.getColor(R.color.sr_base)
     private val mark = ImageView(context).apply { setImageResource(R.drawable.sr_mark) }
-    private val reveal = Runnable { if (active && !ending) render() }
-    private val fallback = Runnable { if (page?.alpha == 0f && !ending) useStatic() }
+    private val reveal = Runnable { if (active && !exiting) render() }
+    private val fallback = Runnable { if (page?.alpha == 0f && !exiting) useStatic() }
 
     init {
         isClickable = true
@@ -63,7 +67,9 @@ internal class LaunchOverlay(
     fun foreground(value: Boolean) {
         active = value
         removeCallbacks(reveal)
-        if (ending) return
+        removeCallbacks(introTimeout)
+        removeCallbacks(fallback)
+        if (exiting) return
         if (active) {
             page?.onResume()
             if (page == null && !staticOnly) {
@@ -71,19 +77,25 @@ internal class LaunchOverlay(
                 if (revealAt == 0L) revealAt = now + if (restore) 600L else 0L
                 if (error != null) post(reveal) else postDelayed(reveal,(revealAt - now).coerceAtLeast(0))
             }
+            if (page?.alpha == 0f) postDelayed(fallback,3000)
         } else page?.onPause()
         send()
+        if (active) {
+            if (page?.alpha == 1f && !introComplete && error == null) postDelayed(introTimeout,3000)
+            dismissIfReady()
+        }
     }
 
     fun progress(next: String) {
-        if (ending || error != null || stages.indexOf(next) <= stages.indexOf(phase)) return
+        if (exiting || error != null || stages.indexOf(next) <= stages.indexOf(phase)) return
         phase = next
         send()
     }
 
     fun failure(kind: String) {
-        if (ending || error != null) return
+        if (exiting || error != null) return
         error = kind
+        removeCallbacks(introTimeout)
         cover()
         if (staticOnly) showRetry()
         else if (page == null && active) render()
@@ -92,7 +104,7 @@ internal class LaunchOverlay(
 
     private fun retryOnce() {
         val kind = error ?: return
-        if (ending || !active) return
+        if (exiting || !active) return
         error = null
         retry(kind)
     }
@@ -114,14 +126,14 @@ internal class LaunchOverlay(
         val channel = port ?: return
         val state = JSONObject().put("protocol",1).put("type",type).put("id",started)
             .put("seq",++sequence).put("mode",if (restore) "restore" else "launch")
-            .put("phase",phase).put("paused",!active).put("error",error)
+            .put("phase",phase).put("paused",!active || page?.alpha == 0f).put("error",error)
             .put("language",language.ifEmpty { Locale.getDefault().toLanguageTag() })
             .put("reducedMotion",!ValueAnimator.areAnimatorsEnabled())
         try { channel.postMessage(state.toString()) } catch (_: Exception) { useStatic() }
     }
 
     private fun render() {
-        if (page != null || staticOnly || ending) return
+        if (page != null || staticOnly || exiting) return
         cover()
         try {
             val loader = WebViewAssetLoader.Builder().addPathHandler("/splash/") { path ->
@@ -154,20 +166,31 @@ internal class LaunchOverlay(
                 }
             }
             WebViewCompat.addWebMessageListener(view, PORT, setOf(ORIGIN)) { v,msg,origin,top,reply ->
-                if (!top || page !== v || ending || origin.scheme != "https" || origin.encodedAuthority != "appassets.androidplatform.net" || v.url != URL)
+                if (!top || page !== v || origin.scheme != "https" || origin.encodedAuthority != "appassets.androidplatform.net" || v.url != URL)
                     return@addWebMessageListener
+                if (exiting) {
+                    if (msg.data == "dismissComplete") finish()
+                    return@addWebMessageListener
+                }
                 when (msg.data) {
                     "mounted" -> if (port == null) {
                         port = reply
                         send()
                         v.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
                             override fun onComplete(requestId: Long) {
-                                if (page !== v || ending) return
+                                if (page !== v || exiting) return
                                 removeCallbacks(fallback)
                                 mark.visibility = INVISIBLE
                                 v.alpha = 1f
+                                if (active && error == null) postDelayed(introTimeout,3000)
+                                send()
                             }
                         })
+                    }
+                    "introComplete" -> if (port != null && error == null && v.alpha == 1f) {
+                        introComplete = true
+                        removeCallbacks(introTimeout)
+                        dismissIfReady()
                     }
                     "retry" -> if (port != null) retryOnce()
                 }
@@ -183,10 +206,14 @@ internal class LaunchOverlay(
         staticOnly = true
         releasePage()
         cover()
-        if (error != null && !ending) showRetry()
+        if (exiting) finish()
+        else if (error != null) showRetry()
+        else dismissIfReady()
     }
 
     private fun releasePage() {
+        removeCallbacks(introTimeout)
+        removeCallbacks(exitTimeout)
         removeCallbacks(reveal)
         removeCallbacks(fallback)
         port = null
@@ -199,17 +226,36 @@ internal class LaunchOverlay(
 
     fun dismiss(complete: () -> Unit) {
         if (ending) return
-        ending = true
-        if (active && port != null && ValueAnimator.areAnimatorsEnabled()) {
-            send("dismiss")
-            animate().alpha(0f).setDuration(180).start()
-            postDelayed({ complete() },185)
-        } else complete()
+        onDismissed = complete
+        dismissIfReady()
+    }
+
+    private fun dismissIfReady() {
+        if (onDismissed == null || exiting || error != null || !active) return
+        // A fast reconnect should never reveal a restore page just to wait for it.
+        if (staticOnly || !ValueAnimator.areAnimatorsEnabled() || (restore && page?.alpha != 1f)) {
+            finish()
+            return
+        }
+        if (!introComplete) return
+        exiting = true
+        // Only the HTML layer fades. Its transparent pixels reveal the committed business page.
+        setBackgroundColor(Color.TRANSPARENT)
+        postDelayed(exitTimeout,1500)
+        send("dismiss")
+    }
+
+    private fun finish() {
+        val complete = onDismissed ?: return
+        exiting = true
+        onDismissed = null
+        removeCallbacks(exitTimeout)
+        complete()
     }
 
     fun dispose() {
-        ending = true
-        animate().cancel()
+        exiting = true
+        onDismissed = null
         releasePage()
         root.removeView(this)
     }

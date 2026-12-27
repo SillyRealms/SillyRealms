@@ -47,7 +47,7 @@ test('both packages share one page, identity and template changes propagate inde
   assert.throws(build,/Unsupported SVG/);
 });
 
-test('offline launch and recovery follow the latest host snapshot and expose only retry',async t=>{
+test('offline launch and recovery follow the latest host snapshot and allow retry on failure',async t=>{
   const dir=workspace(t);
   buildBranding('desktop',dir);
   const browser=await chromium.launch({...process.platform==='darwin'&&{channel:'chrome'}});
@@ -84,8 +84,52 @@ test('offline launch and recovery follow the latest host snapshot and expose onl
     }
     await send({seq:5,phase:'ready',error:'page'});
     await page.getByRole('button',{name:'重新加载'}).click({timeout:2000});
-    assert.deepEqual(await page.evaluate(()=>window.events),['mounted','retry']);
+    assert.deepEqual(await page.evaluate(()=>window.events.filter(event=>event!=='introComplete')),['mounted','retry']);
     await send({type:'dismiss',seq:6});
   }
   assert.deepEqual(errors,[]);
+});
+
+test('the rendered intro gates exit, pauses in background and never waits for pointer recovery',async t=>{
+  const dir=workspace(t);
+  buildBranding('desktop',dir);
+  const browser=await chromium.launch({...process.platform==='darwin'&&{channel:'chrome'}});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({reducedMotion:'no-preference'});
+  await page.addInitScript(()=>{
+    window.events=[];
+    window.SRLaunchPort={postMessage:name=>window.events.push({name,at:performance.now()})};
+  });
+  const config=JSON.parse(readFileSync('branding/splash/split-star/config.json','utf8'));
+  for (const mode of ['launch','restore','reduced']){
+    await page.goto(pathToFileURL(join(dir,'splash/index.html')).href);
+    const send=fields=>page.evaluate(snapshot=>{
+      const start=performance.now();
+      window.SRLaunchPort.onmessage({data:JSON.stringify(snapshot)});
+      return start;
+    },{id:4,protocol:1,phase:'ready',type:'state',language:'zh-CN',
+      mode:mode==='restore'?'restore':'launch',reducedMotion:mode==='reduced',...fields});
+    const events=()=>page.evaluate(()=>window.events);
+    const wait=name=>page.waitForFunction(n=>window.events.some(e=>e.name===n),name,{timeout:5000});
+    await send({seq:1,paused:true});
+    await page.waitForTimeout(100);
+    assert.deepEqual((await events()).map(e=>e.name),['mounted']);
+    const start=await send({seq:2,paused:false});
+    await wait('introComplete');
+    const intro=(await events())[1].at;
+    const expected=mode==='launch'?config.gatherMs:mode==='restore'?config.restoreMinMs:0;
+    assert.ok(intro-start>=expected-20);
+    if(mode==='launch'){
+      await page.mouse.move(600,320);
+      await page.mouse.move(680,360);
+    }
+    await send({seq:3,type:'dismiss'});
+    await wait('dismissComplete');
+    const result=await events();
+    assert.deepEqual(result.map(e=>e.name),['mounted','introComplete','dismissComplete']);
+    if(mode!=='reduced'){
+      assert.ok(result[2].at-intro>=config.progressCompleteMs+config.exitFadeMs-35);
+      assert.ok(result[2].at-intro<config.returnMs);
+    }
+  }
 });

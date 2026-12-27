@@ -57,7 +57,7 @@ android {
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "UPDATE_KEY", "\"\"")
-        versionCode = 6
+        versionCode = 7
         versionName = "0.1.2-beta"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DSR_NODE_HOME=${nodeSdk.get()}") } }

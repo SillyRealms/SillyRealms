@@ -25,36 +25,52 @@ function useWorldGallery(page: Page<WorldListItem> | null) {
   const [displayed, setDisplayed] = useState<Page<WorldListItem> | null>(null);
   const positions = useRef(new Map<HTMLElement, {left:number; top:number}>());
 
-  // Keep matching cards mounted across filter requests and measure before the grid reflows.
+  // Commit the pagination button with the cards so removing it cannot clamp scrollTop.
   useLayoutEffect(() => {
-    if (!page || !gallery.current) return;
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (const card of gallery.current.querySelectorAll<HTMLElement>('.sr-world-card')) {
-        positions.current.set(card, {left:card.offsetLeft, top:card.offsetTop});
-      }
-    }
-    // Commit the pagination button with the cards so removing it cannot clamp scrollTop.
-    setDisplayed(page);
+    if (page) setDisplayed(page);
   }, [page]);
 
   useLayoutEffect(() => {
-    const previous = positions.current;
-    positions.current = new Map();
-    if (!gallery.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const easing = getComputedStyle(gallery.current).getPropertyValue('--ease-standard');
-    let entering = 0;
-    for (const card of gallery.current.querySelectorAll<HTMLElement>('.sr-world-card')) {
-      const before = previous.get(card);
-      if (!before) {
-        card.animate([{opacity:0, translate:'0 8px'}, {opacity:1, translate:'none'}],
-          {duration:190, delay:Math.min(entering++, 4) * 24, easing, fill:'backwards'});
-        continue;
+    const grid = gallery.current;
+    if (!grid) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const easing = getComputedStyle(grid).getPropertyValue('--ease-standard');
+    const tracks = () => getComputedStyle(grid).gridTemplateColumns;
+    let columns = tracks();
+    const arrange = (animate: boolean) => {
+      const previous = positions.current;
+      const next = new Map<HTMLElement, {left:number; top:number}>();
+      // Offsets are relative to the grid. Moving the whole page needs no card animation.
+      for (const card of grid.querySelectorAll<HTMLElement>('.sr-world-card')) {
+        next.set(card, {left:card.offsetLeft, top:card.offsetTop});
       }
-      const dx = before.left - card.offsetLeft, dy = before.top - card.offsetTop;
-      if (dx || dy) {
-        card.animate([{translate:dx+'px '+dy+'px'}, {translate:'none'}], {duration:190, easing});
+      positions.current = next;
+      if (!animate || reduced.matches) return;
+      let entering = 0;
+      for (const [card, position] of next) {
+        const before = previous.get(card);
+        if (!before) {
+          card.animate([{opacity:0, translate:'0 8px'}, {opacity:1, translate:'none'}],
+            {duration:190, delay:Math.min(entering++, 4) * 24, easing, fill:'backwards'});
+          continue;
+        }
+        const dx = before.left - position.left, dy = before.top - position.top;
+        if (dx || dy) {
+          card.animate([{translate:dx+'px '+dy+'px'}, {translate:'none'}], {duration:190, easing});
+        }
       }
-    }
+    };
+    arrange(true);
+    const observer = new ResizeObserver(() => {
+      const current = tracks();
+      if (current === columns) return;
+      // A fluid mobile resize updates the baseline without animating every pixel.
+      const wrapped = current.split(' ').length !== columns.split(' ').length;
+      columns = current;
+      arrange(wrapped);
+    });
+    observer.observe(grid);
+    return () => observer.disconnect();
   }, [displayed]);
   return {gallery, displayed};
 }

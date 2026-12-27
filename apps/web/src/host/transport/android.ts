@@ -26,8 +26,8 @@ function invoke(request:AndroidRequest){
 }
 export const session=port?invoke({action:'session'}):undefined;
 export function save(path:string){
-  const match=/^\/worlds\/([^/]+)\/(original|export)$/.exec(path);
-  if(port&&match)return invoke({action:'saveWorld',world:decodeURIComponent(match[1]!),kind:match[2] as 'original'|'export'});
+  const match=/^\/worlds\/([^/]+)\/export$/.exec(path);
+  if(port&&match)return invoke({action:'saveWorld',world:decodeURIComponent(match[1]!)});
 }
 
 export function reportVisible(language:string){

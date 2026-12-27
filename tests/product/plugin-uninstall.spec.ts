@@ -60,8 +60,8 @@ it('confirms removal, warns before reusing data, and refuses to act on a replace
   await dialog.getByRole('button',{name:'本地 ZIP'}).click();
   await dialog.locator('input[type=file]').setInputFiles({name:'demo.zip',mimeType:'application/zip',buffer:await pack({...manifest,version:'2.1.0'})});
   await dialog.getByRole('button',{name:'下一步'}).click();
-  await dialog.getByText('此插件可访问同 ID 插件留下的设置和私有数据。').waitFor();
-  await dialog.getByText(/仅安装可信插件.*读写会话.*付费模型/).waitFor();
+  await dialog.getByText('免责声明',{exact:true}).waitFor();
+  expect(await dialog.locator('section p').count()).toBe(2);
   expect(await dialog.getByText('private theme').count()).toBe(0);
   if(process.env.SR_UNINSTALL_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_UNINSTALL_SHOTS+'/retained.png'});
   for(const width of [1280,375]){

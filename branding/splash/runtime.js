@@ -4,6 +4,15 @@ const port = window.SRLaunchPort;
 const steps = {opening:4, workspace:17, themes:34, plugins:49, preinstall:56, content:64, updates:77, ready:91};
 let state, scene, completed = false, timer, slowTimer, lastPaint = -Infinity;
 const stillMotion = () => reduced.matches || state?.reducedMotion;
+let introAt;
+function introComplete() {
+  if (introAt !== undefined || completed || state.error || state.paused) return;
+  introAt = performance.now();
+  port.postMessage('introComplete');
+}
+reduced.addEventListener('change', () => {
+  if (state && stillMotion()) introComplete();
+});
 const retry = $('retry');
 const label = $('label');
 const slow = document.createElement('small');
@@ -39,12 +48,27 @@ function receive(message) {
   if (completed || next.protocol !== 1 || !Number.isSafeInteger(next.seq) ||
       (state && (state.id !== next.id || next.seq <= state.seq))) return;
   if (next.type === 'dismiss') {
+    if (!state || state.error || introAt === undefined) return;
     completed = true;
     clearTimeout(timer);
     clearTimeout(slowTimer);
-    scene?.pause(true);
+    slow.hidden = true;
+    const finish = () => {
+      scene?.pause(true);
+      port.postMessage('dismissComplete');
+    };
+    if (!scene || stillMotion()) {
+      finish();
+      return;
+    }
+    const hold = state.mode === 'launch' ? CONFIG.introHoldMs - (performance.now() - introAt) : 0;
+    $('fill').style.transitionDuration = CONFIG.progressCompleteMs + 'ms';
     $('fill').style.width = '100%';
-    if (!stillMotion()) document.body.animate([{opacity:1},{opacity:0}], {duration:160,fill:'forwards'});
+    const fade = document.body.animate([{opacity:1},{opacity:0}], {
+      delay:Math.max(hold,CONFIG.progressCompleteMs), duration:CONFIG.exitFadeMs,
+      easing:'ease-in-out', fill:'forwards',
+    });
+    fade.finished.then(finish,finish);
     return;
   }
   if (state?.error && next.error !== state.error) return;
@@ -56,13 +80,14 @@ function receive(message) {
   if (first) {
     $('launch').dataset.mode = state.mode;
     try {
-      scene = createScene({mode:state.mode, $, reduced, stillMotion, MARK, CONFIG, BRAND});
+      scene = createScene({mode:state.mode, $, reduced, stillMotion, MARK, CONFIG, BRAND, introComplete});
     } catch {
       $('launch').dataset.static = 'true';
     }
     slowTimer = setTimeout(() => {slow.hidden = !!state.error},8000);
   }
   scene?.pause(paused);
+  if (!scene || stillMotion()) introComplete();
   if (state.reducedMotion) $('fill').style.transition = 'none';
   clearTimeout(timer);
   const wait = paused ? 0 : 250 - (performance.now() - lastPaint);

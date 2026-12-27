@@ -6,8 +6,19 @@ export function createWorldRead({transaction,saves,worlds}:WorldStore,root:strin
   return {presentation(id:string){
     const data=worlds.presentation(id);
     return {...data,ui:worldUI.nullable().parse(data.ui)};
-  },style:files.style,revision:worlds.revision,ui:worlds.ui,
-    components:(worldId:string,ids:readonly string[])=>files.components(worldId,worlds.ui(worldId),ids),
+  },revision:worlds.revision,ui:worlds.ui,
+    async style(id:string,uri:string){
+      const target=worlds.installed(id);
+      const result=await files.style(target,uri);
+      worlds.verify(target);
+      return result;
+    },
+    async components(id:string,ids:readonly string[]){
+      const target=worlds.installed(id);
+      const result=await files.components(target,worlds.ui(id),ids);
+      worlds.verify(target);
+      return result;
+    },
     capture({worldId,sessionId,userCharacterId,openingId}:WorldTarget){
       return transaction(()=>{
         const {data}=worlds.content(worldId);

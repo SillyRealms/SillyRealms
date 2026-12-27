@@ -36,7 +36,7 @@ it('applies packaged CSS to the platform layout and shares unlisted assets with 
   expect(await frame.locator('.frame-composer').evaluate(e=>e.ownerDocument.defaultView!.getComputedStyle(e).borderRadius)).not.toBe('31px');
   await expect.poll(()=>frame.getByAltText('shared').evaluate(e=>Reflect.get(e,'naturalWidth'))).toBe(1);
   expect(requests.filter(r=>r.path.endsWith('/components')).map(r=>JSON.parse(r.body!).components[0].id).sort())
-    .toEqual(['Art','world-engine.state-notice']);
+    .toEqual(['Art']);
   expect(errors).toEqual([]);
 },30000);
 

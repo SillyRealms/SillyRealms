@@ -3,8 +3,8 @@ import {client} from '../../client/request.js';
 import {i18n} from '../../../ui/i18n/instance.js';
 import type {WorldDetail} from './api/worlds.js';
 
-export async function downloadWorld(world:Pick<WorldDetail,'id'|'name'>,kind:'export'|'original'){
-  const path='/worlds/'+segment(world.id)+'/'+kind;
+export async function downloadWorld(world:Pick<WorldDetail,'id'|'name'>){
+  const path='/worlds/'+segment(world.id)+'/export';
   const native=client.save(path);
   if(native)return native;
   const response=await client.request(path);
@@ -14,7 +14,7 @@ export async function downloadWorld(world:Pick<WorldDetail,'id'|'name'>,kind:'ex
   }
   const blob=await response.blob();
   // A separate API origin may not expose Content-Disposition.
-  let name=world.name+(blob.type.includes('json')?'.json':'.zip');
+  let name=world.name+'.zip';
   const disposition=response.headers.get('Content-Disposition')??'';
   const encoded=/filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
   if(encoded){

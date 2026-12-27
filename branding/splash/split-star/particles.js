@@ -1,4 +1,4 @@
-export function createScene({mode, $, reduced, stillMotion, MARK, CONFIG, BRAND}) {
+export function createScene({mode, $, reduced, stillMotion, MARK, CONFIG, BRAND, introComplete}) {
   const field=$('field').getContext('2d'), sky=$('sky').getContext('2d');
   const tau=Math.PI*2, clamp=x=>Math.min(1,Math.max(0,x));
   const smooth=x=>x*x*(3-2*x);
@@ -6,7 +6,7 @@ export function createScene({mode, $, reduced, stillMotion, MARK, CONFIG, BRAND}
     return () => {seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
   }
   let offsetX=0,offsetY=0,w,h,dpr,cx,cy,mw,mh,radius,scatterDistance,points=[],atlas,prev;
-  let elapsed=0,last=0,raf=0,paused=false;
+  let elapsed=0,last=0,raf=0,paused=false,reported=false;
   const restore=mode==="restore";
   let mask,pending=[],fullFrame=true,pad=0;
   const colors=[BRAND.color];
@@ -208,6 +208,11 @@ export function createScene({mode, $, reduced, stillMotion, MARK, CONFIG, BRAND}
     if(last&&now-last<31&&(w/h<.8||matchMedia("(pointer:coarse)").matches)){raf=requestAnimationFrame(tick);return}
     const dt=last?Math.max(0,now-last):0;
     last=now;elapsed+=dt;draw(dt);
+    // Report the rendered intro once. Pointer scatter and idle drift continue independently.
+    if(!reported&&points&&elapsed>=(restore?CONFIG.restoreMinMs:CONFIG.gatherMs)){
+      reported=true;
+      introComplete();
+    }
     raf=requestAnimationFrame(tick);
   }
   function run(){

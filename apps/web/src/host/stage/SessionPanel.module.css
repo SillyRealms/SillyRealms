@@ -34,9 +34,13 @@
 }
 .handle{position:absolute;left:0;inset-block:0;width:6px;cursor:col-resize;touch-action:none}
 .handle:hover,.handle:focus-visible{background:var(--stroke-strong)}
+/* An overlay may leave only 48px of the main toolbar visible. */
+:global([data-desktop=mac]) .panel[data-overlay=true] .header{
+  padding-left:max(var(--space-4),calc(var(--window-controls-left,0px) + var(--session-panel-width) - 100vw));
+}
 /* The Windows title-bar controls occupy the top-right corner. */
 :global([data-desktop=windows]) .panel{container-type:inline-size}
-:global([data-desktop=windows]) .header{padding-right:calc(var(--space-3) + var(--window-controls-right,0px))}
+:global([data-desktop]) .header{--touch-target:var(--window-action-size);padding-right:calc(var(--window-action-inset) + var(--window-controls-right,0px))}
 @container (max-width:420px){
   :global([data-desktop=windows]) .header{margin-top:var(--window-bar-height);padding-right:var(--space-3)}
 }

@@ -1,11 +1,10 @@
-import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type MouseEvent} from 'react';
 import {NavLink,Outlet,useLocation,useMatch,useNavigationType} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
-import {BookOpen,Box,Layers3,Puzzle,PanelLeft,Settings} from 'lucide-react';
+import {BookOpen,Box,Layers3,Puzzle,Settings} from 'lucide-react';
 import {BrandWordmark} from '../../ui/index.js';
 import {trapTab} from '../../ui/components/ui/focus-navigation.js';
-import {IconButton} from '../../ui/components/ui/Button.js';
-import type {SidebarControls} from '../../ui/components/ui/SidebarToggle.js';
+import {SidebarToggle} from '../../ui/components/ui/SidebarToggle.js';
 import {useManagement} from '../controls/management/ManagementData.js';
 import {SidebarSessions} from './SidebarSessions.js';
 import {useDrawerGesture} from './useDrawerGesture.js';
@@ -13,8 +12,7 @@ import styles from './AppShell.module.css';
 
 const minWidth=208;
 // Both macOS architectures and Windows use the same staged Web bundle.
-const desktopPlatform=import.meta.env.VITE_SR_DESKTOP==='true'
- ? (navigator.userAgent.includes('Macintosh')?'mac':'windows') : undefined;
+const desktopPlatform=globalThis.window?.SRDesktopLaunch?.platform;
 const navItems=[{path:'/worlds',label:'worlds',Icon:BookOpen},{path:'/models',label:'models',Icon:Box},{path:'/presets',label:'presets:title',Icon:Layers3},{path:'/plugins',label:'plugins',Icon:Puzzle}];
 function read(key:string){try{return localStorage.getItem(key);}catch{return null;}}
 function save(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* In-memory preferences still work. */}}
@@ -41,7 +39,27 @@ export function AppShell(){
  const sessionEntry=sessionDetail&&navigationType!=='POP'?key:null;
  const shell=useRef<HTMLDivElement>(null);
  useDrawerGesture(shell,narrow&&!sessionDetail,drawer,width,pathname,setDrawer);
- const separateWindowBar=desktopPlatform&&!sessionDetail;
+ const sidebarHasToggle=!!desktopPlatform&&shown;
+ const controls={shown,toggle};
+ // Keep the session list visible while the sidebar slides out, without loading it on a collapsed start.
+ const [keepSessions,setKeepSessions]=useState(false);
+ useLayoutEffect(()=>{
+  if(!desktopPlatform)return;
+  if(shown){setKeepSessions(true);return;}
+  const target=narrow?sidebar.current:shell.current;
+  const transition=target?.getAnimations().find(a=>a instanceof CSSTransition&&a.transitionProperty===(narrow?'transform':'grid-template-columns'));
+  if(!transition){setKeepSessions(false);return;}
+  let current=true;
+  const release=()=>{if(current)setKeepSessions(false);};
+  void transition.finished.then(release,release);
+  return ()=>{current=false;};
+ },[shown,narrow]);
+ const focusToggle=useRef(false);
+ useLayoutEffect(()=>{
+  if(!focusToggle.current)return;
+  focusToggle.current=false;
+  shell.current?.querySelector<HTMLButtonElement>('[data-sidebar-toggle]')?.focus({preventScroll:true});
+ },[shown]);
  useEffect(()=>{const resize=()=>setViewport(window.innerWidth);window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
  useEffect(()=>{setDrawer(false);},[pathname,narrow]);
  // Each in-app entry, including a repeat click on the current session, closes once.
@@ -60,7 +78,8 @@ export function AppShell(){
   window.addEventListener('keydown',key);
   return ()=>window.removeEventListener('keydown',key);
  },[drawer,narrow]);
- function toggle(){
+ function toggle(event:MouseEvent<HTMLButtonElement>){
+  focusToggle.current=!!desktopPlatform&&event.detail===0;
   if(narrow)setDrawer(!drawer);
   else{
    setCollapsed(!collapsed);save('sr.next.sidebar',collapsed?'expanded':'collapsed');
@@ -72,10 +91,11 @@ export function AppShell(){
   <aside ref={sidebar} id="sr-sidebar" className={styles.sidebar} inert={!shown} aria-label={t('navigation')} role={narrow&&drawer?'dialog':undefined} aria-modal={narrow&&drawer||undefined}
    onClick={e=>{if(narrow&&(e.target as Element).closest('a[href]'))setDrawer(false);}}>
    <header>
+    {sidebarHasToggle&&<SidebarToggle controls={controls}/>}
     <strong className={styles.brand}><BrandWordmark/></strong>
    </header>
    <nav>{navItems.map(({path,label,Icon})=><NavLink key={path} to={path} onClick={()=>setDrawer(false)}><Icon size={17}/>{t(label)}</NavLink>)}</nav>
-   {shown&&<SidebarSessions/>}
+   {(shown||keepSessions)&&<SidebarSessions/>}
    <NavLink className={styles.settings!} aria-label={available?t('settings')+' · '+t('settings:newVersion'):undefined} to="/settings" onClick={()=>setDrawer(false)}><Settings size={17}/><span>{t('settings')}{available&&<i aria-hidden="true" className={styles.updateDot}/>}</span></NavLink>
    <div role="separator" aria-controls="sr-sidebar" aria-orientation="vertical" aria-label={t('sidebarWidth')} aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth} tabIndex={0} className={styles.handle}
     onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);}}
@@ -84,11 +104,7 @@ export function AppShell(){
     onKeyDown={e=>{const steps:Record<string,number>={Home:minWidth,End:maxWidth,ArrowLeft:width-8,ArrowRight:width+8};if(e.key in steps){e.preventDefault();const next=bounded(steps[e.key]!);setPreferred(next);save('sr.next.sidebar-width',String(next));}}}/>
   </aside>
   <div className={styles.canvas} inert={narrow&&drawer}>
-   {separateWindowBar&&<div className={styles.windowBar}>
-    <IconButton data-sidebar-toggle aria-label={t(shown?'collapseSidebar':'openNavigation')} aria-controls="sr-sidebar" aria-expanded={shown}
-     onClick={toggle}><PanelLeft aria-hidden="true" strokeWidth={1.6} size={19}/></IconButton>
-   </div>}
-   <main id="main-content" className={styles.main} tabIndex={-1}><Outlet context={separateWindowBar?null:{shown,toggle} satisfies SidebarControls}/></main>
+   <main id="main-content" className={styles.main} tabIndex={-1}><Outlet context={sidebarHasToggle?null:controls}/></main>
   </div>
  </div>;
 }

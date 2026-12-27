@@ -92,6 +92,7 @@ export async function compose(options:Launch,adapters:Adapters={},includeWorld=t
     const {library,saves}=createWorldSessions(store,root,{sessions,threads,defaults:settings.get,
       requireAvailable:presets.requireAvailable,
       existingModelId:models.existingModelId,publish:hub.publish},undefined,id=>tasks.finish('worlds',id));
+    await library.initializeFiles();
     const state=createState(store,stateNotifications(store,hub.deliver));
     const styles=appearance(root,workspace.themes);
     progress?.('plugins');

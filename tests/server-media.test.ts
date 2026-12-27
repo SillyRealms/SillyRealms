@@ -185,3 +185,26 @@ test('style imports are scoped, invalid styles leave previous values and default
   await call('/markdown-styles/reader','DELETE');
   expect((await call('/markdown-styles')).items).toHaveLength(0);
 });
+
+test('world asset URLs follow the database release through downgrade and same-version replacement',async()=>{
+  const {call,request}=await service();
+  async function install(version:string,content:string){
+    const data=card('versioned'),zip=new ZipFile();
+    data.data.publication.release.version=version;
+    zip.addBuffer(Buffer.from(JSON.stringify(data)),'world.json');
+    zip.addBuffer(Buffer.from(content),'assets/example.txt');
+    zip.end();
+    const bytes=await buffer(zip.outputStream);
+    const {conflict}=await call('/worlds/import','POST',bytes);
+    if(conflict){
+      const choice={action:'replace',token:conflict.token,targetId:'versioned'};
+      await call('/worlds/import?decision='+encodeURIComponent(JSON.stringify(choice)),'POST',bytes);
+    }
+    const response=await request('/assets/worlds/versioned/assets/example.txt');
+    expect(await response.text()).toBe(content);
+    expect((await request('/assets/worlds/versioned/2.0.0/assets/example.txt')).ok).toBe(false);
+  }
+  await install('2.0.0','higher');
+  await install('1.0.0','current');
+  await install('1.0.0','replaced');
+});

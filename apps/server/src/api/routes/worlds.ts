@@ -53,16 +53,11 @@ export function worldRoutes(api:Hono,access:Access,world:Omit<World['library'],'
     const allowed=await access.scope(c,()=>candidates(wid));
     return ok({count:allowed?.size??world.get(wid).sessionCount});
   });
-  async function attachment(req:Request,wid:string,path:string,dispose?:()=>Promise<void>){
-    const name=world.get(wid).name+(path.endsWith('.json')?'.json':'.zip');
-    const file=await fileResponse(req,path,dispose);
-    file.headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(name));
-    return file;
-  }
-  api.get(one+'/original',async c=>attachment(c.req.raw,id(c),(await world.original(id(c))).path));
   api.get(one+'/export',async c=>{
-    const {path,dispose}=await world.export(id(c));
-    return attachment(c.req.raw,id(c),path,dispose);
+    const {path,dispose,name}=await world.export(id(c));
+    const file=await fileResponse(c.req.raw,path,dispose);
+    file.headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(name+'.zip'));
+    return file;
   });
   api.get(one+'/ui/component-sources',async c=>ok(await components(id(c),z.array(z.string()).parse(c.req.queries('id')))));
   api.get(one+'/versions',c=>ok(world.versions.get(id(c))));

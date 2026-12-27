@@ -39,13 +39,25 @@ it('restores independent story switches per session without saving width changes
     await expect.poll(()=>aside.getAttribute('aria-expanded')).toBe(String(asideOpen));
     expect(await after.getAttribute('aria-expanded')).toBe(String(afterOpen));
   }
+  async function checkTooltips(){
+    const tip=frame.getByRole('tooltip');
+    for(const [button,label] of [[aside,'伴随栏'],[after,'附属区']] as const){
+      await button.hover();
+      await tip.waitFor();
+      expect(await tip.innerText()).toBe(label);
+      await page.mouse.move(0,0);
+      await tip.waitFor({state:'hidden'});
+    }
+  }
   const writes=()=>requests.filter(r=>r.method==='PATCH'&&r.path===session).map(r=>JSON.parse(r.body!));
   await enter(sessionId);
   await check(false,true);
+  await checkTooltips();
   expect(writes()).toEqual([]);
   await aside.click();
   await after.click();
   await check(true,false);
+  await checkTooltips();
   await expect.poll(()=>call(session+'/ui/prepare','POST',{})).toMatchObject({storyRunAsideExpanded:true,storyAfterExpanded:false});
   await page.setViewportSize({width:375,height:780});
   await expect.poll(()=>frame.locator('.stage-reading').getAttribute('data-aside')).toBe('narrow');
@@ -285,9 +297,9 @@ it('renders a world companion alone and preserves the left column as sidebars re
 },40000);
 
 it.each([
-  ['en','Show story companion','Hide story companion'],
-  ['ja','物語サイド欄を開く','物語サイド欄を閉じる']
-])('keeps long tabs local and isolates failures across turns in %s',async(locale,show,hide)=>{
+  ['en','Story companion'],
+  ['ja','サイド欄']
+])('keeps long tabs local and isolates failures across turns in %s',async(locale,label)=>{
   const {page,frame,setup,call,webOrigin,errors}=await browser(['ok'],true,resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
@@ -316,7 +328,7 @@ it.each([
   }));
   await page.goto(webOrigin+'/?sessionId='+sessionId);
   const turns=frame.locator('.sr-turn'),first=turns.first(),last=turns.last();
-  await frame.getByRole('button',{name:show,exact:true}).click();
+  await frame.getByRole('button',{name:label,exact:true,expanded:false}).click();
   await last.getByText('New turn').waitFor();
   await first.locator('.stage-aside [role=alert]').waitFor();
   const tabs=last.getByRole('tab');
@@ -332,15 +344,15 @@ it.each([
     const reader=el.closest('.sr-reading-scroll')!;
     return rect.left>=strip.left-1&&rect.right<=strip.right+1&&reader.scrollWidth<=reader.clientWidth;
   })).toBe(true);
-  await frame.getByRole('button',{name:hide,exact:true}).click();
-  await frame.getByRole('button',{name:show,exact:true}).press('Space');
+  await frame.getByRole('button',{name:label,exact:true,expanded:true}).click();
+  await frame.getByRole('button',{name:label,exact:true,expanded:false}).press('Space');
   await tabs.last().waitFor();
   expect(await tabs.last().getAttribute('aria-selected')).toBe('true');
   // The first open also reads as true while the close and reopen are still queued.
   await expect.poll(()=>saved).toEqual([true,false,true]);
   await expect.poll(async()=>(await call('/sessions/'+sessionId+'/ui/prepare','POST',{})).storyRunAsideExpanded).toBe(true);
   await page.reload();
-  await frame.getByRole('button',{name:hide,exact:true}).waitFor();
+  await frame.getByRole('button',{name:label,exact:true,expanded:true}).waitFor();
   await last.getByText('Info',{exact:true}).waitFor();
   expect(await tabs.last().getAttribute('aria-selected')).toBe('true');
   expect(errors).toEqual([]);

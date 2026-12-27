@@ -42,9 +42,9 @@ export function WorldActions({world,onSaved,onShowVersions}:{world:WorldDetail;o
   try{await loadSessionCount();}
   finally{pending.current=false;setBusy(false);}
  }
- const download=async(kind:'export'|'original')=>{
+ const download=async()=>{
   if(pending.current)return;pending.current=true;setBusy(true);
-  try{await downloadWorld(world,kind);}catch(reason){notify({error:reason instanceof Error?reason:t('downloadFailed')});}
+  try{await downloadWorld(world);}catch(reason){notify({error:reason instanceof Error?reason:t('downloadFailed')});}
   finally{pending.current=false;setBusy(false);}
  };
  const remove=async()=>{
@@ -64,8 +64,7 @@ export function WorldActions({world,onSaved,onShowVersions}:{world:WorldDetail;o
  return <><Menu context="world" label={t('moreWorldActions')} disabled={busy} items={[
    {label:t('editNameAndTags'),onSelect:()=>setEditing(true)},
    {label:t('publication.versions'),onSelect:onShowVersions},
-   {label:t('exportWorld'),onSelect:()=>void download('export')},
-   {label:t('downloadOriginalFile'),onSelect:()=>void download('original')},
+   {label:t('exportWorld'),onSelect:()=>void download()},
    {label:t('deleteWorld'),danger:true,separatorBefore:true,onSelect:()=>void openConfirmation()}
   ]}/>
   {editing&&<Modal title={t('nameAndTags')} onClose={()=>setEditing(false)}><WorldMetadataForm world={world} onSaved={item=>{onSaved(item);setEditing(false);}}/></Modal>}

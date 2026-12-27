@@ -8,6 +8,10 @@ import {completedPack,manifest,pack} from '../fixtures/plugins/index.js';
 async function checkReview(dialog:Locator,source:'local'|'github',incoming:string,installed?:string){
   const badge=dialog.locator('strong + [data-source='+source+']');
   await badge.waitFor();
+  const disclaimer=dialog.locator('section');
+  expect(await disclaimer.count()).toBe(1);
+  expect(await disclaimer.locator('p').count()).toBe(2);
+  expect(await disclaimer.evaluate(el=>el.ownerDocument.defaultView!.getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
   expect(await dialog.locator('[data-source]').count()).toBe(1);
   expect(await dialog.locator('dd [data-source]').count()).toBe(0);
   const versions=[...installed?['v'+installed]:[],'v'+incoming];
@@ -32,7 +36,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
   const address=dialog.getByLabel('仓库地址');
   const current=async()=>(await call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
   const confirmOverwrite=async()=>{
-    await dialog.getByText('将重装相同版本并替换现有文件。').waitFor();
+    await dialog.getByText('免责声明',{exact:true}).waitFor();
     const before=await current();
     await dialog.getByRole('button',{name:'确认重装'}).click();
     await dialog.waitFor({state:'detached'});
@@ -45,6 +49,8 @@ it('opens the GitHub review before publication, preserves the selected target, a
       ...installed?['当前版本']:[],'版本','能力','说明',
     ]);
     await checkReview(dialog,'github',state.version,installed);
+    await dialog.getByText('免责声明',{exact:true}).waitFor();
+    await dialog.getByText(/SillyRealms .*损失承担责任/).waitFor();
     expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['设置页']);
     expect(await dialog.getByText(state.sha.slice(0,8),{exact:false}).count()).toBe(0);
   };
@@ -81,7 +87,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
     allowCheck();allowDownload();
     state.delay=undefined;state.beforeDownload=undefined;
   }
-  await dialog.getByText('安装风险',{exact:true}).waitFor();
+  await dialog.getByText('免责声明',{exact:true}).waitFor();
   await dialog.getByText(state.notes).waitFor();
   expect((await call('/plugins')).items).toHaveLength(initial);
   expect(await dialog.locator('button:focus').count()).toBe(0);
@@ -150,8 +156,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
     await dialog.getByRole('button',{name:'下一步'}).click();
   };
   await upload('0.9.0-beta.1');
-  await dialog.getByText('即将降级，旧版本可能无法读取新版数据。').waitFor();
-  await dialog.getByText('安装来源将改变，请核对新来源及作者。').waitFor();
+  await dialog.getByRole('button',{name:'确认换源覆盖'}).waitFor();
   expect(await dialog.locator('dt').allTextContents()).toEqual(['当前版本','版本','能力']);
   await checkReview(dialog,'local','0.9.0-beta.1','1.0.0');
   expect(await dialog.getByText('memory.zip').count()).toBe(0);
@@ -180,7 +185,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
   expect(errors).toEqual([]);
 },30000);
 
-it('keeps the general risk notice without an extra cost line for completion hooks',async()=>{
+it('shows only the highlighted disclaimer for completion hooks',async()=>{
   const {page,webOrigin}=await browser([]);
   await page.goto(webOrigin+'/#/plugins');
   await page.getByRole('button',{name:'安装插件',exact:true}).click();
@@ -189,11 +194,12 @@ it('keeps the general risk notice without an extra cost line for completion hook
   const buffer=await completedPack('demo/events','');
   await dialog.locator('input[type=file]').setInputFiles({name:'events.zip',mimeType:'application/zip',buffer});
   await dialog.getByRole('button',{name:'下一步'}).click();
-  await dialog.getByText('安装风险',{exact:true}).waitFor();
+  await dialog.getByText('免责声明',{exact:true}).waitFor();
   expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','能力']);
   expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['Hook']);
   expect(await dialog.locator('section p').allTextContents().then(rows=>rows.map(row=>row.trim()))).toEqual([
-    '仅安装可信插件。插件可执行代码、读写会话并调用付费模型。','安装后，所有预设默认启用此插件。',
+    '第三方插件可能存在安全隐患及不可预期的副作用，包括但不限于数据泄露、数据损坏及额外的模型调用费用。',
+    '请在安装前确认插件来源可信。SillyRealms 不对第三方插件的安全性及可靠性作出保证，亦不对使用第三方插件造成的损失承担责任。',
   ]);
 },20000);
 
@@ -266,6 +272,11 @@ it.each([
   await dialog.locator('input[type=file]').setInputFiles({name:'release.zip',mimeType:'application/zip',buffer});
   await dialog.getByRole('button',{name:next,exact:true}).click();
   await checkReview(dialog,'local',manifest.version);
+  await dialog.getByText(locale==='en'?'Disclaimer':'免責事項',{exact:true}).waitFor();
+  const liability=dialog.getByText(locale==='en'?/accepts no liability/:/責任を負いません/);
+  await dialog.locator('[data-modal-body]').evaluate(body=>body.scrollTop=body.scrollHeight);
+  const text=await liability.boundingBox(),footer=await dialog.locator('footer').boundingBox();
+  expect(text!.y+text!.height).toBeLessThan(footer!.y);
   expect(await dialog.getByTitle(plugin.name).evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   if(process.env.SR_INSTALL_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_INSTALL_SHOTS+'/review-'+locale+'.png'});

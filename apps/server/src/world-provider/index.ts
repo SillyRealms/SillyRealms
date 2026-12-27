@@ -8,7 +8,7 @@ import {mention} from './mention.js';
 import {reader,description} from './read-materials.js';
 import {narrative,settlement,type RunState} from './run-state.js';
 import {project} from './variables.js';
-import {components,presentation} from './ui.js';
+import {presentation} from './ui.js';
 
 function binding({sessionId,runtimeConfig}:Target){
   const {worldId,userCharacterId,openingId}=runtimeConfig.provider[worldProviderId]??{};
@@ -53,7 +53,7 @@ export function createWorldSource({read,runState,languageName,instance,locale}:{
       signal.throwIfAborted();
       const data=binding(target);
       if(!data)throw Error('WORLD_UNAVAILABLE');
-      return components(read,data.worldId,requested);
+      return read.components(data.worldId,requested.map(item=>item.id));
     },
     bind(target,{need,signal,mode,threadId,runData}){
       signal.throwIfAborted();

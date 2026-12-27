@@ -4,7 +4,7 @@
 
 - 分享作品请参考[作者文档](docs/authoring.md)与[发行内容](distribution/README.md)，说明体验入口、版本、所需能力和素材授权。
 - [反馈问题](https://github.com/SillyRealms/SillyRealms/issues)时请说明系统、应用版本、复现步骤、预期与实际结果。请先清除密钥、个人存档和观测正文中的敏感内容。
-- 按[本地开发](#本地开发)启动项目。修改前了解[模块边界](docs/architecture.md)，为行为变化增加回归测试，按[检查命令](#本地检查)验证。涉及平台构建时另见[原生验收](docs/release/cutover.md)。
+- 按[本地开发](#本地开发)启动项目。修改前了解[模块边界](docs/architecture.md)，为行为变化增加回归测试，按[检查命令](#本地检查)验证。涉及平台构建时另见[原生验收](docs/release/cutover.md#本地原生验收)。
 
 ## 代码贡献与签署
 
@@ -53,7 +53,7 @@ pnpm test:release
 ## 相关资料
 
 - [玩家流程](docs/product.md) · [维护与模块边界](docs/architecture.md) · [插件与世界卡](docs/authoring.md)
-- [验证矩阵](docs/release/matrix.md) · [限制](docs/release/limitations.md) · [构建与交付](docs/release/cutover.md) · [恢复](docs/recovery.md)
+- [发布规范](docs/release/README.md) · [验证矩阵](docs/release/matrix.md) · [限制](docs/release/limitations.md) · [构建与交付](docs/release/cutover.md) · [恢复](docs/recovery.md)
 - [测试索引](tests/scenarios.md) · [发行内容来源](distribution/README.md)
 
 [社区承诺](docs/community-promise.md) · [创作者权益](docs/creator-rights.md) · [许可问答](docs/licensing-faq.md) · [品牌使用](TRADEMARK.md)

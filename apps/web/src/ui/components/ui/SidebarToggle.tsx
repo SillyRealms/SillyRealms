@@ -9,8 +9,9 @@ export type SidebarControls = {
   toggle: MouseEventHandler<HTMLButtonElement>;
 };
 
-export function SidebarToggle({ className }: { className?: string }) {
-  const sidebar = useOutletContext<SidebarControls | null>();
+export function SidebarToggle({ className, controls }: { className?: string; controls?: SidebarControls }) {
+  const context = useOutletContext<SidebarControls | null>();
+  const sidebar = controls ?? context;
   const { t } = useTranslation('common');
   if (!sidebar) return null;
 

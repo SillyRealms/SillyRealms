@@ -154,7 +154,7 @@ test('consumer losing response in a tool run can read it from thread without ano
   expect(mock.requests).toHaveLength(2);
   expect((await call(session+'/threads/main/usage')).totalTokens).toBe(24);
 },10000);
-test('management operations retain revisions, availability, ownership, and unmodified originals',async()=>{
+test('management operations retain revisions, availability, ownership, and a single current-version export',async()=>{
   const {setup,request,call}=await service();
   const {session,sessionId,modelConfigId}=await setup();
   const def='/agent-definitions',story=def+'/items/narrative';
@@ -177,8 +177,7 @@ test('management operations retain revisions, availability, ownership, and unmod
   expect((await call('/world-sessions/'+sessionId)).sessionId).toBe(sessionId);
   const entry=await call('/worlds/demo');
   await call('/worlds/demo','PATCH',{name:'changed',expectedRevision:entry.revision});
-  const original=await request('/worlds/demo/original');
-  expect(JSON.parse(await original.text()).data.name).toBe('demo');
+  expect((await request('/worlds/demo/original')).status).toBe(404);
   const zip=Buffer.from(await (await request('/worlds/demo/export')).arrayBuffer());
   expect(zip.toString('ascii',0,2)).toBe('PK');
   expect((await request(session,'PATCH',{stage:{kind:'world'}})).status).toBe(400);

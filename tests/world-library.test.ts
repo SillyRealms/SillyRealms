@@ -26,7 +26,7 @@ it('requires the shared slot shape and rejects legacy world UI fields',()=>{
   expect(()=>parse({slots:[{...slot,description:'Root'}]})).toThrow();
   expect(()=>parse({slots:[{...slot,component:'Missing'}]})).toThrow();
 });
-it('stages author folders, streams originals, validates declared dependencies and rejects linked assets',async()=>{
+it('stages author folders, exports their installed content, validates declared dependencies and rejects linked assets',async()=>{
   const {root,library,read}=await world();
   const directory=join(root,'author');
   await mkdir(join(directory,'components'),{recursive:true});
@@ -62,7 +62,7 @@ it('manages tags, literal search, conflict freshness, clean copy export and conf
   library.patch('demo',{expectedRevision:1,name:'Modified',tags:['A','C'],coverMosaicEnabled:true});
   expect(()=>library.patch('demo',{name:'Old',expectedRevision:1})).toThrow('WORLD_CONFLICT');
   expect(library.details('demo').extensions?.custom).toBe(1);
-  expect(await readFile((await library.original('demo')).path)).toEqual(src.bytes);
+  expect(await readFile(join(root,'worlds','demo','1.0.0','world.json'))).toEqual(src.bytes);
   const renewed=await conflict(library.import(src,{action:'copy',token}));
   expect(renewed.token).not.toBe(token);
   const copy=await library.import(src,{action:'copy',token:renewed.token});
@@ -77,7 +77,7 @@ it('manages tags, literal search, conflict freshness, clean copy export and conf
     expect(data.state?.global?.[0]?.value).toBe(false);
     expect(data.id).toBe(id);
     if(id===copy.id)expect(data.publication.updateUrl).toBeUndefined();
-    else expect(data).toMatchObject({name:'Modified',tags:['A','C']});
+    else expect(data).toMatchObject({name:'100%_',tags:['A','B']});
     await parsed.dispose();
     await output.dispose();
   }
@@ -113,7 +113,7 @@ it('rejects narrowed bounds and lost roles, allows old openings to disappear and
   const replace=store.worlds.replace;
   store.worlds.replace=(...args)=>{replace(...args);throw Error('WRITE_FAILED');};
   await expect(install(next)).rejects.toThrow('WRITE_FAILED');
-  expect(await readFile((await library.original('demo')).path)).toEqual(source.bytes);
+  expect(await readFile(join(root,'worlds','demo','1.0.0','world.json'))).toEqual(source.bytes);
   store.worlds.replace=replace;
   expect((await install(next)).id).toBe('demo');
   expect(sessions.get(sessionId).runtimeConfig.provider['sillyrealms/world']?.openingId).toBe('first');
@@ -194,7 +194,7 @@ it('permits run definitions before saves and only compatible replacements afterw
   expect(store.worlds.content('demo').data.state?.run?.[1]?.description).toBe('New');
 });
 
-it('preserves original bytes and author keys when exporting a current card',async()=>{
+it('preserves the installed definition and author keys during export',async()=>{
   const {library,root}=await world();
   const input=paperWorld(),source=json(input);
   const {id}=await library.import(source);
@@ -205,7 +205,7 @@ it('preserves original bytes and author keys when exporting a current card',asyn
     extensions:{coverMosaicEnabled:false,custom:{cover_mosaic_enabled:'keep'}},ui:{messageRules:[]},
     state:{global:[{id:'hp_max',value:{user_selectable:42}}]},
   });
-  expect(await readFile((await library.original(id)).path)).toEqual(source.bytes);
+  expect(await readFile(join(root,'worlds',id,'1.0.0','world.json'))).toEqual(source.bytes);
   const exported=await library.export(id);
   try{
     const stage=await createFiles(root).prepare({format:'zip',bytes:await readFile(exported.path)});

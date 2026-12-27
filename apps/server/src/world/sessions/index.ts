@@ -30,16 +30,19 @@ export function createWorldSessions(store:WorldStore,root:string,d:Dependencies,
     notify(d,'session.deleted',{sessionId});
   }
   async function removeWorld(id:string,request:{deleteSessions?:boolean;expectedSessionCount:number},authorized?:ReadonlySet<string>){
-    const ids=transaction(()=>{
+    const target=worlds.installed(id);
+    await removeFiles(target,()=>{
+      worlds.verify(target);
       const ids=saves.ids(id);
       if(request.expectedSessionCount!==ids.length||ids.length&&request.deleteSessions!==true)throw Error('WORLD_DELETE_CONFIRMATION');
-      if(authorized&&ids.some(sid=>!authorized.has(sid))) throw Error('WORLD_DELETE_DENIED');
-      for(const sid of ids)d.sessions.remove(sid);
-      worlds.remove(id);
-      return ids;
+      if(authorized&&ids.some(sid=>!authorized.has(sid)))throw Error('WORLD_DELETE_DENIED');
+      return ()=>transaction(()=>{
+        for(const sid of ids)d.sessions.remove(sid);
+        worlds.remove(id);
+      },()=>{
+        for(const sessionId of ids)notify(d,'session.deleted',{sessionId});
+      });
     });
-    for(const sessionId of ids)notify(d,'session.deleted',{sessionId});
-    try {await removeFiles(id);}catch{throw Error('WORLD_FILES_CLEANUP_FAILED');}
   }
   return {library:{...library,remove:removeWorld},saves:{worldNames:saves.worldNames,candidates:saves.candidates,owner:saves.owner,create:creation(store,d),get,update,remove,list:groupList(store,d.sessions)}};
 }

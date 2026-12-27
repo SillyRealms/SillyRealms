@@ -20,12 +20,44 @@ test('desktop starts without project data, mounts the stage and releases both po
     assert.equal(await app.evaluate(({app})=>app.getName()),'SillyRealms');
     assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
     // The launch renderer is a child view of the single business window.
-    const deadline=Date.now()+20000;
-    const main=()=>app.windows().find(page=>page.url().startsWith(webOrigin+'/'));
-    while(!main()&&Date.now()<deadline)await delay(50);
-    const page=main();
-    assert.ok(page,'Desktop did not navigate to the local service');
+    // Playwright also emits a window event for the temporary splash view.
+    const waitForMain=async previous=>{
+      const deadline=Date.now()+20000;
+      while(Date.now()<deadline){
+        const found=app.windows().find(p=>p!==previous&&p.url().startsWith(webOrigin+'/'));
+        if(found)return found;
+        await delay(50);
+      }
+      assert.fail('Desktop did not navigate to the local service');
+    };
+    const page=await waitForMain();
     page.setDefaultTimeout(12000);
+    const waitForHandoff=async()=>{
+      const until=Date.now()+6000;
+      const count=()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.length);
+      while(await count()&&Date.now()<until)await delay(50);
+      assert.equal(await count(),0,'Launch view should release the business window');
+    };
+    await page.waitForSelector('[data-desktop] [data-page-header]');
+    await waitForHandoff();
+    const toggle=page.locator('[data-sidebar-toggle]');
+    assert.equal(await toggle.count(),1);
+    if(await page.evaluate(()=>innerWidth>760)){
+      const action=await page.locator('.sr-page-actions .sr-button').last().boundingBox();
+      assert.ok(action && action.y===8 && action.height===36);
+      const trailing=await page.evaluate(()=>innerWidth)-action.x-action.width;
+      if(process.platform==='darwin') assert.equal(trailing,8);
+      else assert.ok(trailing>8,'Window controls must have their own space');
+      assert.equal(await page.locator('#sr-sidebar header [data-sidebar-toggle]').count(),1);
+      await toggle.click();
+      await page.waitForFunction(()=>document.querySelector('[data-page-header]')?.getBoundingClientRect().left===0);
+      const button=await toggle.boundingBox();
+      assert.ok(button && button.y>=0 && button.y+button.height<=52);
+      if(process.platform==='darwin') assert.ok(button.x>=84);
+      assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+      await toggle.click();
+      await page.waitForSelector('#sr-sidebar header [data-sidebar-toggle]');
+    }
     await page.locator('.sr-world-card').filter({hasText:'教妹妹开车'}).click();
     await page.locator('[data-world-section=openings]').click();
     await page.locator('[data-action=create-session]').first().click();
@@ -63,19 +95,15 @@ test('desktop starts without project data, mounts the stage and releases both po
       // Closing the last macOS window keeps the service alive. Reopen the last trusted route.
       await page.evaluate(()=>{location.hash='/models';});
       await page.waitForURL('**/#/models');
-      const opening=app.waitForEvent("window",{timeout:12000});
       await app.evaluate(({BrowserWindow,app})=>{
         const window=BrowserWindow.getAllWindows()[0];
         window.destroy();
         app.emit('activate');
       });
-      const reopened=await opening;
+      const reopened=await waitForMain(page);
       await reopened.waitForURL('**/#/models',{timeout:12000});
       await reopened.locator('[data-model-workspace]').waitFor({timeout:12000});
-      const until=Date.now()+3000;
-      const count=()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.length);
-      while(await count()&&Date.now()<until)await delay(50);
-      assert.equal(await count(),0);
+      await waitForHandoff();
     }
   }finally{await app.close();}
   for(const url of [webOrigin,stageOrigin])await assert.rejects(fetch(url));

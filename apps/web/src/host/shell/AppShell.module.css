@@ -75,8 +75,14 @@
  .layout[data-swiping] :is(.sidebar,.shade,.canvas){transition:none}
 }
 
-.layout[data-desktop]{--toolbar-height:var(--space-12);--window-bar-height:var(--toolbar-height);--page-viewport-height:100%}
-@media(max-width:480px){.layout[data-desktop]{--window-bar-height:var(--space-10)}}
+body:has(.layout[data-desktop]){--desktop-toolbar-height:52px}
+.layout[data-desktop]{
+ --window-action-inset:var(--space-2);--window-action-size:calc(var(--toolbar-height) - 2 * var(--window-action-inset));
+ --toolbar-height:var(--desktop-toolbar-height);--window-bar-height:var(--toolbar-height);--page-viewport-height:100%;
+ --window-toggle-space:calc(var(--space-8) + var(--space-2));--window-title-inset:var(--page-inset);
+ --page-header-top:0px;--page-header-height:var(--toolbar-height);--page-header-gap:var(--space-3);
+}
+@media(prefers-reduced-motion:no-preference){.layout[data-desktop]{--motion-layout:200ms}}
 .layout[data-desktop] .canvas{background:var(--canvas)}
 @media (prefers-reduced-transparency:no-preference) and (forced-colors:none){
  body:has(.layout[data-desktop]),.layout[data-desktop]{background:var(--sr-window-backdrop,var(--canvas))}
@@ -84,22 +90,52 @@
 }
 .layout[data-desktop][data-open=false] .sidebar{border-right-width:0}
 .layout[data-desktop] .sidebar header{
- display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--window-bar-height) auto;row-gap:var(--page-header-top);
- padding-top:0;
+ display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--window-bar-height) auto;
+ padding:0 var(--space-3) var(--space-3) var(--page-inset);
 }
-.layout[data-desktop] .brand{grid-row:2}
-.windowBar{flex:0 0 var(--window-bar-height);display:flex;align-items:center;padding-inline:var(--page-inset)}
-.canvas:not([inert]) .windowBar,.layout[data-desktop] .sidebar:not([inert]) header{app-region:drag;user-select:none}
-.windowBar button,.layout[data-desktop] .handle{app-region:no-drag}
+.layout[data-desktop] .sidebar header button{grid-row:1;justify-self:end}
+.layout[data-desktop] .brand{grid-row:2;height:var(--space-10)}
+.layout[data-desktop] [data-sidebar-toggle]{width:var(--space-8);height:var(--space-8);min-width:var(--space-8);min-height:var(--space-8);flex:none;app-region:no-drag}
 .layout[data-desktop=mac][data-open=false]{--window-controls-left:84px}
-.layout[data-desktop=mac][data-open=false] .windowBar{padding-inline-start:var(--window-controls-left)}
 .layout[data-desktop=windows]{--window-controls-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,calc(100vw - 140px)))}
-@media(display-mode:fullscreen){
- .layout[data-desktop=windows]{--window-controls-right:0px}
+:global(html[data-sr-fullscreen]) .layout[data-desktop]{--window-controls-left:0px;--window-controls-right:0px}
+/* Animate the title's full inset in step with the grid, including the space
+   reserved for the toggle. Mounting a button must never push the title a frame early. */
+.layout[data-desktop][data-open=false]{
+ --window-title-inset:calc(max(var(--page-inset),var(--window-controls-left,0px)) + var(--window-toggle-space));
+}
+.layout[data-desktop] [data-page-header] [data-sidebar-toggle]{margin-left:calc(-1 * var(--window-toggle-space))}
+.layout[data-desktop] :global(.sr-page-actions){
+ --control-height:var(--window-action-size);--touch-target:var(--window-action-size);
+}
+@media(min-width:761px){
+ .layout[data-desktop] [data-page-header]{transition:padding-left var(--motion-layout) var(--ease-layout)}
+}
+.layout[data-desktop] [data-page-header]{
+ margin-inline:calc(-1 * var(--page-inset));
+ padding-left:var(--window-title-inset);
+ padding-right:calc(var(--window-action-inset) + var(--window-controls-right,0px));
+}
+.layout[data-desktop] [data-page-header] h1{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.layout[data-desktop] :global(.settings-page) [data-page-header]{position:sticky;top:0;background:var(--canvas);z-index:1}
+.layout[data-desktop] .canvas:not([inert]) [data-page-header],
+.layout[data-desktop] .sidebar:not([inert]) header{app-region:drag;user-select:none}
+.layout[data-desktop] [data-page-header] :is(button,a,input,select,textarea,[role=button],:global(.sr-page-actions)),
+.layout[data-desktop] .handle{app-region:no-drag}
+:global(body:has(.sr-dialog-backdrop:not([hidden]))) .layout[data-desktop] :is(header,[data-page-header]){app-region:no-drag}
+@media(max-width:540px){
+ .layout[data-desktop] [data-page-header]:has(:global(.sr-page-actions)){
+  grid-template-columns:minmax(0,1fr);padding-inline:var(--page-inset);
+ }
+ .layout[data-desktop] [data-page-header]:has(:global(.sr-page-actions)) :global(.sr-page-title){padding-left:calc(var(--window-title-inset) - var(--page-inset));padding-right:var(--window-controls-right,0px)}
+ .layout[data-desktop] :global(.sr-page-actions){grid-column:1/-1;flex-wrap:wrap}
+ .layout[data-desktop=windows] .sidebar header button{margin-right:max(0px,calc(var(--sidebar-width) + var(--window-controls-right) - 100vw))}
 }
 .layout[data-desktop] .main [data-session-detail]{max-height:100%}
 @media(max-width:760px){
  /* Reveal the native surface under the open drawer, including its title-bar area. */
+ .layout[data-desktop=mac]{--window-controls-left:84px}
+ .layout[data-desktop]{--window-title-inset:calc(max(var(--page-inset),var(--window-controls-left,0px)) + var(--window-toggle-space))}
  .layout[data-desktop] .canvas{clip-path:inset(0 0 0 calc(var(--drawer-progress) * var(--sidebar-width)));transition:clip-path var(--motion-layout) var(--ease-layout)}
  .layout[data-desktop] .shade{clip-path:inset(0 0 0 calc(var(--drawer-progress) * var(--sidebar-width)));transition-property:opacity,clip-path}
  .layout[data-desktop][data-swiping] :is(.shade,.canvas){transition:none}

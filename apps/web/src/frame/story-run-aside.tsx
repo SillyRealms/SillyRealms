@@ -73,7 +73,7 @@ export function StoryRunAsideToggle(){
   const {t}=useTranslation('stage');
   useSyncExternalStore(runtime.historyWatch,()=>runtime.history().items.length);
   if(!display?.available||owner.ownerKind!=='platform')return null;
-  const label=t(display.expanded?'ui.hideStoryAside':'ui.showStoryAside');
+  const label=t('ui.storyAsideLabel');
   const controls=runtime.history().items.map(run=>trackId(display.id,run.id)).join(' ');
   return <button type="button" data-story-aside-toggle="" aria-controls={controls||undefined} aria-expanded={display.expanded}
     aria-label={label} title={label} onClick={display.toggle}>
