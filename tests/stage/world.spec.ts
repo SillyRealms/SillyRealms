@@ -25,7 +25,7 @@ it('loads both driving lessons with their bundled scene and restores saved selec
 it('unmounts the driving overlay without stopping the accepted turn, draft or platform dictation',async()=>{
   const {page,frame,enter,call,requests,model,errors}=await browser(['hold']);
   // Keep the actual WebGL scene and layout, but reduce GPU work under SwiftShader.
-  await page.addInitScript(()=>Object.defineProperty(window,'devicePixelRatio',{value:0.4}));
+  await page.addInitScript(()=>Object.defineProperty(globalThis,'devicePixelRatio',{value:0.4}));
   const timing={timeout:30000};
   page.setDefaultTimeout(timing.timeout);
   await page.addInitScript(`window.SpeechRecognition=class{
