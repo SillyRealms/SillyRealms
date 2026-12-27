@@ -1,6 +1,11 @@
 name: Desktop
 on:
   workflow_dispatch:
+    inputs:
+      beta_tag:
+        description: Rebuild this existing Beta tag (leave empty for an internal build)
+        type: string
+        required: false
   pull_request:
     paths:
       - 'apps/**'
@@ -27,7 +32,25 @@ jobs:
           - {os: macos-15-intel, platform: darwin, arch: x64, cert: MAC_CSC_LINK, password: MAC_CSC_PASSWORD}
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Select release source
+        shell: bash
+        env:
+          BETA_TAG: ${{ inputs.beta_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BETA_TAG" ]]; then
+            [[ "$BETA_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]] || exit 1
+            echo "RELEASE_TAG=$BETA_TAG" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          fi
+      - name: Preserve source bytes for license verification
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.beta_tag && format('refs/tags/{0}', inputs.beta_tag) || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -35,7 +58,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Check redistribution rights before signing
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.beta_tag != ''
         run: pnpm license:publish
       - run: pnpm typecheck
       - run: pnpm desktop:build
@@ -71,10 +94,11 @@ jobs:
           $installer = Get-ChildItem apps/desktop/dist/packages/SillyRealms-*.exe
           if ((Get-AuthenticodeSignature $installer.FullName).Status -ne 'Valid') { throw 'Invalid installer signature' }
       - name: Bind build to release commit and update key
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.beta_tag != ''
         env:
           SR_UPDATE_PUBLIC_KEY: ${{ vars.SR_UPDATE_PUBLIC_KEY }}
-        run: node tools/release/receipt.mjs apps/desktop/dist/packages
+        shell: bash
+        run: GITHUB_SHA="$(git rev-parse HEAD)" GITHUB_REF_NAME="$RELEASE_TAG" node tools/release/receipt.mjs apps/desktop/dist/packages
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:

@@ -1,0 +1,2 @@
+# Checkout must preserve the exact source bytes used in distribution/rights.json.
+distribution/** -text
