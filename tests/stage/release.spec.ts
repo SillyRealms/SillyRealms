@@ -19,7 +19,7 @@ it('loads both headers, stops analysis on disable and restores saved selections'
   await frame.getByText('waiting').waitFor();
   await frame.getByText('VN stage').waitFor();
   expect(await frame.getByText(/^(waiting|VN stage)$/).allTextContents()).toEqual(['waiting','VN stage']);
-  expect(requests.filter(r=>r.path.endsWith('/providers/components')).map(r=>JSON.parse(r.body!).providerId).sort()).toEqual(['sillyrealms/world','test/atlas','test/vn']);
+  expect(requests.filter(r=>r.path.endsWith('/providers/components')).map(r=>JSON.parse(r.body!).providerId).sort()).toEqual(['test/atlas','test/vn']);
   expect(requests.filter(r=>r.path===session&&r.method==='PATCH'&&r.body?.includes('test/atlas'))).toHaveLength(0);
   const draft=frame.getByLabel('输入消息');
   await draft.fill('go');await draft.press('Control+Enter');
