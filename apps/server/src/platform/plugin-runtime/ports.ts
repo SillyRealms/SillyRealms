@@ -16,9 +16,10 @@ export function ports(data:PluginDataAPI,history:Scope['history'],writable:boole
     result['history.run']=id=>history.run(z.string().min(1).parse(id));
     result['history.recent']=count=>history.recent(z.int().positive().parse(count));
     result['history.page']=q=>{
-      const {view,limit,cursor}=z.strictObject({view:z.enum(['effective','full']),limit:z.int().positive().optional(),
+      const {view,type,role,limit,cursor}=z.strictObject({view:z.enum(['effective','full']),
+        type:z.enum(['context','message','compaction']).optional(),role:z.string().min(1).optional(),limit:z.int().positive().optional(),
         cursor:z.string().optional()}).parse(q);
-      return history.page({view,...(limit!==undefined&&{limit}),...(cursor!==undefined&&{cursor})});
+      return history.page({view,...type&&{type},...role&&{role},...(limit!==undefined&&{limit}),...(cursor!==undefined&&{cursor})});
     };
   }
   return result;

@@ -38,6 +38,8 @@ import {saveRoutes,worldRoutes} from '../api/routes/worlds.js';
 import {modelRoutes,presetRoutes,settingsRoutes} from '../api/routes/preferences.js';
 import {pluginRoutes} from '../api/routes/plugins.js';
 import {appearanceRoutes} from '../api/routes/appearance.js';
+import {assetRoutes} from '../api/routes/assets.js';
+import {assetService} from '../platform/assets/index.js';
 import {mediaRoutes} from '../api/routes/media.js';
 
 type Adapters=Pick<Parameters<typeof createModels>[1],'registry'|'mediaFetch'>&{assetRoot?:string};
@@ -114,12 +116,25 @@ export async function compose(options:Launch,adapters:Adapters={},includeWorld=t
     worldRoutes(api,scope,library,saves.candidates,read.components);
     sessionRoutes(api,scope,runtime,hub,identity);
     stateRoutes(api,scope,state,runState,identity);
-    threadRoutes(api,scope,runtime,threads,identity);
+    threadRoutes(api,scope,runtime,threads,identity,ids=>{
+      if(!ids.size)return {};
+      const {locale}=settings.get();
+      return Object.fromEntries(Array.from(ids,id=>{
+        const plugin=plugins.extension(id);
+        return [id,plugin?.translations?.[locale]?.name??plugin?.title??id];
+      }));
+    });
     traceRoutes(api,scope,trace,sessions.get);
     agentRoutes(api,scope,runtime,threads,hub,life.track,identity,id=>plugins.identity(id));
     pluginRoutes(api,scope,identity,plugins,life.track);
     appearanceRoutes(api,styles);
-    mediaRoutes(api,scope,identity,media(models.operations,resources,hub.publishProvider,life.signal),resources);
+    assetRoutes(api,scope,identity,assetService(resources,sid=>{
+      const {target}=runtime.getSessionRuntime(sid);
+      if(!includeWorld||!world.available(target))return null;
+      const uiVersion=plugins.requireActive(world.id)+':'+world.resourceVersion!(target);
+      return {...library.assetSource(worldOwner(target).ownerId),uiVersion};
+    },plugins.assetSources));
+    mediaRoutes(api,scope,identity,media(models.operations,resources,hub.publishProvider,life.signal));
     let writes=0;
     const original=options.update;
     const update=original?.build.publicKey&&original.install&&original.build.platform!=='web'?

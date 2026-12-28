@@ -86,6 +86,8 @@ test('bound media with actual MOSI and MiniMax adapters, asset streaming and cac
   await phases(watch,'image','demo/test','demo/test',response.invocationId);
   expect(watch.events.map(e=>e.event)).toEqual(Array(3).fill('session.event'));
   const path=response.result.images[0].replace('sr-asset://','/assets/plugins/demo/test/');
+  const generated=await call(session+'/assets/get','POST',{uri:response.result.images[0]},headers);
+  expect(Buffer.from(await (await request(generated.url)).arrayBuffer())).toEqual(png);
   const head=await request(path,'HEAD');
   expect(head.status).toBe(200);
   expect(head.headers.get('content-length')).toBe(String(png.length));

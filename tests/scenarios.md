@@ -78,4 +78,4 @@ pnpm test:product 使用正式 Host 和 Frame 构建，验证开局未配置模�
 | release/faults.test.ts | 外部效果已有但结果未写、SQLite 受理阶段磁盘满，恢复后新任务独立执行 |
 | release/load.test.ts | 三组固定有效窗口，带索引计划和可选 SQLite 虚拟机重放 |
 
-练车使用服务端 bootstrap 的预装归档。普通界面及恢复测试可使用独立的最小商店夹具。真实小饭馆专项测试需要将 SR_TEST_WORLDS 指向含协议 1.0 的 小饭馆-SR-1.2.0.zip 的外部目录。运行 `pnpm exec vitest run --no-file-parallelism tests/baseline/worlds.test.ts tests/release/world-provider.test.ts`。常规构建和测试不要求这个目录。见[验证矩阵](../docs/release/matrix.md)和[未测项](../docs/release/limitations.md)。
+练车使用服务端 bootstrap 的预装归档。普通界面及恢复测试可使用独立的最小商店夹具。真实小饭馆专项测试需要将 SR_TEST_WORLDS 指向含协议 1.0 的 小饭馆-SR-1.3.0.zip 的外部目录。运行 `pnpm exec vitest run --no-file-parallelism tests/baseline/worlds.test.ts tests/release/world-provider.test.ts`。常规构建和测试不要求这个目录。见[验证矩阵](../docs/release/matrix.md)和[未测项](../docs/release/limitations.md)。

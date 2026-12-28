@@ -9,7 +9,7 @@ import type { PackageFile } from './files.js';
 
 type Components = NonNullable<NonNullable<WorldCard['data']['ui']>['components']>;
 type FileResolver = (path: string) => Promise<PackageFile>;
-type ResourceReference = { uri: string; location: string; literal?: boolean };
+type ResourceReference = { uri: string; location: string };
 
 export function readableReason(error:unknown):string {
   if(error instanceof CardError)return error.reason;
@@ -23,11 +23,9 @@ export function readableReason(error:unknown):string {
 /** Inspect declared display resources; never scan arbitrary component source or prompts. */
 function resourceReferences(card:WorldCard):ResourceReference[] {
   const references:ResourceReference[]=[];
-  const add=(value:string|undefined,location:string,literal?:boolean)=>{
-    if(value && /^sr-asset:/i.test(value.trim()))references.push({uri:value,location,...(literal!==undefined && {literal})});
+  const add=(value:string|undefined,location:string)=>{
+    if(value && /^sr-asset:/i.test(value.trim()))references.push({uri:value,location});
   };
-  card.data.resources?.forEach((group, g) => group.items.forEach((item, i) =>
-    add(item.asset, '$.data.resources[' + g + '].items[' + i + '].asset', true)));
   add(card.data.cover,'$.data.cover');
   const prose=(value:string|undefined,location:string)=>{
     if(!value)return;
@@ -107,7 +105,7 @@ export async function validateAssets(card:WorldCard, resolve:FileResolver|null):
     try {path=parseSRAssetUri(item.uri,'assets');}
     catch {throw new CardError(item.location,'无效的包内资源地址：'+item.uri);}
     // Regex replacements may construct a resource name using captured groups.
-    if(!item.literal && /\$(?:\d+|<[^>]+>)/.test(path))continue;
+    if(/\$(?:\d+|<[^>]+>)/.test(path))continue;
     try {await resolve(path);}
     catch(error){throw new CardError(item.location,path+'：'+readableReason(error));}
   }

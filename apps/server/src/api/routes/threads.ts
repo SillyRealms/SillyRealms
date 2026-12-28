@@ -3,7 +3,7 @@ import {z} from 'zod';
 import type {createSessionRuntime} from '../../platform/session-runtime/index.js';
 import type {Threads} from '../../platform/threads/index.js';
 import type {Bindings} from '../binding.js';
-import type {ToolDetailQuery} from '@sillyrealms/contracts/session-events';
+import type {ContextList,ToolDetailQuery} from '@sillyrealms/contracts/session-events';
 import {management,type Access} from '../access.js';
 import {id,json,page} from '../request.js';
 import {ok} from '../response.js';
@@ -15,7 +15,8 @@ const creation=z.strictObject({id:z.string().min(1)});
 const key=z.strictObject({key:z.string().min(1)});
 const version=key.extend({version:z.int().nonnegative().optional()});
 export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typeof createSessionRuntime>,'createThread'|'removeThread'|'deleteTail'>,
-  threads:Pick<Threads,'list'|'tip'|'showRun'|'showPage'|'toolDetail'|'displayUsage'|'runData'>,bindings:Bindings){
+  threads:Pick<Threads,'list'|'tip'|'showRun'|'showPage'|'contexts'|'contextDetail'|'toolDetail'|'displayUsage'|'runData'>,bindings:Bindings,
+  providerNames:(ids:ReadonlySet<string>)=>ContextList['providerNames']){
   const ref=async(c:Context)=>({sessionId:await access.check(c),threadId:id(c,'threadId')});
   api.post(base,async c=>{
     const session=await access.check(c);
@@ -43,6 +44,18 @@ export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typ
     return ok(threads.toolDetail(t,id(c,'runId'),query));
   });
   api.get(R,async c=>ok(threads.showRun(await ref(c),id(c,'runId'))));
+  async function contextTarget(c:Context){
+    management(c);
+    if(new URL(c.req.url).search)throw Error('INVALID_REQUEST');
+    return ref(c);
+  }
+  api.get(T+'/contexts',async c=>{
+    const entries=threads.contexts(await contextTarget(c));
+    const ids=new Set<string>();
+    for(const item of entries.items)if(item.providerId!==null)ids.add(item.providerId);
+    return ok({...entries,providerNames:providerNames(ids)} satisfies ContextList);
+  });
+  api.get(T+'/contexts/:entryId',async c=>ok(threads.contextDetail(await contextTarget(c),id(c,'entryId'))));
   api.get(T+'/usage',async c=>ok(threads.displayUsage(await ref(c))));
   for(const op of ['get','set','delete']){
     api.post(R+'/data/'+op,async c=>{

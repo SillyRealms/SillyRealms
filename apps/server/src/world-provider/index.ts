@@ -68,7 +68,7 @@ export function createWorldSource({read,runState,languageName,instance,locale}:{
       const language=need.includeVariables?languageName():'';
       const fields=threadId==='main'&&need.includeContext?snapshot.data.state?.run:undefined;
       const context=material&&mention(material.matched);
-      const provider:CapabilityProvider={id:worldProviderId,contextRole:'world',
+      const provider:CapabilityProvider={id:worldProviderId,
         ...material&&{bodies:material.bodies},
         ...need.includeVariables&&material&&{variables:()=>project(snapshot,language,material)},
         ...(need.includeContext&&{async context(...args){
@@ -78,7 +78,8 @@ export function createWorldSource({read,runState,languageName,instance,locale}:{
           const values=runState.inherit(runData,fields);
           const content=narrative(fields,values,snapshot.user.name);
           if(hooks)settle=settlement(runState,data.worldId,snapshot.revision,fields,values);
-          return [...entries,{retention:'temporary' as const,content}];
+          const title={'zh-CN':'本轮叙事状态',en:'Current narrative state',ja:'今回の物語の状態'}[locale?.()??'zh-CN'];
+          return [...entries,{key:'state:run',title,retention:'temporary' as const,content}];
         }}),
         ...(need.toolNames.includes(description.name)&&{tools:()=>reader(candidates(snapshot.data,'onDemand'))})};
       return {provider,revision:snapshot.revision,...hooks&&{hooks}};

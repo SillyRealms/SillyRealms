@@ -102,10 +102,15 @@ export function recorder(s:Store,runId:string,expected:string|null,check:()=>voi
           && (s.tip()?.entryId??null)===expected && input.input.content.trim(),'ADMISSION_CONFLICT');
         s.insert(runId,id(input.agentId));
         pending.commit(s,input.contextProviders??[]);
-        const contextIds=input.contexts.map(({role,payload,ext_data})=>{
-          const {message}=payload;
-          ensure(message.content.trim()&&message.role==='user'&&Object.keys(payload).length===1);
-          return s.append(runId,{type:'context',role:id(role),payload:{message},status:null,ext_data,timestamp:message.timestamp}).entryId;
+        const contextIds=input.contexts.map(context=>{
+          const {role,payload}=context;
+          ensure(context.type==='context'&&Object.keys(context).every(k=>['type','role','payload'].includes(k)));
+          const {key,title,detail,message}=payload;
+          ensure(Object.keys(payload).every(k=>['key','title','detail','message'].includes(k)) &&
+            typeof title==='string' && title.trim() && (detail===undefined||typeof detail==='string') &&
+            message.content.trim()&&message.role==='user');
+          return s.append(runId,{type:'context',role:id(role),status:null,timestamp:message.timestamp,
+            payload:{key:id(key),title,...detail?.trim()&&{detail},message}}).entryId;
         });
         const userEntryId=s.append(runId,{type:'message',role:'user',status:'complete',
           payload:{message:input.input},timestamp:input.input.timestamp}).entryId;

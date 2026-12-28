@@ -102,7 +102,7 @@ it('deduplicates by effective scope across upgrades, allowing re-entry after com
   await rt.run({input:'学校'},accepted);
   const matched=rows().filter(e=>e.type==='context');
   expect(matched).toHaveLength(1);
-  expect(matched[0]).toMatchObject({role:'world',ext_data:{source:'sillyrealms/world',type:'lorebook',ref_id:'school'}});
+  expect(matched[0]).toMatchObject({role:'sillyrealms/world',payload:{key:'lorebook:school',title:'S<&',detail:'学校'}});
   expect(matched[0]?.payload.message.content).toContain('S&lt;&amp;】\nschool me &amp;');
 });
 it('keeps admitted material after inference failure, replays without the source and isolates another Thread',async()=>{
@@ -110,7 +110,7 @@ it('keeps admitted material after inference failure, replays without the source 
   await replace();
   params.fail=true;
   expect((await rt.run({input:'学校'},accepted)).status).toBe('stopped');
-  expect(rows().map(r=>r.role)).toEqual(['assistant','world','user']);
+  expect(rows().map(r=>r.role)).toEqual(['assistant','sillyrealms/world','user']);
   params.fail=false;
   runtime.createThread(rt.target.sessionId,'other');
   await rt.execute({input:'学校',agentId:'narrative',threadId:'other'});

@@ -1,3 +1,4 @@
+import {assetDirectory} from '../../infra/files/asset-directory.js';
 import {join} from 'node:path';
 import {readFileSync,lstatSync,createReadStream,openSync} from 'node:fs';
 import {z} from 'zod';
@@ -51,7 +52,7 @@ function openPackage(root:string){
       return createReadStream(file,{signal,fd:openSync(file,'r')});
     },
   };
-  return {view,read,locate,manifest,relocate(path:string){root=path;}};
+  return {assets:()=>assetDirectory(root),view,read,locate,manifest,relocate(path:string){root=path;}};
 }
 export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
   const {view,read,locate,manifest}=opened;
@@ -99,6 +100,6 @@ export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
     if(relative!==manifest.icon)validatePackagePath(relative,'assets');
     return locate(relative);
   }
-  return {relocate:opened.relocate,manifest,skills,view,catalogInfo,script,preset,translations,setting,components,asset};
+  return {assets:opened.assets,relocate:opened.relocate,manifest,skills,view,catalogInfo,script,preset,translations,setting,components,asset};
 }
 export type Package=ReturnType<typeof packageAt>;

@@ -7,12 +7,12 @@ import {imageConfig} from '../fixtures/model-credentials.js';
 
 const component=`
 import {useEffect,useState} from 'react'
-import {useSRSession,useSRStateAPI,useSRAgent,useSRCommand,useSRPlugin,useSRAssets,useSRAssetUrl,useSRModels,useSRCapabilities} from '@sillyrealms/sdk'
+import {useSRSession,useSRStateAPI,useSRAgent,useSRCommand,useSRPlugin,useSRAssets,useSRModels,useSRCapabilities} from '@sillyrealms/sdk'
 export default function Panel(){
  const session=useSRSession(),agent=useSRAgent(),state=useSRStateAPI(),assets=useSRAssets()
  const {pluginData}=useSRPlugin(),models=useSRModels(),caps=useSRCapabilities()
- const [result,set]=useState(''),[uri,update]=useState(null)
- const url=useSRAssetUrl(uri)
+ const [result,set]=useState(''),[asset,update]=useState(null)
+ const url=asset?.url
  const [media,recordMedia]=useState([])
  useEffect(()=>session.events.subscribe({provider:'demo/test',events:['tts.completed','image.completed']},e=>{
    if(e.data.ownerId==='demo/test'&&e.data.result)recordMedia(prev=>[...prev,e.event])

@@ -7,9 +7,12 @@ import type {Message,User} from '../model.js';
 import type {Bound,RenderBodies} from '../provider.js';
 import {copyJson,type JsonObject} from '../values.js';
 
-const contribution=z.strictObject({retention:z.enum(['temporary','history']),
-  content:z.string().refine(s=>!!s.trim()),ext_data:z.record(z.string(),z.json()).optional()});
-export type Prepared={contextProviders:string[];instructions:Message[];contributions:{entry:ContextEntry;keep:boolean;provider:string;index:number}[];input:User};
+const text=z.string().refine(s=>!!s.trim());
+const contribution=z.strictObject({
+  key:text.refine(s=>s===s.trim()),title:text,detail:z.string().optional(),
+  content:text,retention:z.enum(['temporary','history']),dedup:z.boolean().optional(),
+});
+export type Prepared={contextProviders:string[];instructions:Message[];contributions:{entry:ContextEntry;keep:boolean;dedup:boolean;provider:string;index:number}[];input:User};
 
 export async function prepare(def:AgentDefinition,{scope,diagnostics,byId,invoke}:Bound,span?:Span):Promise<Prepared>{
   const providers:Record<string,JsonObject>=Object.create(null);
@@ -61,11 +64,11 @@ export async function prepare(def:AgentDefinition,{scope,diagnostics,byId,invoke
         (id,decision)=>diagnostics.push({event:'context.selection',provider:p.id,id,decision})))));
     if(!rows) continue;
     contextProviders.push(p.id);
-    for(const [index,{retention,content,ext_data}] of rows.entries()) {
+    for(const [index,{key,title,detail,retention,content,dedup=false}] of rows.entries()) {
       const message:User={role:'user',content,timestamp:Date.now()};
       diagnostics.push({event:'contribution',provider:p.id,retention,bytes:Buffer.byteLength(content)});
-      contributions.push({provider:p.id,index,keep:retention==='history',
-        entry:{type:'context',role:p.contextRole??p.id,payload:{message},ext_data:ext_data??{}}});
+      contributions.push({provider:p.id,index,dedup,keep:retention==='history',
+        entry:{type:'context',role:p.id,payload:{key,title,...detail?.trim()&&{detail},message}}});
     }
   }
   return {contextProviders,instructions,contributions,input:{role:'user',content:scope.input,timestamp:Date.now()}};

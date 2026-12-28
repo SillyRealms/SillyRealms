@@ -1,92 +1,51 @@
-# useSRAssets() 实施任务
+# 世界卡资源声明与 useSRAssets() 实施任务
 
-待评审，以下均未执行。范围以[技术方案](design.md)为准。先锁定来源边界和三个方法的语义，再接通一条真实组件调用链。所有样例用平台自有最小夹具，不改发布插件或独立世界项目。
+本清单配套[统一方案](design.md)。按 SDK 0.2 和 Frame 9 的破坏性变更实施，主项目不改相邻独立作品。
 
-## 任务及完成条件
+## 交付清单
 
-- [ ] **1. 固定契约和兼容基线**
-  记录原始 write 返回值、URL 展示、已有 uploads 和世界分组读取的测试结果。补充来源清单、单来源文件页、引用和读取参数的严格契约。禁止调用方在写入时传入来源，禁止任意世界查询。验证类型与运行时校验一致，SDK 仅公开 get、read、write。
-- [ ] **2. 两种来源共用同一套素材路径规则**，依赖 1
-  复用包路径和安全打开逻辑，补齐仅遍历 assets 的目录函数、按路径取元数据及有界字节读取。目录和精确查询执行同一可见性规则。测试多层路径、中文名称、保留产物、空目录、路径穿越、编码绕过、歧义路径、符号链接、超限和取消。
-- [ ] **3. 接入当前世界安装**，依赖 2
-  世界库复用 installed、verify 和文件解析器。测试先装 v2 再装 v1，同版再次替换，磁盘仍保留其他版本。验证仅当前安装可查，旧引用及旧游标拒绝，读取不会打开其他版本或读取完整 world.json。
-- [ ] **4. 接入活动插件**，依赖 2
-  提供只含活动包摘要的插件入口，按实例复核查找文件。测试停用、启用失败、重装、卸载、无 UI、空素材、关闭插槽和预设未选择。验证原生世界来源不重复，停用不影响旧安装布局。
-- [ ] **5. 组装会话资源服务和内部路由**，依赖 3、4
-  注入当前目标及两种来源，完成有界分页、来源复核、会话权限和二进制响应。用两个真实会话交叉试验绑定，阻止伪造来源、历史版本和他人上传读取。模拟在目录遍历或文件读取中替换目标，返回失效错误。确认 get 无媒体正文，来源清单不触发磁盘扫描，精确查询不遍历整包。
-- [ ] **6. 接通 SDK、Frame 和 Host**，依赖 1、5
-  协调更新协议和类型导出，验证 Host 仅在有效会话中转发请求。通过 MessagePort 验证 Blob、MIME、字节完整性和取消。用已有 write 写入后按返回 URI 读取，验证 JSON 资源和 JSON 错误响应可以区分。覆盖旧 URL、旧版桥拒绝和无会话入口。
-- [ ] **7. 端到端验证与文档**，依赖 6
-  从真实世界组件和插件组件双向验收下表，补充作者示例、可枚举范围、同名语义、限制与失效恢复。运行回归命令，记录环境及结果。按工作区要求同步核心链路相关协作说明，仓库 AGENTS.md 只维护稳定职责和约束，接口细节留在 docs。
-
-## 计划文件树
-
-路径相对 SillyRealms 根目录。下列为下一阶段预计改动，本期仅交付两份方案文件。无计划删除项。
-
-```text
-packages/
-  contracts/
-    package.json                          修改  导出 assets 契约
-    src/assets.ts                         新增  来源、查询、文件页与引用校验
-    src/frame.ts                          修改  两个新消息和协议版本
-  sr-sdk/src/
-    types.ts                              修改  SRAssets 接口与公共类型
-    services.ts                           修改  接通 get、read，保留 write
-    index.ts                              修改  对作者导出类型，沿用原 Hook
-apps/
-  server/src/
-    infra/files/
-      assets.ts                           修改  抽取有界读取，保持 uploads 语义
-      asset-directory.ts                  新增  受限目录遍历及文件元数据
-      asset-directory.test.ts             新增  路径及文件边界
-    world/
-      content/index.ts                    修改  仅定位当前版本内的素材目录
-      library/index.ts                    修改  当前安装摘要及读前读后复核
-    platform/
-      plugins/files.ts                    修改  从现有包定位素材目录
-      plugins/index.ts                    修改  活动来源摘要和实例检查
-      assets/index.ts                     新增  会话来源、目录分页和引用读取
-      assets/index.test.ts                新增  访问规则、缓存失效和竞态
-    api/routes/assets.ts                  新增  绑定请求、响应和错误映射
-    main/compose.ts                       修改  注入目标与来源，注册路由
-  web/src/host/client/sdk.ts              修改  绑定校验、分派与二进制响应
-tools/architecture/
-  modules.mjs                             修改  登记最小内部依赖
-  check.test.mjs                          修改  允许公开入口，禁止绕过来源模块
-tests/
-  server-assets.test.ts                   新增  真实安装、会话授权和读写
-  server-media.test.ts                    修改  旧写入、分段响应、生成结果回读
-  stage/assets.spec.ts                    新增  真实组件通过 SDK 获取和读写
-docs/
-  authoring.md                            修改  三方法用法和随包可见性说明
-  runtime/stage.md                        修改  桥协议、生命周期和展示边界
-  runtime/server.md                       修改  绑定、读取范围和运行时存储
-  runtime/plugins.md                      修改  活动插件来源及素材范围
-  runtime/world.md                        修改  当前安装、资源分组与文件区别
-AGENTS.md                                 核对并按需修改  稳定的跨模块职责约束
-```
-
-依赖登记应允许 Contracts 为 SDK、Frame 和服务提供同一份资源契约，世界内容与插件包模块按需复用文件层。API 只依赖资源服务公开类型，组合根注入世界库及插件模块公开入口。反例应拦截资源服务直接读世界 SQL、扫描插件安装根，或 Agent 依赖资源服务。保持旧媒体路由与写入流程单一，不增加平行写入实现。
+- [x] **1. 资源声明**　保留结构和 URI 安全检查，移除分类、内容、关联、重复及资源文件存在性检查。保留世界引擎投影、开场白及其他展示引用校验。
+- [x] **2. 对象契约**　[公共类型与请求](../../packages/contracts/src/assets.ts) 和 [SDK 方法](../../packages/sr-sdk/src/types.ts) 只提供 get、read、write。
+- [x] **3. 文件定位**　[文件层](../../apps/server/src/infra/files/asset-directory.ts) 限制路径，[来源服务](../../apps/server/src/platform/assets/index.ts) 区分显式包和自身上传。安装仅按当前版本定位，移除旧目录自动转换。
+- [x] **4. 展示与读取**　[单文件凭证](../../apps/server/src/api/asset-ticket.ts) 和 [路由](../../apps/server/src/api/routes/assets.ts) 复核会话、实例、版本和文件身份，整读限量，展示支持 Range。
+- [x] **5. 舞台调用**　[Host](../../apps/web/src/host/client/assets.ts) 区分组件、平台和无会话入口。[SDK](../../packages/sr-sdk/src/services.ts) 传递视图修订和取消信号。
+- [x] **6. 来源与目录**　列出当前世界与活动插件，按需浏览单包文件，每页最多 100 项。每个文件自带展示地址。
+- [x] **7. 主仓库调用方**　预装驾驶世界 1.2.1、舞台测试和作者示例切换新版。内置和独立作品均不提供旧接口。
+- [x] **8. 验证**　检查协议、目录、HTTP、舞台、介绍页、原生构建和发行输入。对外分发需要单独复核驾驶世界源码摘要。
 
 ## 验收矩阵
 
 | 场景 | 可观察结果 |
 | --- | --- |
-| 世界 W、插件 A、B 都有 assets/map.png | 三个引用分别返回预期字节。W 能读 A，A 能读 W 和 B，其他安装 W2 不出现在目录 |
-| B 没有 UI 或位置关闭 | 只要仍处于活动状态就可查。停用后从清单消失，原引用无法再次读取 |
-| 世界卡使用现有 data.resources 声明 | 保留分组 type、prompt、items 和条目 id、asset、prompt。校验规则与 useSRWorld().resources 视图保持原状，导出后声明不变 |
-| 已声明的本地素材和未声明的随包 JSON | 都能按本地路径找到。远程条目不触发网络请求，get、read、write 均不增删或改写声明 |
-| 两个包各含 201 个文件 | 只查所选来源，分页 100、100、1，无重复遗漏。精确查询不受分页位置影响 |
-| 同名上传与包文件内容不同 | 字符串读命中调用者上传，引用读命中包文件。写入无法修改其他来源、包文件或导出 ZIP |
-| 重启后同来源再次读取自己的 URI | 已有 uploads 仍能读取。其他来源无法通过新方法取得这份上传 |
-| 调用者换会话、替换世界或插件 | 错绑请求失败，旧引用不可静默指向新实例。读途中卸载调用组件无迟到渲染 |
-| 写入非法 JSON、伪媒体、超限或中途取消 | 发布前失败不改变旧文件，临时文件被清理。已发布的文件按原 URI 可核对 |
-| 图片、文本、音频、作者约定二进制 | 读取始终返回 Blob，不新增类型 API。图片展示后释放对象 URL，旧 URL 仍可 HEAD、Range |
-| 无会话设置页和世界介绍 | 无法使用新会话方法，原授权功能不变。仅进入会话时不预取任何素材目录 |
-| 回退匹配的宿主和旧组件 | 无数据迁移，安装包、上传、原 URL 与媒体能力仍可使用 |
+| 同一舞台加载世界、插件并打开 `/context` | 资源查询不请求 contexts 接口，打开弹窗仍由平台按需查询。没有有效上下文记录的已启用插件仍可提供随包文件 |
+| 平台与组件互换调用身份、旧版 Frame 握手 | 组件不能调用 contexts.list 或 contexts.detail，平台身份不能代替资源绑定。会话内未携带组件令牌时，get、read、write 均被拒绝。旧协议触发不匹配提示 |
+| 任意分组省略分组 prompt，sprite 引用 MP4，music 引用 PNG，自定义组引用 JSON、字体或未知格式 | 声明通过校验。平台不按 type 区分，文件访问与上传仍各自执行原有安全规则 |
+| 重复分组 type、组内和跨组重复 id、重复或未定义的角色 ID | 导入、存储、世界视图和导出保留顺序、重复项及 metadata。世界引擎仍只按原规则提供分组与条目变量 |
+| 字段类型错误、缺少条目 prompt、空 characterIds、非对象 metadata、非法 URI 或越界路径 | 仍拒绝导入，错误定位到字段。开场白使用未授权角色仍失败 |
+| JSON、ZIP、作者目录仅在 resources 中声明缺失文件 | 可导入和导出。浏览无虚构文件，精确 get 返回 null，直接 read 返回 ASSET_NOT_FOUND |
+| 相同缺失文件还被封面、头像或样式引用 | 其他引用依原规则拒绝。归档路径和组件依赖检查不变 |
+| 按角色和 emotion 选中世界立绘 | 本地筛选不发请求。精确查询一次取得对象，直接绑定 img.src。没有额外 URL Hook 或 Blob 下载步骤 |
+| 世界 W 与插件 A、B 都有 map.png，W 另有同名上传 | 三次显式来源查询都取得对应包文件。W 自身省略来源命中上传图。分别比对每份 URL 响应与 read(asset) 的字节、MIME、大小 |
+| write 成功后直接预览、重启后恢复 | 返回对象直接展示，保存 uri 后通过自身 get 恢复。无需写后查询，原安装包、资源声明和导出 ZIP 不变 |
+| 选择多个文件和大型媒体 | 201 项分为 100、100、1，每项可直接取 url，空包可列出。音视频支持 HEAD、206、416 和 ETag。整读超限仍可分段展示 |
+| 两条声明共用文件、未声明 JSON、远程条目 | 同文件只列一次。可直接读 JSON，远程地址沿用展示逻辑，不代理下载。角色、metadata 与模型变量不变 |
+| 同版替换、降级、插件停用再启用、同路径重写 | 新请求使用当前文件。旧 URL、对象和游标不得指向替换后的内容，失效后由新查询恢复 |
+| 伪造来源、凭证、其他会话、符号链接、保留产物、外部 URL | 对应请求拒绝。不能透过文件服务请求任意网络地址，URL 不包含组件绑定或机器路径 |
+| 世界介绍页或插件设置页 | 仅可展示自身已知 URI，原 HTTP(S) 图片仍可展示，跨来源、枚举、read 和 write 均拒绝 |
+| 页面切换、组件卸载、读写中断、磁盘失败 | 丢弃迟到结果，关闭文件句柄。发布前失败不改变旧值，临时文件得到清理 |
+| 旧内容 | 旧版世界卡协议和已删除的 SDK 具名导入拒绝加载。旧 package/source 目录既不作为来源也不自动转换 |
 
-## 实施时的验证命令
+## 验证命令
 
-先用 `pnpm exec vitest run tests/server-assets.test.ts tests/server-media.test.ts` 定位服务链路问题，用 `pnpm exec vitest run tests/stage/assets.spec.ts` 验证真实组件。根据测试配置先构建必需的工作区产物。
+构建后先执行 `pnpm --filter @sillyrealms/server exec vitest run src/world/content/protocol.test.ts src/world-provider/provider.test.ts`，再执行 `pnpm exec vitest run tests/server-assets.test.ts tests/server-media.test.ts tests/world-library.test.ts` 和 `pnpm exec vitest run --no-file-parallelism tests/stage/assets.spec.ts tests/stage/composition.spec.ts tests/stage/plugins.spec.ts`。
 
-合并前运行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm test:stage`、`pnpm test:product`。桥协议和二进制传输变更还需执行 `pnpm desktop:build`、`pnpm android:assets`、`pnpm test:native`，分别记录打包和实际 WebView 读写验证结果。构建成功不能代替运行时验证。
+共用桥改动后执行 `pnpm exec vitest run --no-file-parallelism tests/thread-context.test.ts tests/stage/thread-context.spec.ts tests/stage/bridge.spec.ts`。复用现有管理路由、弹窗与握手测试，资源权限交叉用例见 `apps/web/src/host/client/sdk.test.ts`。保留 World Provider 现有的关键词和上下文断言，单独增加资源变量回归断言。
+
+合并前执行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm test:stage`、`pnpm test:product`。涉及发行输入时按[发行输入说明](../../distribution/README.md)补 `pnpm test:release`。执行 `pnpm desktop:build`、`pnpm android:assets`、`pnpm test:native`，分别记录构建与实际宿主媒体验证结果。
+
+## 验收记录
+
+- 类型检查、架构检查、lint、全量常规测试通过。舞台套件通过 83 项，产品套件通过 94 项。首轮缺少外部样本而跳过的小饭馆用例已指定 1.3.0 导入包单独执行。
+- 小饭馆 1.3.0 实包通过介绍页、角色姿态切换、账本结算、删轮恢复、开局、模板和存档恢复验证。独立作品不随平台发行。
+- 桌面和 Android 资源构建通过，4 项原生宿主测试通过。Android 验证使用本机运行的打包服务，未做真机操作。
+- 发行验证使用独立端口。驾驶世界源码改动产生新的目录摘要，公开分发前仍需复核授权。没有执行生产数据迁移或版本回退。

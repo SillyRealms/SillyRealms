@@ -4,6 +4,7 @@ import type {Compaction,HistoryWindow,RangeInfo,Receipt} from '../history.js';
 import {textOf,type Message,type ModelInfo,type Diagnostic,type Declaration,type GenerationOptions} from '../model.js';
 import type {Notify,Steps} from '../hooks.js';
 import {groupHistory,type Group} from '../context/history.js';
+import {deduplicate} from '../context/dedup.js';
 import type {Prepared} from '../context/prepare.js';
 import type {Requester} from './request.js';
 
@@ -27,11 +28,12 @@ function summaryCost(definition:AgentDefinition,history:Message[],previousSummar
     {role:'user',content:JSON.stringify({previousSummary,history}),timestamp:0}]);
 }
 export function admit(prepared:Prepared,definition:AgentDefinition,model:ModelInfo,options:GenerationOptions,
-  providers:ReadonlyMap<string,{current?():boolean;acceptContext?(index:number,fits:boolean):boolean}>,diagnostics:Diagnostic[]){
+  providers:ReadonlyMap<string,{current?():boolean;acceptContext?(index:number,fits:boolean):boolean}>,diagnostics:Diagnostic[],history?:HistoryWindow){
   prepared.contributions=prepared.contributions.filter(c=>providers.get(c.provider)?.current?.()!==false);
   prepared.contextProviders=prepared.contextProviders.filter(id=>providers.get(id)?.current?.()!==false);
+  deduplicate(prepared,history,diagnostics);
   const optional=(p:string)=>providers.get(p)?.acceptContext;
-  if(!prepared.contributions.some(c=>optional(c.provider)))return;
+  if(!prepared.contextProviders.some(id=>optional(id)))return;
   const {input}=limits(model,definition,options);
   const required=prepared.contributions.filter(c=>!optional(c.provider)).map(c=>c.entry.payload.message);
   const fixed=[...required,prepared.input];
@@ -42,7 +44,7 @@ export function admit(prepared:Prepared,definition:AgentDefinition,model:ModelIn
     const fits=cost(prepared.instructions)+cost(messages)<=input&&summaryCost(definition,messages)<model.contextWindow;
     if(accept(c.index,fits)){fixed.push(c.entry.payload.message);return true;}
     diagnostics.push({event:'context.skipped',provider:c.provider,index:c.index,reason:fits?'source_replaced':'too_large',
-      source:c.entry.ext_data});
+      key:c.entry.payload.key});
     return false;
   });
   prepared.contextProviders=prepared.contextProviders.filter(id=>!optional(id)||prepared.contributions.some(c=>c.provider===id));

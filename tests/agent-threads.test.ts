@@ -20,7 +20,7 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
   let i=0;
   const outcome=await run({executionId:lease.runId,signal:control.signal,history:lease.history,record:lease.record,
     definition,input:'input',providers:[{id:'demo/p',variables(){order.push('variables');return {};},
-      context(){order.push('context');return [{content:'keep',retention:'history'},{content:'temporary',retention:'temporary'}];},
+      context(){order.push('context');return [{content:'keep',key:'example',title:'Example',retention:'history'},{content:'temporary',key:'example',title:'Example',retention:'temporary'}];},
       tools(){order.push('tools');return ['A','B'].map(name=>({name,parameters:{type:'object',properties:{}},description:name,
         execute(){order.push(name);return {text:'result',references:[{source:'demo/p',ref_id:name}]};}}));}}],
     model:{id:'mock',contextWindow:4096,maxTokens:200,reasoning:false,async request(q) {

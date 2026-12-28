@@ -91,44 +91,16 @@ it('restores a redundant target version on failed downgrade and leaves no traces
   expect(await readdir(join(root,'worlds'))).toEqual(['demo']);
 });
 
-it('converts older ZIP and JSON layouts, preserving copy identities, saves and local metadata',async()=>{
-  const {root,library,store,saves}=await world();
-  const zip=await bundle('1.0.0','red');
-  await library.import(zip);
-  const {sessionId}=saves.create(choice);
-  const input=json(card()),{token}=await conflict(library.import(input));
-  const copy=await library.import(input,{action:'copy',token});
-  library.patch(copy.id,{expectedRevision:1,name:'Local title'});
-  const before=store.worlds.get(copy.id);
-  for(const id of ['demo',copy.id]){
-    const dir=join(root,'worlds',id);
-    await rename(join(dir,'1.0.0'),join(dir,'package'));
-    await mkdir(join(dir,'source'));
-    if(id==='demo')await writeFile(join(dir,'source','original.zip'),zip.bytes);
-    else{
-      await rename(join(dir,'package','world.json'),join(dir,'source','original.json'));
-      await writeFile(join(dir,'source','original.json'),input.bytes);
-    }
-  }
-  await library.initializeFiles();
-  await library.initializeFiles();
-  expect(store.worlds.get(copy.id)).toEqual(before);
-  expect(saves.get(sessionId).worldId).toBe('demo');
-  expect(await readFile((await library.asset('demo','assets/item.txt')).path,'utf8')).toBe('red');
-  for(const id of ['demo',copy.id])expect(await readdir(join(root,'worlds',id))).toEqual(['1.0.0']);
-  const saved=JSON.parse(await readFile(join(root,'worlds',copy.id,'1.0.0','world.json'),'utf8'));
-  expect(saved.data.id).toBe(copy.id);
-  expect(saved.data.publication.updateUrl).toBeUndefined();
-  expect((await readdir(root)).filter(k=>k.startsWith('.world-backup-'))).toHaveLength(2);
-});
-
-it('preserves both layouts when the migration target already exists',async()=>{
+it('does not serve or rewrite an obsolete package layout',async()=>{
   const {root,library}=await world();
-  await library.import(json(card()));
+  await library.import(await bundle('1.0.0','old'));
   const dir=join(root,'worlds','demo');
-  await mkdir(join(dir,'package'));
-  await expect(library.initializeFiles()).rejects.toThrow('WORLD_DIRECTORY_CONFLICT');
-  expect((await readdir(dir)).sort()).toEqual(['1.0.0','package']);
+  await rename(join(dir,'1.0.0'),join(dir,'package'));
+  await library.initializeFiles();
+  await expect(library.asset('demo','assets/item.txt')).rejects.toThrow();
+  await expect(library.export('demo')).rejects.toThrow();
+  expect(await readdir(dir)).toEqual(['package']);
+  expect(await readFile(join(dir,'package','assets/item.txt'),'utf8')).toBe('old');
 });
 
 it.each(['before-publish','before-commit','committed','deleting','deleted'])('recovers %s after an interrupted switch',async phase=>{
@@ -162,19 +134,6 @@ it('discards stale exports when their revision changes while reading',async()=>{
   library.patch('demo',{expectedRevision:1,name:'new'});
   await expect(pending).rejects.toThrow('WORLD_REVISION_CONFLICT');
   expect((await readdir(root)).filter(name=>name.startsWith('.world-work-'))).toEqual([]);
-});
-
-it('keeps old files and the active revision if a legacy manifest conflicts with database content',async()=>{
-  const {root,library}=await world();
-  await library.import(json(card()));
-  const dir=join(root,'worlds','demo');
-  await rename(join(dir,'1.0.0'),join(dir,'package'));
-  const wrong=card();
-  wrong.data.openings[0]!.content='different';
-  await writeFile(join(dir,'package','world.json'),json(wrong).bytes);
-  await expect(library.initializeFiles()).rejects.toThrow('WORLD_DIRECTORY_CONFLICT');
-  expect(await readdir(dir)).toEqual(['package']);
-  expect(library.get('demo').revision).toBe(1);
 });
 
 it('restores all versions and sessions if deletion fails after the directory moves',async()=>{

@@ -251,6 +251,13 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('settles the inn bill and stock together,
   await ledger.waitFor();
   await ledger.getByText('米饭两碗、炒青菜一盘').waitFor();
   await ledger.getByText('麻婆豆腐一盘').waitFor();
+  await ledger.getByRole('button',{name:'角色'}).click();
+  await ledger.getByRole('button',{name:'李鱼儿'}).click();
+  await ledger.getByRole('button',{name:'算账'}).click();
+  const art=ledger.getByAltText('李鱼儿 · 算账');
+  await art.waitFor();
+  await expect.poll(()=>art.evaluate(img=>Reflect.get(img,'naturalWidth'))).toBeGreaterThan(0);
+  await ledger.getByRole('button',{name:'堂口'}).click();
   await ledger.getByText('500',{exact:true}).waitFor();
   expect(await ledger.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   expect(model.requests).toHaveLength(0);

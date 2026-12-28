@@ -33,7 +33,7 @@ it('reveals only enabled panels of the calling provider without saving a prefere
   const draft=frame.getByLabel('输入消息');
   async function run(id:string,status:string){
     // The composer becomes usable before the extension module registers /display.
-    await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe('3');
+    await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe('4');
     await draft.fill('/display '+id);
     await draft.press('Control+Enter');
     await frame.getByText(id+' '+status,{exact:true}).waitFor();

@@ -1,0 +1,150 @@
+import {expect,it} from 'vitest';
+import {response} from '../fixtures/model-server.js';
+import {browser,bundle} from '../fixtures/browser.js';
+import {textConfig} from '../fixtures/model-credentials.js';
+import {narrative} from '../fixtures/world-provider/narrative.js';
+import {installZip,manifest,pack,script} from '../fixtures/plugins/index.js';
+
+it.each(['warm-white','neutral-gray'])('browses effective injections by thread in %s',async theme=>{
+  const {page,frame,call,setup,enter,requests,errors,model}=await browser(['ok']);
+  await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
+  const {session,sessionId,runs}=await setup();
+  const source=script.replace("title:'Example'","title:'帝国历史'").replace("detail:'example'","detail:'帝国、王城、皇室'")
+    .replace("'data-'+scope.input","'王城建在两条河流的交汇处。<b>古城</b>'.repeat(30)");
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${source}.provider})`));
+  await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'first'});
+  await call(session+'/threads','POST',{id:'side/a'});
+  await enter(sessionId);
+  const draft=frame.getByLabel('输入消息'),dialog=frame.getByRole('dialog',{name:'上下文',exact:true});
+  const calls=model.requests.length;
+  expect(requests.some(r=>r.path.includes('/contexts'))).toBe(false);
+  await draft.fill('/context');
+  await draft.press('Enter');
+  const item=dialog.getByRole('button',{name:'帝国历史'});
+  await item.waitFor();
+  await dialog.getByRole('button',{name:/^Demo/}).waitFor();
+  expect(requests.some(r=>r.path.includes('/contexts/')||r.path.endsWith('/usage'))).toBe(false);
+  await item.click();
+  await dialog.getByText('帝国、王城、皇室').waitFor();
+  expect(await dialog.innerText()).toContain('<b>古城</b>');
+  expect(await dialog.innerText()).not.toMatch(/tokens|轮次|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/i);
+  for(const [name,width,height,max] of [['desktop',1180,800,.8],['mobile',390,780,.9],['landscape',700,360,.9]] as const){
+    await page.setViewportSize({width,height});
+    await expect.poll(()=>dialog.evaluate((el,max)=>{
+      const box=el.getBoundingClientRect(),win=el.ownerDocument.defaultView!;
+      return box.width<=960&&box.height<=win.innerHeight*max+1&&box.y>=0&&box.bottom<=win.innerHeight+1&&el.scrollWidth<=el.clientWidth;
+    },max)).toBe(true);
+    if(process.env.SR_CONTEXT_SHOTS)await page.waitForTimeout(400);
+    if(process.env.SR_CONTEXT_SHOTS)await page.screenshot({path:process.env.SR_CONTEXT_SHOTS+'/'+theme+'-'+name+'.png'});
+  }
+  await dialog.getByRole('button',{name:'返回列表'}).click();
+  await dialog.getByRole('combobox').selectOption('side/a');
+  await dialog.getByText('此 Thread 暂无有效注入').waitFor();
+  await call(session+'/threads/side%2Fa','DELETE');
+  await item.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await draft.fill('草稿');
+  await frame.getByLabel('命令',{exact:true}).click();
+  await frame.getByRole('option',{name:/^上下文/}).click();
+  await item.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  expect(await draft.innerText()).toBe('草稿');
+  expect(model.requests).toHaveLength(calls);
+  expect(errors).toEqual([]);
+});
+
+it('labels world injections with the localized plugin name independently of the world card',async()=>{
+  const {frame,call,enter,errors}=await browser(['ok','unchanged']);
+  const path='/agent-definitions/items/narrative';
+  await call(path,'PUT',{definition:narrative,expectedRevision:(await call(path)).revision});
+  await call('/api-model-configs','POST',textConfig);
+  const {id:worldId}=await call('/worlds/import','POST',await bundle('inn'));
+  const {sessionId}=await call('/world-sessions','POST',{worldId,openingId:'morning-service',userCharacterId:'keeper'});
+  const main='/sessions/'+sessionId+'/threads/main';
+  await call(main+'/runs','POST',{input:'谈起武学'});
+  await enter(sessionId);
+  const draft=frame.getByLabel('输入消息');
+  await draft.fill('/context');
+  await draft.press('Enter');
+  const dialog=frame.getByRole('dialog',{name:'上下文',exact:true});
+  await dialog.getByRole('button',{name:/^世界引擎/}).waitFor();
+  expect(await dialog.innerText()).not.toContain('小饭馆');
+  const {items}=await call(main+'/contexts');
+  expect(items).toMatchObject([{providerId:'sillyrealms/world',key:'lorebook:martial-world'}]);
+  for(const [locale,name] of [['en','World Engine'],['ja','ワールドエンジン']]){
+    await call('/app-settings','PATCH',{locale});
+    expect(await call(main+'/contexts')).toMatchObject({items,providerNames:{'sillyrealms/world':name}});
+  }
+  expect(errors).toEqual([]);
+},30000);
+
+it('refreshes the open dialog on admission and expires the selection on deletion',async()=>{
+  const reply=response('done');
+  const {page,frame,call,setup,enter,errors}=await browser([reply]);
+  const {sessionId,runs}=await setup();
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${script}.provider})`));
+  await enter(sessionId);
+  const draft=frame.getByLabel('输入消息');
+  await draft.fill('/context');
+  await draft.press('Enter');
+  const dialog=frame.getByRole('dialog',{name:'上下文',exact:true});
+  await dialog.getByText('此 Thread 暂无有效注入').waitFor();
+  expect(await dialog.getByRole('combobox').count()).toBe(0);
+  const running=call(runs,'POST',{agentId:'plugin:demo/test#story',input:'first'});
+  try{
+    await reply.received;
+    await dialog.getByRole('button',{name:'Example'}).click();
+    await dialog.getByText('data-first',{exact:true}).waitFor();
+    for(let i=0;i<5;i++){
+      await page.keyboard.press('Tab');
+      expect(await dialog.evaluate(el=>el.contains(el.ownerDocument.activeElement))).toBe(true);
+    }
+  }finally{
+    reply.release();
+    await running;
+  }
+  await call(runs+'/tail','DELETE');
+  await dialog.getByText('所选记录已移出有效历史').waitFor();
+  expect(await dialog.innerText()).not.toContain('data-first');
+  const box=await frame.locator('body').boundingBox();
+  await page.mouse.click(box!.x+6,box!.y+6);
+  await dialog.waitFor({state:'hidden'});
+  expect(errors).toEqual([]);
+},30000);
+
+it('paginates thread IDs and cancels obsolete reads when switching back to main',async()=>{
+  const {page,frame,call,setup,enter,errors,requests}=await browser(['ok']);
+  const {session,sessionId,runs}=await setup();
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${script}.provider})`));
+  await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'main-only'});
+  for(let i=0;i<101;i++)await call(session+'/threads','POST',{id:'a'+i});
+  await enter(sessionId);
+  const draft=frame.getByLabel('输入消息');
+  await draft.fill('/context');
+  await draft.press('Enter');
+  const dialog=frame.getByRole('dialog',{name:'上下文',exact:true}),select=dialog.getByRole('combobox');
+  await expect.poll(()=>select.locator('option').count()).toBe(102);
+  expect(await select.inputValue()).toBe('main');
+  expect(requests.filter(r=>r.path.includes('/threads?')&&r.path.includes('cursor='))).not.toHaveLength(0);
+  const item=dialog.getByRole('button',{name:'Example'});
+  await item.waitFor();
+  const gate=response('gate');
+  await page.route('**/threads/a1/contexts',async route=>{
+    gate.arrived();
+    await gate.wait;
+    await route.continue();
+  });
+  await select.selectOption('a1');
+  try{
+    await gate.received;
+    expect(await item.count()).toBe(0);
+    await select.selectOption('main');
+    await item.waitFor();
+  }finally{gate.release();}
+  await item.click();
+  await dialog.getByText('data-main-only',{exact:true}).waitFor();
+  expect(await select.inputValue()).toBe('main');
+  expect(errors).toEqual([]);
+},30000);

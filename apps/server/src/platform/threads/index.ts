@@ -1,3 +1,4 @@
+import {contextList,contextDetail} from './history/contexts.js';
 import {toolDetail} from './history/tool-detail.js';
 import type {ThreadUsage,RunDeletion,ToolDetailQuery} from '@sillyrealms/contracts/session-events';
 import {drafts,type RunDataReader,type RunDataWriter} from './run-data.js';
@@ -150,6 +151,8 @@ export function createThreads(storage:Parameters<typeof store>[0]) {
       return true;
     },
     runs:(t:ThreadRef,page:Page={})=>selectPage(t,page,runView),
+    contexts:(t:ThreadRef)=>contextList(db.at(t)),
+    contextDetail:(t:ThreadRef,entryId:string)=>contextDetail(db.at(t),entryId),
     toolDetail(t:ThreadRef,runId:string,query:ToolDetailQuery) {
       return toolDetail(db.at(t),runId,query);
     },

@@ -59,7 +59,7 @@ it('separates RunData and template inputs from context and hook participation',a
   const rt=open();
   await plugins.install(await completedPack(quest,notify,{
     variables:'async variables(_,ctx){await ctx.runData.set({key:"v",value:true});return {name:"exported"}}',
-    context:'async context(_,ctx){await ctx.runData.set({key:"c",value:true});return [{retention:"temporary",content:"injected"}]}',
+    context:'async context(_,ctx){await ctx.runData.set({key:"c",value:true});return [{key:"example",title:"Example",retention:"temporary",content:"injected"}]}',
   }));
   let callbacks=0;
   for(const variables of [true,false])for(const context of [true,false]){

@@ -1,3 +1,4 @@
+import {assetQuery,assetRead} from './assets.js';
 import {z} from 'zod';
 import {id,formal,temporary,direct} from './agent-ui.js';
 import {runtimeConfig,storyExpansion,type StoryExpansion,type SessionRuntimeView} from './session.js';
@@ -15,7 +16,7 @@ function checkTarget<T extends {sessionId:string}>(result:T,id:string){
 }
 export const readView=(data:unknown,id:string)=>checkTarget(base.parse(data),id);
 export const readPrepared=(data:unknown,id:string)=>checkTarget(prepared.parse(data),id);
-export const protocol=7;
+export const protocol=9;
 export type Locale='zh-CN'|'en'|'ja';
 export type Theme={id:string;mode:string;colors:Record<string,string>;frame:string;host:string;reading?:string};
 export type SourceFile=ComponentSource & {flat?:boolean;providerId:string;ownerKind:'plugin'|'world';ownerId:string;scope:string};
@@ -65,6 +66,7 @@ export const methods={
   'agent.run':formal,'agent.execute':temporary,'agent.complete':direct,
   'threads.create':z.strictObject({id}),'threads.get':z.strictObject({id}),'threads.delete':z.strictObject({id}),
   'threads.list':z.strictObject(page),'runs.query':thread.extend(page),'runs.get':run,'runs.delete':z.strictObject({threadId:id}),'usage':thread,'stop':run,
+  'contexts.list':z.strictObject({threadId:id}),'contexts.detail':z.strictObject({threadId:id,entryId:id}),
   'runs.toolDetail':toolDetailQuery.extend({threadId:id,runId:id}),
   'runData.get':field,'runData.set':mutable.extend({value:z.json()}),'runData.delete':mutable,
   'state.query':z.strictObject({target:z.union([storedState,runState]),paths:z.array(z.string()).optional()}),
@@ -72,6 +74,8 @@ export const methods={
   'plugin.get':addr,'plugin.list':group.extend(page),'plugin.set':change.extend({value:z.json(),sort:z.int().optional()}),'plugin.delete':change,
   'models.list':z.strictObject(page),'models.describe':z.strictObject({modelConfigId:id,operation:z.literal('tts')}),
   'media.image':z.record(z.string(),z.json()),'media.tts':z.record(z.string(),z.json()),
+  'assets.get':assetQuery,
+  'assets.read':assetRead,
   'assets.write':z.strictObject({path:id,bytes:z.instanceof(ArrayBuffer)}),
   'recovery.save':z.strictObject({id,text:z.string().min(1)}),
   'recovery.clear':z.strictObject({id,revision:z.int().nonnegative().optional()}),

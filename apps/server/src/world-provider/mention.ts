@@ -4,15 +4,11 @@ import type {HistoryReader} from '../platform/agent/history.js';
 import type {CapabilityProvider,ContextContribution} from '../platform/agent/provider.js';
 import {format,key,type Material} from './materials.js';
 
-function filterExisting(history:HistoryReader,fresh:Map<string,Material>){
+function filterToolReferences(history:HistoryReader,fresh:Map<string,Material>){
   let cursor:string|undefined;
   while(fresh.size){
-    const page=history.page({view:'effective',...(cursor && {cursor})});
+    const page=history.page({view:'effective',type:'message',role:'toolResult',...(cursor && {cursor})});
     for(const entry of page.items){
-      if(entry.type==='context'&&entry.role==='world'){
-        const {type,ref_id}=entry.ext_data;
-        if((type==='lorebook'||type==='character')&&typeof ref_id==='string'&&ref_id.trim())fresh.delete(type+':'+ref_id);
-      }
       if(entry.type==='message'&&entry.role==='toolResult'&&entry.payload.message.role==='toolResult'&&!entry.payload.message.isError)
         for(const ref of entry.payload.references??[]) if(ref.source===worldProviderId)fresh.delete(ref.ref_id);
       if(!fresh.size)return;
@@ -41,7 +37,7 @@ export function mention(entries:Material[]):NonNullable<CapabilityProvider['cont
       if(!fresh.has(id))fresh.set(id,item);
     }
     const keys=[...fresh.keys()];
-    if(history)filterExisting(history,fresh);
+    if(history)filterToolReferences(history,fresh);
     for(const id of keys)if(!fresh.has(id))report?.(id,'duplicate');
     if(!fresh.size)return [];
     if(!render)throw Error('RENDER_REQUIRED');
@@ -53,7 +49,7 @@ export function mention(entries:Material[]):NonNullable<CapabilityProvider['cont
       const body=values[i++]!;
       if(!body.trim()){report?.(id,'empty');continue;}
       report?.(id,'included');
-      result.push({retention:'history',ext_data:{source:worldProviderId,type:item.kind,ref_id:item.id},
+      result.push({key:id,title:item.name,detail:item.load!.keywords!.join('、'),retention:'history',dedup:true,
         content:'<material kind="'+item.kind+'" id="'+escapeUTF8(item.id)+'">\n'+escapeUTF8(format(item,body))+'\n</material>'});
     }
     return result;

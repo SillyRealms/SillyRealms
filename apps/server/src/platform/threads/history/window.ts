@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {reader} from '../run-data.js';
-import type {HistoryEntry,FullEntry} from '../../agent/history.js';
+import type {HistoryEntry,FullEntry,PageOptions} from '../../agent/history.js';
 import {ensure,pageSize,type ThreadHistory,type Anchor,type Row} from '../types.js';
 import type {Store} from '../store/index.js';
 import {project,visible} from './transcript.js';
@@ -22,14 +22,14 @@ export function windowAt(s:Store,anchor:Anchor,signal:AbortSignal):ThreadHistory
     else s.thread();
   };
   const frozen=(row:Row)=>last?.id===row.id?last:row;
-  function read(effective:boolean,after:number,limit:number,publicOnly:boolean) {
+  function read(effective:boolean,after:number,limit:number,publicOnly:boolean,type?:PageOptions['type'],role?:string) {
     check();
-    if(effective && last && (last.role==='toolResult'||callsOf(last).length)) closed(s,last);
+    if(effective && last?.type==='message' && (last.role==='toolResult'||callsOf(last).length)) closed(s,last);
     const items:FullEntry[]=[];
     for(const range of effective?ranges:[{start:1,end}]) {
       let seq=Math.max(range.start,after+1);
       while(seq<=range.end && items.length<limit) {
-        const rows=s.page(seq,range.end,limit-items.length,effective);
+        const rows=s.page(seq,range.end,limit-items.length,effective,type,role);
         if(!rows.length) break;
         for(const row of rows) {
           const item=project(frozen(row),publicOnly,effective);
@@ -51,6 +51,12 @@ export function windowAt(s:Store,anchor:Anchor,signal:AbortSignal):ThreadHistory
   }
   return {target,
     runData:namespace=>reader(s,run?.seq??0,prefix,check,namespace),
+    *contextIdentities(){
+      check();
+      for(const range of ranges)for(const row of s.contextKeys(range.start,range.end)){
+        if(row.key!==null)yield {provider:row.providerId,key:row.key};
+      }
+    },
     effective(){check();return {pages:pages(),...(summary && {summary:structuredClone(summary)})};},
     reader:{
       recent(turns) {
@@ -65,13 +71,15 @@ export function windowAt(s:Store,anchor:Anchor,signal:AbortSignal):ThreadHistory
         ensure(run && found.seq<=run.seq,'INVALID_RUN');
         return {status:found.status,stopReason:found.stop_reason,messages:visible(s.dialogue([id],end).map(frozen))};
       },
-      page({view,cursor,limit=32}) {
+      page({view,cursor,limit=32,type,role,...extra}) {
+        ensure(!Object.keys(extra).length && (role===undefined||typeof role==='string'&&!!role.trim()) &&
+          (type===undefined||['message','context','compaction'].includes(type)),'INVALID_VIEW');
         pageSize(limit);
         ensure(view==='effective'||view==='full','INVALID_VIEW');
-        const key=prefix+':'+view+':';
+        const key=prefix+':'+JSON.stringify([view,type,role])+':';
         const after=cursor===undefined?0:Number(cursor.slice(key.length));
         ensure(cursor===undefined || cursor===key+after && Number.isSafeInteger(after) && after>0 && after<=end,'INVALID_CURSOR');
-        const items=read(view==='effective',after,limit+1,true);
+        const items=read(view==='effective',after,limit+1,true,type,role);
         const more=items.length>limit;
         if(more) items.pop();
         return {items,...(more && {cursor:key+items.at(-1)!.seq}),

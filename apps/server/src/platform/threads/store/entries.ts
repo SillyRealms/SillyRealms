@@ -30,9 +30,10 @@ export function entries(sql:SQL,t:ThreadRef) {
       WHERE c.session_id=? AND c.thread_id=? AND c.type='compaction' AND c.seq<=? ORDER BY c.seq DESC LIMIT 1`,...args,upper);
   const retained=(runId:string,max:number)=>sql.one<{start:number}>(
     'SELECT min(seq) AS start FROM entries WHERE '+target+' AND run_id=? AND seq<=?',...args,runId,max).start;
-  const page=(start:number,end:number,limit:number,effective:boolean)=>sql.all<Row>(
+  const page=(start:number,end:number,limit:number,effective:boolean,type?:Row['type'],role?:string)=>sql.all<Row>(
     'SELECT * FROM entries WHERE '+target+' AND seq BETWEEN ? AND ?'+
-    (effective?" AND type!='compaction'":"")+' ORDER BY seq LIMIT ?',...args,start,end,limit);
+    (effective?" AND type!='compaction'":"")+(type?' AND type=?':'')+(role?' AND role=?':'')+
+    ' ORDER BY seq LIMIT ?',...args,start,end,...type?[type]:[],...role?[role]:[],limit);
   const byCall=(runId:string,assistant:string,call:string)=>sql.get<Row>(
     "SELECT * FROM entries WHERE "+target+" AND run_id=? AND type='message' AND role='toolResult' AND json_extract(ext_data,'$.tool.assistantEntryId')=? AND json_extract(payload,'$.message.toolCallId')=?",
     ...args,runId,assistant,call);

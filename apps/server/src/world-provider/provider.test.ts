@@ -44,6 +44,15 @@ it('checks per-message matches with all and exclusions and avoids history work o
   expect(await mention([entry,entry])(standalone,render)).toHaveLength(1);
   expect(await mention([entry])(value,async()=>[' '])).toEqual([]);
 });
+it('reports configured keywords in order even when only the first one matches',async()=>{
+  const material={...entry,load:{...entry.load!,keywordLogic:'any' as const,keywords:['here','absent']}};
+  const {value,page,recent}=scope([]);
+  expect(await mention([material])(value,render)).toEqual([{
+    key:'character:x',title:'A',detail:'here、absent',dedup:true,retention:'history',content:expect.any(String),
+  }]);
+  expect(recent).toHaveBeenCalledExactlyOnceWith(2);
+  expect(page).toHaveBeenCalledWith({view:'effective',type:'message',role:'toolResult'});
+});
 it('skips spoofed sources, checks categories and stops on the first effective match across pages',async()=>{
   const row={entryId:'i',seq:1,runId:'r'};
   const fake:FullEntry={...row,type:'context',role:'other',ext_data:{source:'sillyrealms/world',ref_id:'x',type:'character'},
@@ -69,13 +78,16 @@ it('validates against the actual catalog, rejects invented results and propagate
 it('projects state field metadata, preserving missing, null, false and zero and omitting asset paths',()=>{
   const user={name:'Alice',id:'u',userSelectable:true};
   const data={name:'demo',id:'demo',characters:[user],openings:[],publication:{authors:[],release:{version:'1',publishedAt:'x',notes:''}},
-    resources:[{type:'image',items:[{id:'x',asset:'private',prompt:'show'}]}],
+    resources:[{type:'image',items:[{id:'x',asset:'private',prompt:'show',characterIds:['u'],metadata:{emotion:'happy'}}]},
+      {type:'image',prompt:'next',items:[{id:'x',asset:'second',prompt:'again'}]}],
     state:{session:['a','b','c','d'].map(id=>({type:'json' as const,id,description:'{{user.name}}',rules:{[id]:'{{user.name}}'},value:null}))}};
   const snapshot:WorldSnapshot={data,user,openingId:'first',revision:1,state:{global:{},session:{a:null,b:false,c:0}}};
   const vars=project(snapshot,'Chinese',base(data));
   expect(vars.state.session.map(r=>r.value)).toEqual([null,false,0,undefined]);
   expect(vars.state.session[3]).not.toHaveProperty('value');
   expect(vars.state.session[0]).toMatchObject({description:'Alice',rules:{a:'Alice'}});
+  expect(vars.resources).toStrictEqual([{type:'image',items:[{id:'x',prompt:'show'}]},
+    {type:'image',prompt:'next',items:[{id:'x',prompt:'again'}]}]);
   expect(JSON.stringify(vars)).not.toContain('private');
 });
 

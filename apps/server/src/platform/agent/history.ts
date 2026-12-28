@@ -5,16 +5,16 @@ import type { JsonObject } from './values.js';
 export type Reference=Readonly<{source:string;ref_id:string}>;
 export type EntryPosition={entryId:string;seq:number};
 export type Target=Readonly<{threadId:string;throughEntryId:string|null}>;
-export type ContextEntry={type:'context';role:string;payload:{message:User};ext_data:JsonObject};
+export type ContextEntry={type:'context';role:string;payload:{key:string;title:string;detail?:string;message:User}};
 export type RangeInfo={coveredThroughEntryId:string|null;firstKeptEntryId:string|null;retainedInputEntryId?:string};
 export type Compaction=RangeInfo & {summary:string;estimatedInput:number;usage:Usage};
 export type Summary=Compaction & {entryId:string};
 export type HistoryEntry=EntryPosition & {runId:string} & (
-  ContextEntry | {type:'message';role:'user'|'assistant'|'toolResult';payload:{message:User|Assistant|ToolMessage;references?:readonly Reference[]};
+  (ContextEntry | {type:'context';role:string;payload:{message:User;key?:never;title?:never;detail?:never};ext_data:JsonObject}) | {type:'message';role:'user'|'assistant'|'toolResult';payload:{message:User|Assistant|ToolMessage;references?:readonly Reference[]};
     status:'streaming'|'complete'|'partial'|null;ext_data:JsonObject}
 );
 export type FullEntry=HistoryEntry | EntryPosition & {runId:string;type:'compaction';role:null;payload:Compaction};
-export type PageOptions={view:'effective'|'full';cursor?:string;limit?:number};
+export type PageOptions={view:'effective'|'full';type?:'context'|'message'|'compaction';role?:string;cursor?:string;limit?:number};
 export type Visible={runId:string;entryId:string;role:'assistant'|'user';content:string;timestamp:number};
 export interface HistoryReader {
   recent(turns:number):readonly Visible[];
@@ -24,6 +24,7 @@ export interface HistoryReader {
 export interface HistoryWindow {
   readonly target:Target;
   readonly reader:HistoryReader;
+  contextIdentities():Iterable<{provider:string;key:string}>;
   effective():{summary?:Summary;pages:Iterable<readonly HistoryEntry[]>};
 }
 export type Admission={executionId:string;agentId:string;target:Target;contextProviders?:readonly string[];contexts:ContextEntry[];input:User};

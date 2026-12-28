@@ -89,7 +89,6 @@ export async function bind(plan:ReturnType<typeof selectExecution>,target:Target
       if(provider){
         if(provider.id!==id)throw Error('INVALID_PROVIDER');
         providers.push({id,
-          ...provider.contextRole&&{contextRole:provider.contextRole},
           ...provider.bodies&&{bodies:provider.bodies},
           ...includeVariables&&provider.variables&&{variables:s=>variables?variables.invoke(s.signal,()=>provider.variables!(s)):provider.variables!(s)},
           ...includeContext&&provider.context&&{context:(s,...args)=>context?context.invoke(s.signal,()=>provider.context!(s,...args)):provider.context!(s,...args)},

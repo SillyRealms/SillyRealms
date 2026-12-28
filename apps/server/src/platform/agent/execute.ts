@@ -52,7 +52,7 @@ async function perform(task:Formal|Temporary,observer:ProgressObserver & Partial
   const context=trace?.begin('context');
   context?.put('history',{target:history?.target,summary:effective.summary});
   const prepared=await prepare(definition,bound,context);
-  admit(prepared,definition,info,options,bound.byId,diagnostics);
+  admit(prepared,definition,info,options,bound.byId,diagnostics,history);
   context?.put('result',{...prepared,diagnostics});
   context?.end();
   signal.throwIfAborted();

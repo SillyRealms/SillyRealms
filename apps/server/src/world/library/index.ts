@@ -34,11 +34,10 @@ export function createLibrary(store:WorldStore,root:string,check:Check,fetcher:D
       rename:(name:string,next:string)=>transaction(()=>tags.change(label.parse(name),label.parse(next))),
       remove:(name:string)=>transaction(()=>tags.change(label.parse(name)))},
     hasCandidate:install.hasCandidate,import:install.import,author:install.author,builtin:install.builtin,versions:versions(store,files,install,fetcher),
-    async initializeFiles(){
-      await files.recover(worlds.findInstall);
-      for(const target of worlds.installations()){
-        if(files.legacy(target.id))await files.migrate(target,worlds.content(target.id),worlds.get(target.id).updateSourceId);
-      }
+    initializeFiles:()=>files.recover(worlds.findInstall),
+    assetSource(id:string){
+      const target=worlds.installed(id);
+      return {id,version:target.version,revision:target.createdAt+':'+target.revision,...files.assets(target)};
     },
     async asset(id:string,path:string){
       const target=worlds.installed(id);

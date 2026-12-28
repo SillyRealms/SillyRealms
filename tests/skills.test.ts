@@ -97,7 +97,7 @@ it('distinguishes omission, explicit only, empty, provider and tool restrictions
   expect(presets.resolve(agentId).skills).toEqual([ref,receipt]);
   expect((await rt.run({...req,tools:[],skills:[receipt,ref]},observer)).status).toBe('completed');
   const contexts=rows().filter(e=>e.type==='context');
-  expect(contexts.map(e=>e.ext_data.name)).toEqual(['receipt','menu-pricing']);
+  expect(contexts.map(e=>e.type==='context'&&e.payload.title)).toEqual(['receipt','menu-pricing']);
   expect(rows().at(-2)).toMatchObject({type:'message',payload:{message:{content:req.input}}});
 });
 it('rejects unlisted paths, preserves duplicates and keeps executable source separate from isolated execution',async()=>{

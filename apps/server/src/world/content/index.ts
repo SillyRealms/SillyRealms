@@ -1,7 +1,7 @@
+import {assetDirectory} from '../../infra/files/asset-directory.js';
 import {createHash} from 'node:crypto';
-import {isDeepStrictEqual} from 'node:util';
 import {createReadStream,createWriteStream,writeFileSync} from 'node:fs';
-import {cp,mkdir,readFile,readdir} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 export {worldUI} from './stage-ui.js';
 import {join} from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -10,19 +10,12 @@ import {listPackageDirectory,resolvePackagePath} from './files.js';
 import {readImportPackage,writeWorldPackageArchive} from './archive.js';
 import {readComponents,readStyle,validateAssets} from './assets.js';
 import {parseCardBytes,type WorldCard,type Content} from './card.js';
-import {directory,publications,type Installation} from './publication.js';
+import {publications,type Installation} from './publication.js';
 
 export type Input={format:'zip'|'json';bytes:Uint8Array|Readable};
 export type Stage=Awaited<ReturnType<ReturnType<typeof createFiles>['prepare']>>;
 export {parseCard,parseCardBytes} from './card.js';
 export {WorldError} from './error.js';
-
-// Names, tags and cover masking can change locally without modifying the installed card.
-function authorFields({data,specVersion}:WorldCard){
-  const extensions={...data.extensions};
-  delete extensions.coverMosaicEnabled;
-  return {specVersion,...data,id:null,name:null,tags:null,extensions};
-}
 
 function localManifest(root:string,id:string,card:WorldCard){
   if(card.data.id===id)return;
@@ -33,7 +26,7 @@ function localManifest(root:string,id:string,card:WorldCard){
 }
 
 export function createFiles(base:string) {
-  const {versionRoot,installation,temporary,recover}=publications(base);
+  const {versionRoot,temporary,recover}=publications(base);
   async function prepare(input:Input,signal?:AbortSignal){
     const {format}=input;
     if(format!=='zip'&&format!=='json')throw Error('INVALID_WORLD_FORMAT');
@@ -78,36 +71,7 @@ export function createFiles(base:string) {
     }catch(error){await temp.dispose();throw error;}
   }
 
-  // Legacy JSON installations had an empty package directory. ZIPs already have a complete tree.
-  async function migrate(target:Installation,definition:WorldCard,sourceId:string|null){
-    const {id,version}=target;
-    const root=installation(id),legacy=join(root,'package');
-    if(!directory(legacy))return;
-    if((await readdir(root)).some(name=>name!=='package'&&name!=='source'))throw Error('WORLD_DIRECTORY_CONFLICT');
-    const temp=await temporary();
-    try{
-      versionRoot(id,version);
-      const next=join(temp.root,'next',version);
-      await mkdir(next,{recursive:true});
-      if((await readdir(legacy)).length){
-        await listPackageDirectory(legacy);
-        await cp(legacy,next,{recursive:true});
-      }else{
-        const original=await resolvePackagePath(root,'source/original.json');
-        await cp(original.path,join(next,'world.json'));
-      }
-      const {data:card}=await inspect(next);
-      // Older copies without an update URL have no stored source ID.
-      if(card.data.publication.release.version!==version||sourceId&&card.data.id!==sourceId||
-        !sourceId&&card.data.id!==id&&card.data.publication.updateUrl||
-        !isDeepStrictEqual(authorFields(card),authorFields(definition)))
-        throw Error('WORLD_DIRECTORY_CONFLICT');
-      localManifest(next,id,card);
-      temp.publish('migrate',id,version,target,()=>{});
-    }finally{await temp.dispose();}
-  }
-  return {prepare,resolve,recover,migrate,
-    legacy:(id:string)=>directory(join(installation(id),'package')),
+  return {prepare,resolve,recover,assets:(target:Installation)=>assetDirectory(current(target)),
     export:(target:Installation)=>pack(current(target),target),
     async author(root:string,signal?:AbortSignal){
       const output=await pack(root);

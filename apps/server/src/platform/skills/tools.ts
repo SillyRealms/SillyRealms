@@ -47,8 +47,8 @@ export async function composeSkills(skills:BoundSkill[],explicit:boolean,allowed
       const file={s,entry:s.entries.find(e=>e.kind==='main')!};
       const item=await read(file,signal,runnable,readable);
       if(item.status!=='ok'||s.signal.aborted){report(s,s.signal.aborted?'source_replaced':item.status);continue;}
-      contexts.push({content:JSON.stringify(item),retention:'history',
-        ext_data:{provider:s.provider,name:s.name,revision:s.revision,references:[reference(file)]}});
+      contexts.push({key:JSON.stringify([s.provider,s.name,s.revision,file.entry.path]),title:s.name,
+        content:JSON.stringify(item),retention:'history'});
     }
     active.add(s);
     report(s,'loaded');

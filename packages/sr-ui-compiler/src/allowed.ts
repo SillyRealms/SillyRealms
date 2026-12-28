@@ -28,6 +28,8 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set(), 
       const name=node.source.value;
       if(name==='@sillyrealms/sdk') {
         for(const specifier of node.specifiers) {
+          if(specifier.type==='ImportSpecifier'&&specifier.imported.type==='Identifier'&&specifier.imported.name==='useSRAssetUrl')
+            throw Error('useSRAssetUrl 已移除，请使用 useSRAssets().get()');
           if(specifier.type==='ImportSpecifier' && specifier.imported.type==='Identifier' &&
             ['useSRMessageRules','useSRStagePreference','useSRSlot','WorldStory','useSRJumpToLatest','useSRComposerButtons','usePluginState','usePluginKV'].includes(specifier.imported.name))
             throw Error(specifier.imported.name+' 已移除，请改用舞台扩展或SR.StoryView');

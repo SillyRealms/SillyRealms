@@ -7,10 +7,10 @@ import {textConfig} from '../fixtures/model-credentials.js';
 import {card,choice} from '../fixtures/world.js';
 import {author} from '../fixtures/extensions/index.js';
 
-async function work(ui:object,files:Record<string,string|Buffer>={}){
+async function work(ui:object,files:Record<string,string|Buffer>={},resources?:object[]){
   const zip=new ZipFile(),body=buffer(zip.outputStream),world=card();
   world.data.openings[0]!.content='Hello Player!';
-  Object.assign(world.data,{ui});
+  Object.assign(world.data,{ui,resources});
   zip.addBuffer(Buffer.from(JSON.stringify(world)),'world.json');
   for(const [path,text] of Object.entries(files))zip.addBuffer(Buffer.from(text),path);
   zip.end();return body;
@@ -20,6 +20,27 @@ const worldComponent=(id:string)=>({id,path:'sr-asset://'+component(id).path});
 const plugin=(name:string,ui:object,files:Record<string,string>)=>author('demo/'+name,undefined,'',files,undefined,ui);
 const slot=(component:string,slot='header',name=component)=>({id:component,name,slot,component});
 
+it('exposes resource character links and author metadata to both world and plugin components',async()=>{
+  const {call,enter,frame,errors}=await browser([]);
+  const resources=[{type:'sprite',items:[{id:'pair',asset:'https://example.org/pair.png',prompt:'Friends',
+    characterIds:['me','other'],metadata:{'demo/art':{variant:'smile'}}}]}];
+  const source=(owner:string)=>`import {useSRWorld} from '@sillyrealms/sdk'
+    export default function Art(){
+      const item=useSRWorld().resources.find(group=>group.type==='sprite')?.items.find(entry=>entry.characterIds?.includes('other'))
+      const art=item?.metadata?.['demo/art']
+      const variant=art && typeof art==='object' && 'variant' in art ? art.variant : null
+      return <b>${owner} {item?.id} {item?.characterIds?.join(',')} {typeof variant==='string' && variant}</b>
+    }`;
+  await call('/worlds/import','POST',await work({components:[worldComponent('Art')],slots:[slot('Art')]},
+    {'components/Art.tsx':source('World')},resources));
+  await installZip(call,await plugin('art',{components:[component('Art')],slots:[slot('Art')]},
+    {'components/Art.tsx':source('Plugin')}));
+  const {sessionId}=await call('/world-sessions','POST',choice);
+  await enter(sessionId);
+  for(const owner of ['World','Plugin'])await frame.getByText(owner+' pair me,other smile',{exact:true}).waitFor();
+  expect(errors).toEqual([]);
+},30000);
+
 it('applies packaged CSS to the platform layout and shares unlisted assets with a plugin',async()=>{
   const {call,enter,frame,requests,errors}=await browser([]);
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
@@ -27,7 +48,7 @@ it('applies packaged CSS to the platform layout and shares unlisted assets with 
     'assets/stage.css':'[data-sr-stage]{background-image:url(bg.png)} [data-sr-message][data-role="assistant"]{border-radius:31px;color:#234567}',
     'assets/bg.png':png}));
   await installZip(call,await plugin('image',{components:[component('Art')],slots:[slot('Art')]},{
-    'components/Art.tsx':"import {useSRAssetUrl} from '@sillyrealms/sdk';export default ()=> <img alt='shared' src={useSRAssetUrl('sr-asset://assets/bg.png','world')}/>"}));
+    'components/Art.tsx':"import {useSRAssets} from '@sillyrealms/sdk';import {useEffect,useState} from 'react';export default function Art(){const a=useSRAssets(),[src,set]=useState();useEffect(()=>{a.get({uri:'assets/bg.png',source:'world'}).then(f=>set(f.url))},[a]);return src?<img alt='shared' src={src}/>:null}"}));
 
   const {sessionId}=await call('/world-sessions','POST',choice);
   await enter(sessionId);
@@ -174,9 +195,10 @@ it('supports a header extension with paged history, world audio, explicit draft 
 
   await installZip(call,await plugin('player',{slots:[slot('Player')],components:[component('Player')]},{
     'components/Player.tsx':`import {useState,useEffect,useRef} from 'react'
-      import {useSRSession,useSRAssetUrl} from '@sillyrealms/sdk'
+      import {useSRSession,useSRAssets} from '@sillyrealms/sdk'
       export default function Player(){
-        const {events,runs,setDraft}=useSRSession(),src=useSRAssetUrl('sr-asset://assets/test.wav','world')
+        const {events,runs,setDraft}=useSRSession(),assets=useSRAssets(),[src,load]=useState()
+        useEffect(()=>{assets.get({source:'world',uri:'assets/test.wav'}).then(f=>load(f.url))},[assets])
         const [count,show]=useState(0),[note,set]=useState(''),audio=useRef(null)
         useEffect(()=>{
           let epoch=0
@@ -196,7 +218,7 @@ it('supports a header extension with paged history, world audio, explicit draft 
         },[events,runs])
         return <section>
           <p>Turns {count}</p><audio ref={audio} src={src} onEnded={()=>set('played')}/>
-          <button onClick={()=>audio.current.play()}>Play</button>
+          <button disabled={!src} onClick={()=>audio.current.play()}>Play</button>
           <button onClick={async()=>set((await setDraft('next')).ok?'ready':'failed')}>Replace draft</button>
           <button onClick={()=>runs.delete({threadId:'main'})}>Delete last</button>
           <output>{note}</output>

@@ -29,6 +29,10 @@
       "types": "./src/hooks.ts",
       "default": "./dist/hooks.js"
     },
+    "./assets": {
+      "types": "./src/assets.ts",
+      "default": "./dist/assets.js"
+    },
     "./media": {
       "types": "./src/media.ts",
       "default": "./dist/media.js"

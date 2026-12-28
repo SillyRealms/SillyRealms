@@ -64,11 +64,11 @@ function Status({sessionId,usage}:{sessionId:string;usage:ThreadUsage|undefined}
   </>;
 }
 
-type Props={runtime:Runtime;sessionId:string;kind:PanelId|undefined;close:()=>void};
+type Props={runtime:Runtime;sessionId:string;kind:Exclude<PanelId,'context'>|undefined;close:()=>void};
 export function SessionInfoPanel({runtime,sessionId,kind,close}:Props){
   const {t}=useTranslation('sessions');
   const ref=useRef<HTMLDivElement>(null);
-  const [previous,retain]=useState<PanelId>();
+  const [previous,retain]=useState<Exclude<PanelId,'context'>>();
   const visible=kind??previous;
   const {snapshot,error,retry}=useSessionUsage(runtime,!!kind);
 

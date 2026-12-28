@@ -154,6 +154,7 @@ it('enters the imported and built-in worlds, edits settings without a session an
   await page.goto(webOrigin);
   await page.getByText('教妹妹开车',{exact:true}).click();
   await frame.locator('.lesson-cover').waitFor();
+  await expect.poll(()=>frame.locator('.lesson-cover img').evaluate(img=>Reflect.get(img,'naturalWidth'))).toBeGreaterThan(0);
   await expect.poll(()=>requests.some(r=>r.path.includes('driving-lesson/state/query'))).toBe(true);
   expect(await frame.getByText('默认声音读取失败。').count()).toBe(0);
   await page.getByRole('navigation').getByText('插件',{exact:true}).click();
@@ -173,6 +174,9 @@ it('enters the imported and built-in worlds, edits settings without a session an
   expect(requests.filter(r=>r.path.startsWith('/sessions/'))).toHaveLength(0);
   await page.getByText('小饭馆',{exact:true}).click();
   await frame.locator('.inn-intro').waitFor();
+  if(process.env.SR_TEST_WORLDS){
+    await expect.poll(()=>frame.locator('.inn-intro img').evaluateAll(images=>images.filter(img=>Reflect.get(img,'naturalWidth')>0).length)).toBe(4);
+  }
   await start(page,'开张');
   const input=frame.getByLabel('输入消息');
   await input.fill('开门');await input.press('Control+Enter');

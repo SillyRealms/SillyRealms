@@ -353,6 +353,10 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
       const {version,bundle,builtin}=requireItem(id);
       return {name:bundle?.manifest.name??builtin?.catalog.title??id,version};
     },
+    assetSources:()=>[...items.keys()].sort(displayOrder).flatMap(id=>{
+      const {bundle,instanceId,version}=requireItem(id);
+      return bundle&&instanceId?[{id,version,revision:instanceId,...bundle.assets()}]:[];
+    }),
     list:()=>[...items.keys()].sort(displayOrder).map(id=>describe(requireItem(id))),
     setting(id:string){const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.setting();},
     asset(id:string,path:string){const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.asset(path);},

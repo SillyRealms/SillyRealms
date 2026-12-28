@@ -13,7 +13,7 @@ const code=`({
       const page=await data.page({key,limit:1});
       const last=page.items[0];
       const previous=last && await data.get({key,runId:last.runId});
-      const result=content=>[{retention:'temporary',content}];
+      const result=content=>[{key:'example',title:'Example',retention:'temporary',content}];
       if(mode==='execute'){
         if(data.set || data.delete) throw Error();
         await reject(()=>data.get({key}));
@@ -33,7 +33,7 @@ const code=`({
       const current=await data.get({key,runId:scope.executionId});
       await data.set({key,value:{n:current.value.n+1},version:current.version});
       if(scope.input==='throw')throw Error();
-      if(scope.input==='invalid')return [{retention:'bad',content:'invalid'}];
+      if(scope.input==='invalid')return [{key:'example',title:'Example',retention:'bad',content:'invalid'}];
       if(scope.input==='empty')return [];
       if(page.cursor){
         await reject(()=>data.page({key:'other',cursor:page.cursor}));
@@ -131,4 +131,15 @@ it('commits a variable-only plugin on admission even if variables and the main m
   const run=await open().run(input,observer);
   expect(run.status).toBe('stopped');
   expect(thread.runData(target,run.runId,'plugin/'+id).get('x')).toMatchObject({version:1,value:1});
+});
+
+it('commits a valid QuickJS draft even if every candidate is already in effective history',async()=>{
+  const {plugins,open,thread,target,requests}=await mounted();
+  await plugins.install(await pack(manifest,code.replace("retention:'temporary'","retention:'history',dedup:true")));
+  const rt=open();
+  await rt.run(input,observer);
+  const next=await rt.run(input,observer);
+  expect(thread.runData(target,next.runId,'plugin/'+id).get('scene')?.value).toEqual({n:2});
+  expect(thread.history(target).reader.page({view:'effective',type:'context',role:id}).items).toHaveLength(1);
+  expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain('current-2');
 });

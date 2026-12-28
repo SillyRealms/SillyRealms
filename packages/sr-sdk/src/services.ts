@@ -1,8 +1,9 @@
+import type {Asset,AssetSource} from '@sillyrealms/contracts/assets';
 import type {PluginDataAPI} from '@sillyrealms/contracts/plugin';
 import type {Method} from '@sillyrealms/contracts/frame';
 import {eventFilter} from '@sillyrealms/contracts/session-events';
 import type {AgentProgress} from '@sillyrealms/contracts/stream';
-import type {AgentControls,RunControls,SRAgent,SessionView,SRModels,SRCapabilities,StateAPI} from './types.js';
+import type {SRAssets,AgentControls,RunControls,SRAgent,SessionView,SRModels,SRCapabilities,StateAPI} from './types.js';
 import type {Runtime,Owner} from './runtime.js';
 
 export function services(runtime:Runtime,{scope,signal}:Owner){
@@ -73,10 +74,23 @@ export function services(runtime:Runtime,{scope,signal}:Owner){
     return Object.freeze({...api,sessionId:view.sessionId,runtimeConfig:view.runtimeConfig,
       effectiveAgentId:view.effectiveAgentId,status,latestRunId});
   }
-  return {agent,models,capabilities,session,state,plugin:{pluginData},assets:{
-    async write(path:string,file:Blob){
-      const result=await invoke<{uri:string}>('assets.write',{path,bytes:await file.arrayBuffer()});
-      return result.uri;
+  return {agent,models,capabilities,session,state,plugin:{pluginData}};
+}
+
+export function assetService(runtime:Runtime,{scope,signal,ownerKind}:Owner,world?:{id:string;version:string}):SRAssets{
+  const expected=(source?:AssetSource)=>world&&(source??ownerKind)==='world'?{expectedWorld:world}:{};
+  return {
+    get<T>(query?:{source?:AssetSource;uri?:string;cursor?:string}){
+      const input=query?{...query,...expected(query.source)}:{};
+      return runtime.invoke<T>(scope,'assets.get',input,{signal});
     },
-  }};
+    read(input:Asset|string,source?:AssetSource){
+      if(typeof input!=='string'&&!input.url)throw Error('INVALID_ASSET');
+      const ref=typeof input==='string'?{uri:input,source}:{source:input.source,uri:input.uri,url:input.url};
+      return runtime.invoke<Blob>(scope,'assets.read',{...ref,...expected(ref.source)},{signal});
+    },
+    async write(path,file){
+      return runtime.invoke<Asset>(scope,'assets.write',{path,bytes:await file.arrayBuffer()},{signal});
+    },
+  };
 }

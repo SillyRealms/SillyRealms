@@ -1,13 +1,7 @@
-export type ResourceMedia = 'image' | 'audio';
-export type ResourceItem = { id: string; asset: string; prompt: string };
-export type ResourceGroup = { type: string; prompt?: string; items: ResourceItem[] };
+import type {JsonObject} from '@sillyrealms/contracts/stage';
 
-export function builtinResourceMedia(type: string): ResourceMedia | undefined {
-  switch (type) {
-    case 'sprite':
-    case 'background': return 'image';
-    case 'music':
-    case 'sound': return 'audio';
-    default: return undefined;
-  }
-}
+export type ResourceItem = {
+  id: string; asset: string; prompt: string;
+  characterIds?: string[]; metadata?: JsonObject;
+};
+export type ResourceGroup = { type: string; prompt?: string; items: ResourceItem[] };

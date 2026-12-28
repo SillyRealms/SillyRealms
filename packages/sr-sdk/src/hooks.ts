@@ -1,8 +1,8 @@
 import {worldProviderId} from '@sillyrealms/contracts/session-events';
 import {useContext,useMemo,useState,useRef,useLayoutEffect,useSyncExternalStore,useCallback} from 'react';
 import type {Json} from '@sillyrealms/contracts/stage';
-import {RevealContext,useLive,useOwner,useRuntime,assetUrl} from './runtime.js';
-import {services} from './services.js';
+import {RevealContext,useLive,useOwner,useRuntime} from './runtime.js';
+import {services,assetService} from './services.js';
 import {readRunField} from './run-state.js';
 import type {SRUI,SessionCommand,StateTarget,RunField,WriteResult,WorldView} from './types.js';
 
@@ -14,7 +14,11 @@ export const useSRAgent=()=>useServices().agent;
 export const useSRModels=()=>useServices().models;
 export const useSRCapabilities=()=>useServices().capabilities;
 export const useSRStateAPI=()=>useServices().state;
-export const useSRAssets=()=>useServices().assets;
+export function useSRAssets(){
+  const runtime=useRuntime(),owner=useOwner(),ui=useLive().view?.ui[worldProviderId];
+  const id=ui?.kind==='world'?ui.viewData?.id:undefined,version=ui?.version;
+  return useMemo(()=>assetService(runtime,owner,typeof id==='string'&&version?{id,version}:undefined),[runtime,owner,id,version]);
+}
 export function useSRPlugin(){
   const api=useServices();
   if(useOwner().ownerKind!=='plugin')throw Error('PLUGIN_REQUIRED');
@@ -37,13 +41,6 @@ export function useSRWorld(options?:{optional:true}){
   },[value,options?.optional]);
 }
 export const useSRLocale=()=>useRuntime().locale;
-export function useSRAssetUrl(uri:string|null,source?:"world"){
-  const {ownerId,ownerKind}=useOwner();
-  const api=useRuntime().api,ui=useLive().view?.ui[worldProviderId];
-  const world=ui?.kind==='world'?ui.viewData?.id:undefined;
-  if(source==='world')return typeof world==='string'?assetUrl(api,'world',world,uri):null;
-  return ownerId?assetUrl(api,ownerKind,ownerId,uri):null;
-}
 export function useSRUI():SRUI{
   const {providerId,signal}=useOwner();
   const reveal=useContext(RevealContext);

@@ -171,7 +171,77 @@ export default function SceneCommand() {
 
 使用 `<SR.Component component="Ledger" props={{compact:true}} />` 组合本包组件，`SR.Document` 自动使用当前来源。`SR.StoryView` 保留 before、after 和 renderMessage。浮层可以覆盖正文与侧栏，底部留出 `var(--sr-composer-inset)`。使用 `useSRUIState` 共享本来源临时状态。`useSRSession().runtimeConfig.ui` 可读取包括暂时缺席项在内的当前选择。组件自行决定业务行为。监听、计时器、音频等资源在卸载时释放。示例见[行动建议与预测](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)。
 
-通过 `useSRWorld({optional:true})` 获取当前世界信息，`useSRAssetUrl('sr-asset://assets/map.png','world')` 读取世界素材。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRSession().runData`。脚本权限见[插件调用](runtime/plugins.md)。
+通过 `useSRWorld({optional:true})` 获取当前世界信息，`useSRAssets()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRSession().runData`。脚本权限见[插件调用](runtime/plugins.md)。
+
+### 访问随包文件与上传文件
+
+在组件中调用 `const assets = useSRAssets()`。下表中的方法均为异步方法。
+
+| 调用 | 结果 |
+| --- | --- |
+| `assets.get()` | 当前世界和已启用插件的 ID、版本。无世界时 `world` 为 null |
+| `assets.get({ source: 'world' })` | 浏览当前世界包的 `assets/`。每页最多 100 项，用 `nextCursor` 作为下次的 `cursor`，直到返回 null |
+| `assets.get({ source: 'demo/art', uri })` | 按完整插件 ID 查随包文件。指定 `'world'` 则查世界包。缺失返回 null |
+| `assets.get({ uri })` | 先查调用方自己的上传，再查自身包 |
+| `assets.read(asset)` | 读取该对象对应的文件，返回 Blob。已知 URI 时也可直接 `assets.read(uri, source)` |
+| `assets.write('assets/user/result.png', file)` | 将 Blob 写入调用方自己的上传目录，返回新 Asset。不会修改安装包、资源声明或导出内容 |
+
+单文件查询、文件页中的条目和写入结果都带 `source`、`uri`、`url`、`size`、`mimeType`。用 `asset.url` 直接展示。保存上传结果时只存 `asset.uri`，恢复时省略来源查询。保存随包文件选择时同时记录来源与 URI。来源停用、安装替换、文件覆盖或服务重启后重新查询。请勿外传或持久化带读取凭证的 URL。
+
+文件路径接受 `assets/…` 和 `sr-asset://assets/…`。外部 HTTP(S) 地址由组件直接展示。读取文本可用 `await blob.text()`，整读上限 100,000,000 字节。上传仍需通过服务端内容检查。世界介绍页与插件设置页只支持 `assets.get({ uri })` 展示自身文件。
+
+SDK 0.2 已移除旧的同步 URL Hook。原先依赖写入返回字符串的组件应改取 `result.uri`。
+
+### 按角色选择世界资源
+
+在 `data.resources` 的条目上声明[角色关联与扩展元数据](runtime/world.md#资源与角色关联)。下面的立绘引用本卡中 ID 为 `alice` 的角色。示例组件和作者约定用 `emotion` 表达情绪，其他插件可以使用自己的字段。
+
+```json
+{
+  "type": "sprite",
+  "items": [
+    {
+      "id": "alice-happy",
+      "asset": "sr-asset://assets/alice/happy.png",
+      "prompt": "爱丽丝微笑",
+      "characterIds": ["alice"],
+      "metadata": { "emotion": "happy" }
+    }
+  ]
+}
+```
+
+世界组件和插件组件都可以根据角色和约定字段选择资源。组件应处理未声明关联、字段缺失或类型不符的情况。多个插件需要独立约定时，可以用完整插件 ID 作为 `metadata` 的键，分别存放各自的对象。组件能读取这些数据，请勿存放密钥。
+
+```tsx
+import { useEffect, useState } from 'react'
+import { useSRAssets, useSRWorld } from '@sillyrealms/sdk'
+
+export default function Portrait() {
+  const assets = useSRAssets()
+  const world = useSRWorld({ optional: true })
+  const uri = world?.resources
+    .filter(group => group.type === 'sprite')
+    .flatMap(group => group.items)
+    .find(item => item.characterIds?.includes('alice') && item.metadata?.emotion === 'happy')?.asset
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    setUrl(undefined)
+    if (!uri) return
+    if (/^https?:\/\//i.test(uri)) {
+      setUrl(uri)
+      return
+    }
+    let active = true
+    assets.get({ source: 'world', uri }).then(
+      asset => { if (active) setUrl(asset?.url) },
+      () => { if (active) setUrl(undefined) }
+    )
+    return () => { active = false }
+  }, [assets, uri])
+  return url ? <img src={url} alt="爱丽丝微笑" /> : null
+}
+```
 
 ### 只用 CSS 定制作品
 
@@ -217,7 +287,7 @@ async function removeLastPrivateTurn() {
 ## 数据与时机
 
 - 使用组件 SDK 的 useSRSession 订阅 run.completed。按 Thread 判断是否处理。独立分析用 execute，目标正式对话用 run，字面模型请求用 complete。订阅随组件卸载释放。订阅只跟随页面生命周期，页面退出后仍需处理的结果可交给服务端[完成 Hook](runtime/plugins.md#完成事件-hook)。
-- 同一个插件至多一个 Provider，以插件 ID 选取。variables 提供结构化值。context 返回 content、retention 及可选 ext_data。外层来源及模型消息由平台填写。按有效历史自行去重。工具按预设选择，工具正文保持原文。
+- 同一个插件至多一个 Provider，以插件 ID 选取。variables 提供结构化值。context 返回数组，每项必填 key、title、content、retention，可选 detail 和 dedup。平台填写来源 ID 和模型消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。工具按预设选择，工具正文保持原文。
 - 模板变量和主动上下文开关各自独立。变量阶段可暂存本轮 RunData。成功操作随正式受理提交，后续变量异常或上下文失败都不丢失这些操作。上下文在其上覆盖或删除，只有通过接纳的修改才生效。临时调用仅可读历史。
 - 在当前清单的 `runtime.hooks` 声明 `"run.completed"`，导出 `hooks['run.completed']`。仅预设和调用共同选中的来源在叙事成功后进入后台。所有插件 Hook 都能读写 PluginData，正式执行的 Hook 可读写原轮 RunData，详见[数据读写](runtime/plugins.md#hook-中的数据读写)。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction: '判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。回调不会阻塞玩家输入。
 - 业务结果可用 runData 存到已存在的 Run。世界状态走 useSRStateAPI，插件私有数据按插件 ID 组织。三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。

@@ -1,0 +1,15 @@
+import {useEffect,useState} from 'react';
+import {useSRAssets} from '@sillyrealms/sdk';
+
+export default function useFileUrl(uri,attempt=0){
+  const assets=useSRAssets();
+  const [result,setResult]=useState();
+  useEffect(()=>{
+    if(!uri)return;
+    let active=true;
+    const finish=asset=>{if(active)setResult({uri,assets,attempt,url:asset?.url??null});};
+    assets.get({uri}).then(finish,()=>finish(null));
+    return ()=>{active=false;};
+  },[uri,assets,attempt]);
+  return result&&result.uri===uri&&result.assets===assets&&result.attempt===attempt?result.url:undefined;
+}

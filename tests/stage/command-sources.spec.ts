@@ -29,7 +29,7 @@ for(const theme of ['warm-white','neutral-gray'])it('labels plugin commands and 
   const row=menu.getByRole('option',{name:/叙事插图/});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   await enter(sessionId);
-  await expect.poll(()=>frame.getByRole('button',{name:'命令',exact:true}).getAttribute('data-command-count')).toBe('5');
+  await expect.poll(()=>frame.getByRole('button',{name:'命令',exact:true}).getAttribute('data-command-count')).toBe('6');
   await draft.fill('/draw 特写');
   await row.waitFor();
   expect(await menu.getByRole('option').count()).toBe(3);
@@ -64,7 +64,7 @@ for(const theme of ['warm-white','neutral-gray'])it('labels plugin commands and 
   await page.keyboard.insertText('近景');
   const panel=page.getByRole('button',{name:'会话面板',exact:true});
   await panel.click();await page.getByRole('switch',{name:'叙事插图',exact:true}).click();await panel.click();
-  await expect.poll(()=>frame.getByRole('button',{name:'命令',exact:true}).getAttribute('data-command-count')).toBe('4');
+  await expect.poll(()=>frame.getByRole('button',{name:'命令',exact:true}).getAttribute('data-command-count')).toBe('5');
   await draft.press('Control+Enter');
   await frame.getByText('请选择一个可用命令').first().waitFor();
   expect(await draft.textContent()).toContain('/draw 近景');

@@ -84,7 +84,7 @@ it('retains accepted data on credential store failure and permits a fresh indepe
   const control=new AbortController();
   const l=thread.acquire(target,'r',control.signal);
   const result=await run({definition:{...standard,providers:['demo/p']},model,record:l.record,executionId:'r',history:l.history,
-    signal:control.signal,input:'test',providers:[{id:'demo/p',context:()=>[{retention:'history',content:'history'}]}]}, {accepted(){}});
+    signal:control.signal,input:'test',providers:[{id:'demo/p',context:()=>[{key:'example',title:'Example',retention:'history',content:'history'}]}]}, {accepted(){}});
   l.release();
   expect(result.stopReason).toBe('CREDENTIAL_STORE_ERROR');
   expect(requests).toHaveLength(0);

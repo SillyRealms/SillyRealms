@@ -26,7 +26,7 @@ it('installs and executes a single-provider package through QuickJS on an existi
   expect(requests[0]!.messages[0]?.content).toBe('test-0');
   expect(requests[0]!.messages.at(-2)?.content).toBe('data-test');
   const rows=thread.history(target).reader.page({view:'full'}).items;
-  expect(rows[0]).toMatchObject({role:'Demo',type:'context',ext_data:{reason:'example'},payload:{message:{role:'user'}}});
+  expect(rows[0]).toMatchObject({role:id,type:'context',payload:{key:'example',title:'Example',detail:'example',message:{role:'user'}}});
   expect(rows[3]?.payload).toMatchObject({references:[{source:id,ref_id:'item'}]});
   expect(await plugins.data(id).get(addr)).toMatchObject({version:1,value:'test'});
   steps.push('note_demo_test');

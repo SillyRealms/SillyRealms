@@ -11,6 +11,7 @@ import {ArrowRight,Mic,Square} from 'lucide-react';
 import {useLive} from '@sillyrealms/sdk/runtime';
 import {stageErrorMessage} from '../ui/i18n/stage-error.js';
 import {dispatchCommand,label,isCommandDraft,parseCommand,resolveCommand,systemCommands,type Command,type CommandToken,type PanelId} from './commands.js';
+import {SessionContexts} from './SessionContexts.js';
 import {SessionInfoPanel} from './SessionInfoPanel.js';
 import type {State} from './state.js';
 
@@ -243,6 +244,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
   }
   return <div ref={overlay} className="frame-composer" data-sr-composer-surface data-collapsed={!expanded||undefined}>
     {error&&<div role="alert" className="sr-error">{stageErrorMessage(error,k=>t(k),k=>i18n.exists(k))}<button onClick={()=>warn('')}>×</button></div>}
+    {panel==='context'&&view&&<SessionContexts key={view.sessionId} runtime={r} sessionId={view.sessionId} close={closePanel}/>}
     {recovered&&<TurnDialog panel={{kind:'recovery',text:recovered}} close={()=>previewRecovery('')}/>}
     {recovery&&<div className="sr-recovery" role="status">
       <span>{t(recovery.uncertain?'stage:turn.uncertain':'stage:turn.saved')}</span>
@@ -256,7 +258,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
     <ComposerTools expanded={expanded}>{children}</ComposerTools>
     <div className={styles.composerAnchor}>
     {expanded&&view&&<SessionInfoPanel key={view.sessionId} runtime={r} sessionId={view.sessionId}
-      kind={open?undefined:panel} close={closePanel}/>}
+      kind={open||panel==='context'?undefined:panel} close={closePanel}/>}
     <div data-prediction={hint?(hint.length>100?'long':'short'):undefined} className={expanded?styles.composer+' '+themeClass('composer'):undefined}>
       {hint&&hint.length>100&&<button className={styles.predictionMore} onClick={()=>show(true)}>{t('sessions:predictionTitle')}</button>}
       {previewText&&<div ref={previewRef} aria-hidden={!preview||!hint} inert={!preview||!hint} className={styles.predictionPanel} role="dialog" aria-label={t('sessions:predictionTitle')}>

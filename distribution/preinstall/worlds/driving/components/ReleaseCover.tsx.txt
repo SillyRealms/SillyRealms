@@ -1,9 +1,10 @@
+import useFileUrl from './useFileUrl';
 import React from 'react';
 import VoiceSettings from './VoiceSettings';
-import {useSRStateAPI,useSRAssetUrl} from '@sillyrealms/sdk';
+import {useSRStateAPI} from '@sillyrealms/sdk';
 
 export default function ReleaseCover(){
-  const src=useSRAssetUrl('sr-asset://assets/release.jpg');
+  const src=useFileUrl('sr-asset://assets/release.jpg');
   const api=useSRStateAPI();
   const [initial,setInitial]=React.useState(null),[draft,setDraft]=React.useState(null);
   const [message,setMessage]=React.useState(''),[saving,setSaving]=React.useState(false);

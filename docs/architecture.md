@@ -36,11 +36,14 @@ flowchart TD
 | 导入、开局、状态 | [世界业务](runtime/world.md) | 写状态走世界 API，独立于对话写入凭证 |
 | 关键词、变量、资料工具 | [世界提供者](runtime/world-provider.md) | 按有效上下文决定是否去重 |
 | 脚本与扩展 | [插件](runtime/plugins.md) | 每插件至多一个 Provider，Hook 无 Agent API |
+| 舞台文件 | [组件文件访问](runtime/plugins.md#组件文件访问) | World Content 校验声明结构，Platform Assets 根据当前会话与插件实例选择文件，API 签发只读地址，Host 负责绑定与传输 |
 | HTTP、SSE、资源 | [服务](runtime/server.md) | 入口复用同一装配，测试公开面不进入原生包 |
 | 执行观测 | [Trace](runtime/trace.md) | 临时库隔离，按需查询执行链与正文 |
 | 页面、命令与 SDK | [舞台](runtime/stage.md) | Host 管传输和选择，Frame 加载实际组件 |
 
 packages 下 contracts 定义共享数据，sr-sdk 和 sr-plugin-sdk 分别面向组件与插件脚本，sr-ui-compiler 处理作者 UI。apps/desktop 和 apps/android 拥有原生宿主生命周期和系统能力。发行输入归 distribution，测试数据归 tests。增加新玩法时优先用作者包组合 SDK。分别运行 lint 和 test:release 检查依赖边与移除业务后的可编译性。
+
+Provider 负责选择上下文并提供标题与说明。Agent 绑定来源，在预算前按当前 Thread 的有效历史判重。Threads 统一提供有效区间、历史过滤和玩家可读投影。Frame 的 `/context` 通过 Host 平台桥按需读取，不执行来源规则。
 
 ## 发行与初始化
 

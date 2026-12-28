@@ -6,7 +6,9 @@
 
 World Provider 按会话绑定读取世界包 `data.ui`，以插件实例和卡片 revision 共同标识当前资源。声明、展示数据和样式交给[平台舞台](stage.md)。样式独立读取，仅作用于 `[data-sr-stage]` 内的内容。无组件也能应用样式。正文规则由 Frame 统一执行。声明与示例见[作者指南](../authoring.md)。
 
-世界引擎由宿主原生注册，遵循[内置插件管理规则](plugins.md#安装与更新)。资源所有者类型、组件类型和轮次状态命名空间沿用 `world`。没有世界绑定的会话不读取世界资料。启用「世界引擎」的模板变量后，模板可访问 `providers['sillyrealms/world']` 下的 user、system.language、openingId、characters、lorebook.entries、resources、state。仅常驻项目在变量里出现，正文由模板按需求值。当前用户身份与角色正文的加载方式独立。独立开启上下文时，即使模板变量关闭，也从本次世界快照准备关键词资料和本轮状态。材料按实际开放的变量渲染，引用缺失沿用模板诊断。关键词逐条比较最近两轮可见正文和本次原始输入。有效页里的世界来源 Context 与成功工具引用参与去重。摘要覆盖后允许再次命中。
+世界引擎由宿主原生注册，遵循[内置插件管理规则](plugins.md#安装与更新)。资源所有者类型、组件类型和轮次状态命名空间沿用 `world`。没有世界绑定的会话不读取世界资料。启用「世界引擎」的模板变量后，模板可访问 `providers['sillyrealms/world']` 下的 user、system.language、openingId、characters、lorebook.entries、resources、state。仅常驻项目在变量里出现，正文由模板按需求值。当前用户身份与角色正文的加载方式独立。独立开启上下文时，即使模板变量关闭，也从本次世界快照准备关键词资料和本轮状态。材料按实际开放的变量渲染，引用缺失沿用模板诊断。关键词匹配使用本次原始输入和最近两轮可见对话。任一匹配沿用 `some()`，全部匹配用 `every()`，排除词优先。世界引擎过滤有效历史内的成功工具引用，再提交开启去重的资料。平台按 `sillyrealms/world` 和材料 key 在当前 Thread 的有效 Context 内判重。摘要覆盖后允许再次命中。
+
+世界书使用条目标题（缺失时用材料 ID），角色使用角色名称。detail 以「、」连接该条目配置的全部 `load.keywords`，仅表示配置，不记录命中位置或逐词命中情况。标题、说明和当次正文随记录保存。
 
 预设工具引用使用 provider 为 `sillyrealms/world`，name 为 `read_materials`，模型名为 `read_materials_sillyrealms_world`。只选此工具不会产生变量或关键词。英文 YAML 工具说明中的 `available_materials` 仅列出已启用且加载模式为 `on_demand` 的世界书（Lorebook）条目，按 `load.order` 排列，每项只含 `id`、`name` 和 `description`。角色档案不进入目录。目录为空时不向模型提供此工具。
 

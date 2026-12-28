@@ -33,12 +33,20 @@ it('stages author folders, exports their installed content, validates declared d
   const c=card();
   const components=['Root','Child'].map(id=>({id,path:'sr-asset://components/'+id+'.tsx'}));
   Object.assign(c.data,{ui:{components,slots:[{id:'root',slot:'header',name:'Root',component:'Root'}]}});
-  await writeFile(join(directory,'world.json'),json(c).bytes);
+  const missing='sr-asset://assets/missing.png';
+  Object.assign(c.data,{resources:[{type:'art',items:[{id:'m',prompt:'missing',asset:missing}]}]});
+  const manifest=join(directory,'world.json');
+  await writeFile(manifest,json(c).bytes);
   const file=join(directory,'components','Root.tsx');
   await writeFile(file,"import Missing from './Missing';export default Missing;");
   await writeFile(join(directory,'components','Child.tsx'),'export default ()=>null;');
   await expect(library.author(directory)).rejects.toThrow();
+  await writeFile(file,"import {useSRAssetUrl} from '@sillyrealms/sdk';export default ()=>useSRAssetUrl(null);");
+  await expect(library.author(directory)).rejects.toThrow('useSRAssetUrl');
   await writeFile(file,"import Child from './Child';export default Child;");
+  await writeFile(manifest,json({...c,data:{...c.data,cover:missing}}).bytes);
+  await expect(library.author(directory)).rejects.toThrow('$.data.cover');
+  await writeFile(manifest,json(c).bytes);
   await library.author(directory);
   expect(Object.keys((await read.components('demo',['Root']))[0]!.files)).toHaveLength(2);
   await expect(library.asset('demo','../world.json')).rejects.toThrow();
@@ -195,9 +203,17 @@ it('permits run definitions before saves and only compatible replacements afterw
 });
 
 it('preserves the installed definition and author keys during export',async()=>{
-  const {library,root}=await world();
-  const input=paperWorld(),source=json(input);
+  const {library,root,read}=await world();
+  const item={id:'portrait',asset:'sr-asset://assets/missing.mp4',prompt:'Portrait',
+    characterIds:['user_id','user_id','unbound'],metadata:{'demo/art':{pose_name:'standing',offset:[0,null,false]}}};
+  const resources=[{type:'sprite',items:[item,item]},{type:'sprite',items:[item]},
+    {type:'music',items:[{...item,asset:'sr-asset://assets/a.png'}]},
+    {type:'custom',items:[{...item,asset:'sr-asset://assets/data.unknown'}]}];
+  const paper=paperWorld();
+  const input={...paper,data:{...paper.data,resources}},source=json(input);
   const {id}=await library.import(source);
+  expect(read.presentation(id).resources).toStrictEqual(resources);
+  expect(library.details(id).resources).toStrictEqual(resources);
   expect(library.details(id)).toMatchObject({
     publication:{creatorNotes:'author_notes',release:{publishedAt:'2026-01-01T00:00:00Z'}},
     characters:[{id:'user_id',userSelectable:true,load:{mode:'onMention',keywordLogic:'all',excludeKeywords:['no']}}],
@@ -211,6 +227,7 @@ it('preserves the installed definition and author keys during export',async()=>{
     const stage=await createFiles(root).prepare({format:'zip',bytes:await readFile(exported.path)});
     try{
       expect(stage.card.specVersion).toBe('1.0');
+      expect(stage.card.data.resources).toStrictEqual(resources);
       expect(stage.card).toEqual(parseCard(input));
     }finally{await stage.dispose();}
   }finally{await exported.dispose();}

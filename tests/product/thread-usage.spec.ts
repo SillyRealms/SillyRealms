@@ -131,7 +131,7 @@ it('opens system commands from the keyboard without consuming drafts or submitti
   await command.click();
   const menu=frame.getByRole('listbox');
   expect(await menu.getByRole('group').count()).toBe(1);
-  expect(await menu.getByRole('option').allTextContents()).toEqual(['用量查看 Token 消耗和缓存命中率','会话状态查看会话标识和上下文占用']);
+  expect(await menu.getByRole('option').allTextContents()).toEqual(['用量查看 Token 消耗和缓存命中率','会话状态查看会话标识和上下文占用','上下文查看插件注入的上下文']);
   await draft.press('ArrowDown');
   expect(calls()).toHaveLength(0);
   await draft.press('Tab');

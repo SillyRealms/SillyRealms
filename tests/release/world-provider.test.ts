@@ -10,7 +10,7 @@ const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(file.sta
 it.skipIf(!process.env.SR_TEST_WORLDS)('runs the inn through real EJS, matching, unavailable character IDs, Lorebook reads and replay',async()=>{
   const {library,read,runtime,saves,thread,steps,requests,log}=await setup();
   onTestFinished(()=>runtime.close());
-  const {id:worldId}=await library.import(zip('小饭馆-SR-1.2.0'));
+  const {id:worldId}=await library.import(zip('小饭馆-SR-1.3.0'));
   const {sessionId}=saves.create({worldId,userCharacterId:'keeper',openingId:'morning-service'});
   const rt=runtime.getSessionRuntime(sessionId),target={sessionId,threadId:'main'};
   const capture=vi.spyOn(read,'capture');
@@ -41,8 +41,8 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('runs the inn through real EJS, matching,
   expect(capture).toHaveBeenCalledTimes(1);
   const history=()=>thread.history(target).reader.page({view:'full'}).items;
   const rows=history();
-  expect(rows.map(e=>e.role)).toEqual(['assistant','world','user','assistant','toolResult','assistant','toolResult','assistant']);
-  expect(rows[1]).toMatchObject({type:'context',payload:{message:{role:'user'}},ext_data:{type:'lorebook',source:'sillyrealms/world',ref_id:'martial-world'}});
+  expect(rows.map(e=>e.role)).toEqual(['assistant','sillyrealms/world','user','assistant','toolResult','assistant','toolResult','assistant']);
+  expect(rows[1]).toMatchObject({type:'context',role:'sillyrealms/world',payload:{message:{role:'user'},key:'lorebook:martial-world'}});
   expect(rows[4]?.payload).not.toHaveProperty('references');
   expect(rows[6]).toMatchObject({payload:{references:[{source:'sillyrealms/world',ref_id:'lorebook:sealed-past'}]}});
   await rt.run({input:'再谈武学'},accepted);
@@ -54,7 +54,7 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('runs the inn through real EJS, matching,
 it('opens driving UI on a platform stage and renders each lesson from newly captured data',async()=>{
   const {library,runtime,saves,state,params,requests,definition,read}=await setup();
   onTestFinished(()=>runtime.close());
-  const {id:worldId}=await library.import(zip('教妹妹开车-1.2.0'));
+  const {id:worldId}=await library.import(zip('教妹妹开车-1.2.1'));
   const start=(openingId:string)=>runtime.getSessionRuntime(saves.create({worldId,userCharacterId:'brother',openingId}).sessionId);
   const rt=start('harbor'),b=start('s-course');
   const v=await rt.prepare();

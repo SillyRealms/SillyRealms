@@ -14,9 +14,9 @@ export type Visible={runId:string;entryId:string;role:'assistant'|'user';content
 export interface PluginHistory {
   recent(turns:number):Promise<readonly Visible[]>;
   run(id:string):Promise<{status:string;stopReason:string|null;messages:readonly Visible[]}>;
-  page(query:{view:'effective'|'full';cursor?:string;limit?:number}):Promise<{items:readonly JsonObject[];cursor?:string;summary?:JsonObject}>;
+  page(query:{view:'effective'|'full';type?:'context'|'message'|'compaction';role?:string;cursor?:string;limit?:number}):Promise<{items:readonly JsonObject[];cursor?:string;summary?:JsonObject}>;
 }
-export type ContextContribution=Readonly<{content:string;retention:'temporary'|'history';ext_data?:JsonObject}>;
+export type ContextContribution=Readonly<{key:string;title:string;detail?:string;content:string;retention:'temporary'|'history';dedup?:boolean}>;
 type ReadData=Pick<PluginDataAPI,'get'|'list'>;
 type BaseCtx=Readonly<{sessionId:string;runtimeConfig:RuntimeConfig;signal:ScriptSignal;history?:PluginHistory;pluginData:ReadData}>;
 export type {RunDataRow,PluginDataAPI};

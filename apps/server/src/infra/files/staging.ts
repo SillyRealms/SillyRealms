@@ -44,8 +44,8 @@ function cleanBatchWrapper(wrapper: string) {
   });
 }
 
-async function stageBatch(staging: string, batch: AssetBatch, signal: AbortSignal | undefined,
-  publish: (directory: string) => Promise<boolean>) {
+async function stageBatch<T>(staging: string, batch: AssetBatch, signal: AbortSignal | undefined,
+  publish: (directory: string) => Promise<T>) {
   const wrapper = await mkdtemp(join(staging, 'asset-batch-' + process.pid + '-'));
   const directory = join(wrapper, 'files');
   try {
@@ -64,8 +64,8 @@ async function stageBatch(staging: string, batch: AssetBatch, signal: AbortSigna
 }
 
 /** Keep unpublished uploads outside every public tree, on the workspace volume. */
-export async function stageAsset(dataRoot: string, body: AssetPayload, signal: AbortSignal | undefined,
-  publish: (file: string) => Promise<boolean>) {
+export async function stageAsset<T>(dataRoot: string, body: AssetPayload, signal: AbortSignal | undefined,
+  publish: (file: string) => Promise<T>) {
   signal?.throwIfAborted();
   if (body instanceof Uint8Array && body.byteLength > ASSET_WRITE_LIMIT) throw new Error('PAYLOAD_TOO_LARGE');
   const staging = join(await realpath(dataRoot), 'staging');

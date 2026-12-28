@@ -1,11 +1,11 @@
+import useFileUrl from './useFileUrl';
 import React from 'react';
-import {useSRAssetUrl} from '@sillyrealms/sdk';
 
 import VoiceSettings from './VoiceSettings';
 import {personalities} from '@sr-world/driving-lesson';
 
 export default function PersonalityPicker({current,voice,busy,onSave,onClose}){
-  const portrait=useSRAssetUrl('sr-asset://assets/koharu-avatar.jpg');
+  const portrait=useFileUrl('sr-asset://assets/koharu-avatar.jpg');
   const [choice,setChoice]=React.useState(current || 'stubborn');
   const [draft,setDraft]=React.useState(null);
   const [saving,setSaving]=React.useState(false),[error,setError]=React.useState('');

@@ -43,7 +43,7 @@ export function source(bundle:Package,script:Script|undefined,pluginData:PluginD
       return script!.call({path:['provider',method],signal:scope.signal,context:{...target,mode:binding.mode},
         args:[projection(id,scope)],ports:api});
     }
-    const provider:CapabilityProvider={id,contextRole:name,
+    const provider:CapabilityProvider={id,
       ...(binding.need.skillNames?.length&&{current:()=>!binding.instanceSignal?.aborted}),
       ...(binding.need.includeVariables&&declaration?.variables?.length&&{async variables(scope:Scope){
         const value=object.parse(await invoke(scope,'variables'));

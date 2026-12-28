@@ -6,7 +6,7 @@ export function project(row:Row,publicOnly:boolean,effective:boolean):FullEntry|
   const payload=JSON.parse(row.payload);
   if(row.type==='compaction') return {...base,type:'compaction',role:null,payload};
   let ext_data=JSON.parse(row.ext_data);
-  if(row.type==='context') return {...base,type:'context',role:row.role!,payload,ext_data};
+  if(row.type==='context') return {...base,type:'context',role:row.role!,payload,...(!('key' in payload)&&{ext_data})};
   if(row.role==='assistant') {
     const message:Assistant=payload.message;
     if(effective && row.status!=='complete') {

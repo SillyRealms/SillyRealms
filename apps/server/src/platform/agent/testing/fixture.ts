@@ -20,7 +20,7 @@ export function script(...answers:Assistant[]) {
     }};
   return {requests,model};
 }
-export function old(seq:number,n:number):HistoryEntry {
+export function old(seq:number,n:number):Extract<HistoryEntry,{type:'message'}> {
   return {entryId:'old'+seq,runId:'old',seq,type:'message',role:'user',status:'complete',ext_data:{},
     payload:{message:{role:'user',content:'x'.repeat(n),timestamp:0}}};
 }
@@ -33,6 +33,7 @@ export function fixture(pages:HistoryEntry[][]=[]) {
   const target={threadId:'one',throughEntryId:items.at(-1)?.entryId??null};
   const history:HistoryWindow={target,reader:{
     page:()=>({items}),recent:()=>[],run:()=>({status:'completed',stopReason:null,messages:[]})},
+    contextIdentities:()=>items.flatMap(e=>e.type==='context'&&e.payload.key?[{provider:e.role,key:e.payload.key}]:[]),
     effective(){log.push('history');return {pages};},
   };
   const record:RunRecorder={

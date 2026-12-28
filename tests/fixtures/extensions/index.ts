@@ -17,12 +17,12 @@ export const memory=`({provider:{
   async context(scope,ctx){
     let cursor;
     do {
-      const page=await ctx.history.page({view:'effective',limit:2,...(cursor?{cursor}:{})});
-      if(page.items.some(item=>item.ext_data?.source===scope.providerId&&item.ext_data?.ref_id==='meal'))return [];
+      const page=await ctx.history.page({view:'effective',type:'context',role:scope.providerId,limit:2,...(cursor?{cursor}:{})});
+      if(page.items.some(item=>item.payload.key==='meal'))return [];
       cursor=page.cursor;
     } while(cursor);
     const row=await ctx.pluginData.get({scope:'notes',scopeId:ctx.sessionId,key:'meal'});
-    return row?[{content:row.value,retention:'history',ext_data:{source:scope.providerId,ref_id:'meal'}}]:[];
+    return row?[{content:row.value,retention:'history',key:'meal',title:'Meal',dedup:true}]:[];
   },
   tools:{async search(_,scope,ctx){
     const row=await ctx.pluginData.get({scope:'notes',scopeId:ctx.sessionId,key:'meal'});

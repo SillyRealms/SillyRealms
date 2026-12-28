@@ -9,9 +9,9 @@
         }
       ],
       "release": {
-        "version": "1.2.0",
-        "publishedAt": "2026-12-19T11:43:42+08:00",
-        "notes": "在会话组件页开关练车界面。使用平台输入和听写，练车时保留主动回合与语音设置。"
+        "version": "1.2.1",
+        "publishedAt": "2026-12-28T12:12:00+08:00",
+        "notes": "使用新版资源接口加载封面、角色照片和练车语音。"
       }
     },
     "name": "教妹妹开车",
@@ -208,6 +208,10 @@
         {
           "id": "PersonalityPicker",
           "path": "sr-asset://components/PersonalityPicker.tsx"
+        },
+        {
+          "id": "useFileUrl",
+          "path": "sr-asset://components/useFileUrl.tsx"
         },
         {
           "id": "VoiceSettings",

@@ -36,7 +36,7 @@ it('freezes upper bound, latest assistant snapshot and last run status',async()=
   expect(window.reader.run('r')).toMatchObject({status:'running',messages:[{content:'U'},{content:'begin'}]});
   expect(s.history(t).reader.recent(1).map(m=>m.content)).toEqual(['U','end']);
   expect(s.getRun(t,'r').messages).toHaveLength(2);
-  expect(s.history(t).reader.page({view:'full'}).items[0]).toMatchObject({type:'context',role:'user',ext_data:{key:'X'}});
+  expect(s.history(t).reader.page({view:'full'}).items[0]).toMatchObject({type:'context',role:'user',payload:{key:'X',title:'Title'}});
   const cursor=window.reader.page({view:'full',limit:1}).cursor!;
   expect(()=>window.reader.page({view:'effective',cursor})).toThrow('INVALID_CURSOR');
   expect(()=>s.history(t).reader.page({view:'full',cursor})).toThrow('INVALID_CURSOR');
@@ -64,6 +64,8 @@ it('pairs results by assistant and order, persists references, rolls summary ove
   finish(l);
   const history=s.history(t);
   expect(old.reader.page({view:'effective'}).items.map(i=>i.seq)).toEqual([1,2,3,4,5,6]);
+  expect([...history.contextIdentities()]).toEqual([{provider:'user',key:'X'}]);
+  expect(s.contexts(t).items.map(e=>e.entryId)).toEqual(l.receipt.contextIds);
   const effective=history.reader.page({view:'effective'});
   expect(effective.summary?.summary).toBe('S');
   expect(effective.items.map(i=>i.seq)).toEqual([1,2,5,6,8]);

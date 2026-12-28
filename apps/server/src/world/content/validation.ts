@@ -1,8 +1,6 @@
 type WorldUI=z.infer<typeof worldUI>;
 import { WORLD_CARD_VERSION } from './world-card-version.js';
 import {componentEntries, worldUI} from './stage-ui.js';
-import { builtinResourceMedia } from './world-resources.js';
-import { mediaType } from '../../infra/files/media-type.js';
 import { z } from 'zod';
 import { isReleaseVersion } from './release-version.js';
 
@@ -58,32 +56,13 @@ const assetReference = nonblank.superRefine((value, ctx) => {
 });
 const resourceGroup = z.object({
   type: id, prompt: nonblank.optional(),
-  items: z.array(z.object({ id, asset: assetReference, prompt: nonblank }).strict()),
-}).strict().superRefine((group, ctx) => {
-  const builtin = builtinResourceMedia(group.type);
-  if (!builtin && group.prompt === undefined) {
-    ctx.addIssue({ code: 'custom', path: ['prompt'], message: 'Custom resource groups require a prompt' });
-  }
-  group.items.forEach((item, i) => {
-    if (!item.asset.startsWith('sr-asset://')) return;
-    const category = mediaType(item.asset).split('/')[0];
-    if (builtin ? category !== builtin : category !== 'image' && category !== 'audio') {
-      ctx.addIssue({ code: 'custom', path: ['items', i, 'asset'], message: 'Expected ' + (builtin ?? 'image or audio') + ' asset' });
-    }
-  });
-});
-const resourceGroups = z.array(resourceGroup).superRefine((groups, ctx) => {
-  const types = new Set<string>();
-  const ids = new Set<string>();
-  groups.forEach((group, g) => {
-    if (types.has(group.type)) ctx.addIssue({ code: 'custom', path: [g, 'type'], message: 'Duplicate resource type' });
-    types.add(group.type);
-    group.items.forEach((item, i) => {
-      if (ids.has(item.id)) ctx.addIssue({ code: 'custom', path: [g, 'items', i, 'id'], message: 'Duplicate resource ID' });
-      ids.add(item.id);
-    });
-  });
-});
+  items: z.array(z.strictObject({
+    id, asset: assetReference, prompt: nonblank,
+    characterIds: z.array(id).min(1).optional(),
+    metadata: z.record(z.string(), z.json()).optional(),
+  })),
+}).strict();
+const resourceGroups = z.array(resourceGroup);
 
 const componentId=z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$-]*$/);
 const componentView=z.object({type:z.literal('component'),component:componentId}).strict();
@@ -173,6 +152,16 @@ export function validateWorldStateDefinition(value: unknown): asserts value is S
   }
 }
 
+function checkCharacterIds(ids: string[], allowed: Set<string>, path: string, message: string) {
+  const seen = new Set<string>();
+  ids.forEach((id, position) => {
+    const field = path + '[' + position + ']';
+    if (!allowed.has(id)) throw new CardError(field, message);
+    if (seen.has(id)) throw new CardError(field, 'Duplicate character ID');
+    seen.add(id);
+  });
+}
+
 /** Validate the author protocol and references without executing narrative rules. */
 export function validateCard(raw: unknown): WorldCard {
   function depth(value: unknown, level: number): void {
@@ -196,14 +185,8 @@ export function validateCard(raw: unknown): WorldCard {
   validatePresentationReferences(card.data);
   const selectableIds = new Set(card.data.characters.filter(character => character.userSelectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {
-    const path = '$.data.openings[' + index + ']';
-    const seen = new Set<string>();
-    opening.userCharacterIds?.forEach((id, position) => {
-      const field = path + '.userCharacterIds[' + position + ']';
-      if (!selectableIds.has(id)) throw new CardError(field, 'Expected a selectable character from this world');
-      if (seen.has(id)) throw new CardError(field, 'Duplicate character ID');
-      seen.add(id);
-    });
+    if (opening.userCharacterIds) checkCharacterIds(opening.userCharacterIds, selectableIds,
+      `$.data.openings[${index}].userCharacterIds`, 'Expected a selectable character from this world');
   });
   return card;
 }

@@ -64,7 +64,7 @@ it('accepts a second command and a normal turn while an earlier command is pendi
   await installZip(call,await commandPack());
   await enter(sessionId);
   const draft=frame.getByLabel('输入消息'),send=frame.getByLabel('发送消息',{exact:true});
-  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe('3');
+  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe('4');
   await draft.fill('/probe fail');
   await draft.press('Control+Enter');
   try{

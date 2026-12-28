@@ -423,3 +423,20 @@ test('app updates stay in the host, isolated from the plugin runtime and frame',
   write(api,"\nimport '../../platform/app-update/index.js'");
   rejects(check(root,modules),api,'boundary',update);
 });
+
+test('asset selection stays separate from SQL and Agent internals',t=>{
+  const service='apps/server/src/platform/assets/index.ts',directory='apps/server/src/infra/files/asset-directory.ts';
+  const store='apps/server/src/world/store/index.ts',agent='apps/server/src/platform/agent/index.ts';
+  const {root,write}=fixture(t,{
+    [service]:"import '../../infra/files/asset-directory.js'",
+    [directory]:'',[store]:'',[agent]:'',
+    'apps/server/src/main/compose.ts':"import '../platform/assets/index.js'",
+    'apps/server/src/api/routes/assets.ts':"import type {AssetService} from '../../platform/assets/index.js'",
+  });
+  assert.deepEqual(check(root,modules),[]);
+  write(service,"\nimport '../../world/store/index.js'");
+  write(agent,"\nimport '../../infra/files/asset-directory.js'");
+  const errors=check(root,modules);
+  rejects(errors,service,'boundary',store);
+  rejects(errors,agent,'boundary',directory);
+});

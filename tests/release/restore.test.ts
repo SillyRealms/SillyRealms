@@ -11,7 +11,7 @@ import {textConfig} from '../fixtures/model-credentials.js';
 it('restores a closed workspace with a real save, encrypted credential boundary and original entries',async()=>{
   const model=await modelServer('ok','unchanged');
   const {call,options,server}=await service(model.url,true,undefined,undefined,{assetRoot:resolve('apps/server/dist/bootstrap')});
-  await call('/worlds/import','POST',process.env.SR_TEST_WORLDS?await readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.2.0.zip')):await shopFixture());
+  await call('/worlds/import','POST',process.env.SR_TEST_WORLDS?await readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.3.0.zip')):await shopFixture());
   const {id}=await call('/api-model-configs','POST',textConfig);
   const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',userCharacterId:'keeper',openingId:'morning-service'});
   const path='/sessions/'+sessionId,thread=path+'/threads/main/runs';
@@ -38,9 +38,10 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
     expect(columns).toEqual(JSON.parse(await readFile('tests/fixtures/columns.json','utf8')));
     const t=createThreads(db),h=t.history({sessionId,threadId:'main'}).reader;
     const context=h.page({view:'full'}).items.find(row=>row.type==='context');
-    expect(context).toMatchObject({role:'world',runId,ext_data:{type:'lorebook',ref_id:'martial-world',source:'sillyrealms/world'}});
+    expect(context).toMatchObject({role:'sillyrealms/world',runId,payload:{key:'lorebook:martial-world'}});
     if(context?.type!=='context')throw Error('context');
-    expect(Object.keys(context.payload)).toEqual(['message']);
+    expect(context.payload).toEqual({key:'lorebook:martial-world',title:expect.any(String),detail:expect.any(String),message:expect.any(Object)});
+    expect(context).not.toHaveProperty('ext_data');
     expect(context.payload.message).toEqual({role:'user',timestamp:expect.any(Number),content:expect.stringContaining('武力体系')});
     expect(db.prepare("PRAGMA index_list('runs')").all()).toContainEqual(expect.objectContaining({name:'runs_active',unique:1,partial:1}));
   }finally{db.close();}

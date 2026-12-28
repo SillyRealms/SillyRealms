@@ -90,12 +90,27 @@ const provider: PluginProvider = {
     if (ctx.mode === 'run') {
       await ctx.runData.set({key, value, version: 0})
     }
-    return [{retention: 'temporary', content: JSON.stringify(value)}]
+    return [{key, title: '场景状态', retention: 'temporary', content: JSON.stringify(value)}]
   }
 }
 ```
 
 正式调用中 `scope.executionId` 即本轮 runId。此时尚未创建数据库记录。变量阶段的每次成功操作立即可读，变量函数随后报错或返回无效值仍保留已成功的操作。上下文从变量阶段的最终值开始，可以覆盖或删除。只有返回合法数组并通过接纳判断才采用上下文改动，普通空数组也有效。异常、超时或无效返回仅丢弃上下文改动。每个阶段结束后其端口失效。受理时每个键只写入一次，保留已返回的版本号。受理前取消或受理事务失败不留记录。受理后的模型失败不撤销本轮数据，删除 Run 时级联清除。脚本自行决定提供给模型的内容，存储操作不会自动改变提示词。
+
+## 上下文贡献与历史查询
+
+`provider.context` 可直接返回候选。开启 `dedup` 后，平台按绑定的 Provider ID 和区分大小写的 key，在当前 Thread 受理前的有效历史中判重。默认关闭。同批候选互不排除。临时贡献只参与本次推理，正式接纳的 history 贡献会进入存档。
+
+```ts
+return [{
+  key: 'town:port', title: '港口', detail: '已到达港口',
+  retention: 'history', content: '港口在城北。', dedup: true
+}]
+```
+
+key 不能留首尾空白。title 和 content 必须包含非空白文字。detail 为可选纯文本，空白时省略。title 和 detail 会展示给玩家，只有 content 作为消息正文送入模型。未知字段（含 ext_data）使该来源本批无效。私有状态可使用 PluginData 或 RunData。
+
+需要自行决策时，可调用 `await ctx.history?.page({view:'effective', type:'context', role:scope.providerId, limit:32})`。view 可选 effective 或 full。省略 type 或 role 表示不限该字段。type 可为 message、context 或 compaction。role 匹配外层来源，普通消息也有 role。过滤在分页前执行，按时间正序读取。续页原样带回 cursor 和相同的 view、type、role，游标限当前窗口。没有按 key 查询的接口。旧记录可能只有 payload.message，不能由旧 role 或 ext_data 推断身份。
 
 ## Hook 中的数据读写
 
@@ -217,3 +232,7 @@ async function Stop(input, ctx) {
 内置同步和已装包校验在本地完成。服务就绪后检查缓存已满 24 小时或没有成功缓存的 GitHub 项，包括来源绑定有效但停用或加载失败的项。每次最多同时检查两个插件，单项失败时继续检查其他插件。旧安装记录的 GitHub 仓库信息无效或与插件 ID 不一致时，标记加载失败，保留卸载操作。此类记录不执行代码、不使用旧缓存、不联网检查，也不自动改写。检查只读取发行元数据与根清单。发行说明最多保留 16,384 个 UTF-16 码元，截断后追加省略号，界面按纯文本展示。无定时轮询，不因打开、刷新管理页或恢复窗口而检查。遇到限流时停止调度，取消本批其他在途检查，不影响手动预检。离线、失败保留上次成功时间和结果，关服取消在途检查。
 
 `plugins.source` 是来源标识。`metadata` 由平台维护，内置和本地为 `{}`，GitHub 保存 `repositoryId`、`repository`、`commit`。仅成功检查替换 `metadata.update` 的版本、提交、毫秒时间、说明和兼容信息。启停只写 `enabled`。发布成功清空上次检查结果。迟到结果须复核原安装。相同提交不提示更新，提交变化且版本提高并兼容时计入更新数。不同提交但版本未提高时提示发行异常。主机或协议不兼容、仓库身份或插件 ID 不符时拒绝目标升级。
+
+## 组件文件访问
+
+[useSRAssets](../authoring.md#访问随包文件与上传文件) 可浏览当前世界与已启用且加载成功的插件包。插件无需挂载 UI 或提供模型上下文。显式来源只访问该包 `assets/` 下的普通文件，排除平台保留产物。该目录可被其他组件发现，请勿放入私有数据。上传和生成文件只通过自身省略来源的 URI 查询或读取，写入也始终归调用方。

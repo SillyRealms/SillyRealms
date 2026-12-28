@@ -25,7 +25,7 @@ export function lease(threads:Threads,runId='r',target=t){
 }
 export const admission=(l:WriteLease)=>({executionId:l.runId,target:l.history.target,agentId:'agent',
   input:{role:'user' as const,content:'U',timestamp:1},
-  contexts:[{role:'user',type:'context' as const,payload:{message:{role:'user' as const,content:'C',timestamp:0}},ext_data:{key:'X'}}]});
+  contexts:[{role:'user',type:'context' as const,payload:{key:'X',title:'Title',message:{role:'user' as const,content:'C',timestamp:0}}}]});
 export function start(threads:Threads,id='r',target=t) {
   const l=lease(threads,id,target);
   const receipt=l.record.accept(admission(l));

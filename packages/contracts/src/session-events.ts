@@ -5,6 +5,13 @@ import type {ImageResult,TtsResult} from './media.js';
 export type ThreadTarget = { threadId?: string }
 export type PageQuery = { cursor?: string, limit?: number }
 export type ThreadRef = { id: string }
+export type ContextItem = {entryId:string;runId:string;timestamp:number} & (
+  | {providerId:string;key:string;title:string}
+  | {providerId:null;key:null;title:null}
+)
+export type ContextEntries = {threadId:string;throughEntryId:string|null;items:ContextItem[]}
+export type ContextList = ContextEntries & {providerNames:Record<string,string>}
+export type ContextDetail = {entryId:string;title:string|null;detail?:string;content:string}
 export type Message = { id: string, content: string, timestamp: number } & (
   | { role: 'user', status: 'complete' }
   | { role: 'assistant', status: 'streaming' | 'complete' | 'partial', reasoning_content?: string }

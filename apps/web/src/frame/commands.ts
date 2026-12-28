@@ -4,10 +4,10 @@ import type {Locale} from '@sillyrealms/contracts/frame';
 export function label(value:CommandText|undefined,lang:Locale){
   return typeof value==='string'?value:value?.translations?.[lang]??value?.default??'';
 }
-export type PanelId='usage'|'status';
+export type PanelId='usage'|'status'|'context';
 type SystemCommand={group:'system';ownerId:'platform';item:Omit<SessionCommand,'execute'|'id'>&{id:PanelId}};
-export function systemCommands(translate:(key:PanelId|'usageHint'|'statusHint')=>string):SystemCommand[]{
-  return (['usage','status'] as const).map(id=>({group:'system',ownerId:'platform',item:{id,title:translate(id),description:translate(id==='usage'?'usageHint':'statusHint')}}));
+export function systemCommands(translate:(key:PanelId|`${PanelId}Hint`)=>string):SystemCommand[]{
+  return (['usage','status','context'] as const).map(id=>({group:'system',ownerId:'platform',item:{id,title:translate(id),description:translate(`${id}Hint`)}}));
 }
 export type CommandToken=Readonly<{key:string;providerId:string}>;
 type ExtensionCommand={group:'plugin'|'world';ownerId:string;token:CommandToken;item:SessionCommand;execute:(text:string,signal:AbortSignal)=>Promise<void>;controller:AbortController};

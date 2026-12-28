@@ -6,13 +6,14 @@ import {zero} from '../types.js';
 it('reads indexed tails and fixed size pages, including a batch split at row 32',async()=>{
   const {threads:s,db}=await database();
   const measurements:{rounds:number;queries:number;rows:number;bytes:number}[]=[];
-  let queries=0,rows=0,bytes=0;
+  let queries=0,rows=0,bytes=0,identityQueries=0;
   const observed=createThreads({...db,prepare(sql){
     const statement=db.prepare(sql);
     return new Proxy(statement,{get(object,property){
       if(property!=='get'&&property!=='all') return Reflect.get(object,property);
       return (...args:Parameters<typeof statement.get>)=>{
         queries++;
+        if(sql.includes('AS providerId')&&!sql.includes('AS title'))identityQueries++;
         const result=statement[property](...args);
         for(const row of Array.isArray(result)?result:[result]) {
           if(typeof row?.payload==='string') {rows++;bytes+=Buffer.byteLength(row.payload);}
@@ -50,6 +51,11 @@ it('reads indexed tails and fixed size pages, including a batch split at row 32'
     const items=[...history.effective().pages];
     expect(items.map(page=>page.length)).toEqual([32,3]);
     expect(history.reader.recent(1).at(-1)?.content.length).toBe(100000);
+    const prior=identityQueries;
+    expect([...history.contextIdentities()]).toEqual([{provider:'user',key:'X'}]);
+    expect(identityQueries-prior).toBe(1);
+    expect(history.reader.page({view:'effective',type:'context',role:'user'}).items).toHaveLength(1);
+    expect(observed.contexts(t).items).toHaveLength(1);
     measurements.push({rounds:count,queries,rows,bytes});
     queries=0;
     expect(observed.runs(t).items.length).toBe(5);

@@ -8,7 +8,7 @@ const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(file.sta
 it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening ledger and no model call',async()=>{
   const {library,saves,thread,sessions,models,presets,vault,state,runState}=await world();
 
-  const {id:worldId}=await library.import(zip('小饭馆-SR-1.2.0'));
+  const {id:worldId}=await library.import(zip('小饭馆-SR-1.3.0'));
   const {sessionId}=saves.create({worldId,userCharacterId:'keeper',openingId:'morning-service'});
   expect(saves.get(sessionId).title).toBe('小馆开门');
   expect(state.query(sessionId,{target:local})).toEqual([]);
@@ -30,17 +30,17 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening
 },30000);
 it('keeps both driving lessons on replacement and reads actual component dependencies',async()=>{
   const {library,saves,thread,sessions,state,read}=await world();
-  const {id:worldId}=await library.import(zip('教妹妹开车-1.2.0'));
+  const {id:worldId}=await library.import(zip('教妹妹开车-1.2.1'));
   const start=(openingId:string)=>saves.create({worldId,userCharacterId:'brother',openingId}).sessionId;
   const a=start('harbor'),b=start('s-course');
   state.update(a,{target:local,updates:[{path:'lesson.version',value:3}]});
   state.update(a,{target:global,updates:[{path:'voiceDefaults.enabled',value:true}]});
   const before=sessions.get(a);
   const t={sessionId:a,threadId:'main'},old=thread.tip(t);
-  const incoming=()=>zip('教妹妹开车-1.2.0');
+  const incoming=()=>zip('教妹妹开车-1.2.1');
   const {token}=await conflict(library.import(incoming()));
   const updated=await library.import(incoming(),{token,action:'replace',targetId:worldId});
-  expect(updated.publication.release.version).toBe('1.2.0');
+  expect(updated.publication.release.version).toBe('1.2.1');
   expect(updated.id).toBe(worldId);
   expect(thread.tip(t)).toEqual(old);
   expect(sessions.get(a)).toEqual(before);

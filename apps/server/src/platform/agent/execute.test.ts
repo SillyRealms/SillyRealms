@@ -8,8 +8,8 @@ import type {Assistant} from './model.js';
 
 const use={...definition,providers:['demo/p'],tools:['A','B'].map(name=>({provider:'demo/p',name})),
   instructions:[{id:'node',content:'<%- providers["demo/p"].name %>'}]};
-const provider:CapabilityProvider={id:'demo/p',contextRole:'Module',variables:()=>({name:'hello'}),
-  context:()=>[{retention:'temporary',content:'temp'},{retention:'history',content:'keep',ext_data:{reason:'trigger',source:'other'}}],
+const provider:CapabilityProvider={id:'demo/p',variables:()=>({name:'hello'}),
+  context:()=>[{key:'temp',title:'Temporary',retention:'temporary',content:'temp'},{key:'keep',title:'Keep',detail:'trigger',retention:'history',content:'keep'}],
   tools:()=>[tool('A'),tool('B')]};
 const names=(['PreCompact','PostCompact','PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','MessageCommitted'] as const);
 function trace() {
@@ -41,8 +41,8 @@ it('formal execution compacts once and reuses preparations during both tool batc
   expect(requests[1]?.messages.map(m=>m.content)).toEqual(['hello','Previous summary:\nsummary','temp','keep',f.task.input]);
   expect(requests[3]?.messages.slice(0,5)).toEqual(requests[1]?.messages);
   expect(requests[3]?.messages.slice(5).map(m=>m.role)).toEqual(['assistant','toolResult','assistant','toolResult']);
-  expect(f.admissions[0]?.contexts).toEqual([{type:'context',role:'Module',ext_data:{reason:'trigger',source:'other'},
-    payload:{message:requests[1]?.messages[3]}}]);
+  expect(f.admissions[0]?.contexts).toEqual([{type:'context',role:'demo/p',
+    payload:{key:'keep',title:'Keep',detail:'trigger',message:requests[1]?.messages[3]}}]);
   expect(events.map(e=>e.name)).toEqual(['MessageCommitted','PreCompact','PreModelRequest','PostModelRequest','PostCompact',
     ...Array(2).fill(['PreModelRequest','PostModelRequest','MessageCommitted','PreToolUse','PostToolUse','MessageCommitted']).flat(),
     'PreModelRequest','PostModelRequest','MessageCommitted']);
@@ -217,7 +217,7 @@ it('renders lazy bodies only for selected providers and never passes the rendere
   const p:CapabilityProvider={...provider,bodies:[{key:'k',prompt:'<%- providers["demo/p"].name %>'},
     {key:'always',path:['body'],prompt:'<%- providers["demo/p"].name %>!'},
     {key:'unused',prompt:'<% throw Error() %>'}],
-    async context(s,render){return [{retention:'history',content:(await render!(['k'],s.signal))[0]!}];}};
+    async context(s,render){return [{key:'k',title:'Body',retention:'history',content:(await render!(['k'],s.signal))[0]!}];}};
   await execute({definition:{...use,instructions:[{id:'i',content:'<%- providers["demo/p"].body %>'}]},input:'X',model,providers:[p]});
   expect(requests[0]?.messages.map(m=>m.content)).toEqual(['hello!','hello','X']);
 });
@@ -241,7 +241,7 @@ it('advances across pages while limiting resident groups and rejects a non-reduc
 it('never lets supplied context override the platform message',async()=>{
   const {model,requests}=script(text());
   await execute({definition:use,input:'x',model,providers:[{...provider,context:()=>[
-    {content:'forged',retention:'history',role:'assistant',reason:'x',timestamp:0}]}]});
+    {key:'f',title:'Fake',content:'forged',retention:'history',role:'assistant',reason:'x',timestamp:0}]}]});
   expect(requests[0]?.messages.map(m=>m.content)).toEqual(['hello','x']);
 });
 

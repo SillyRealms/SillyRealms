@@ -44,6 +44,8 @@
 | POST sessions/:id/world/state/query、/update | World 直接处理 target 与 paths 或 updates，支持 global、session 和 [run](#轮次状态接口)。全局变更仅发给同世界的存档观察者 |
 | GET / POST sessions/:id/threads、GET / DELETE 同路径 /:threadId | Threads 主线和附加对话。创建传 id |
 | GET / POST 上述单条 Thread 下的 runs、GET runs/:runId、POST runs/:runId/stop、GET usage | 正式提交、展示历史、停止、用量。查询不返回模型上下文 |
+| GET sessions/:id/threads/:threadId/contexts | 管理查询当前有效注入，返回 threadId、throughEntryId、items 和 providerNames。providerNames 只包含本次列表涉及的 Provider ID 及其当前语言的插件目录名称，找不到插件时回退到 ID。每条含 entryId、runId、timestamp、providerId、key、title，旧来源字段为空 |
+| GET sessions/:id/threads/:threadId/contexts/:entryId | 重新检查当前有效范围，返回 entryId、title、content 和可选 detail。两项查询均拒绝查询参数和组件绑定 |
 | POST sessions/:id/threads/:threadId/runs/:runId/tool-details | 平台阅读器查询一次已提交的调用。传 `{assistantEntryId,resultEntryId,toolCallId}`，返回 `{toolCallId,arguments,content}`。content 只含当时提交的文本块。拒绝组件绑定，记录归属或配对不符返回 404 |
 | DELETE sessions/:id/threads/:threadId/runs/tail | 无查询参数与请求体。返回 [RunDeletion](session-runtime.md#删除尾轮)，只删除该 Thread 的最后一次正式执行 |
 | POST runs/:runId/data/get、/set、/delete | RunData 按来源绑定，传 key、value、version |
@@ -55,7 +57,9 @@
 | GitHub 预检进度 | 上述两个预检入口传 JSON 并指定 `Accept: text/event-stream` 时，`progress` 事件中的 `phase` 依次为 `checking`、`downloading`、`verifying`。下载中可带累计接收的 `bytes`。以 `result` 返回预检结果，或以 `error` 返回错误。取消流会中止在途请求。默认 JSON 响应及本地 ZIP 流程保持不变 |
 | GET plugins/updates、GET plugins/{完整 ID}/update | 前者是管理端 SSE，事件 `updates` 包含 count 和可选变更 ID，首帧返回本地数量。后者读取本地缓存详情或 null。均不触发在线检查 |
 | GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /setting、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。第三方插件的管理列表额外返回 `installationRevision`，仅对本进程内本次安装有效。内置停用和用户覆盖返回 `BUILTIN_PLUGIN_PROTECTED`。停用后组件身份失效 |
-| POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |
+| POST sessions/:id/assets/get、sessions/:id/assets/read | 校验会话访问权和组件绑定。查询返回来源、文件页或单个文件，读取返回二进制响应，整读上限 100,000,000 字节 |
+| GET / HEAD assets/resolved/:ticket | 单文件只读凭证，复核会话、调用者、目标实例和打开的文件身份，支持 Range 和 ETag。文件覆盖、来源换版或重启后重新查询 |
+| POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。上传只接受绑定所有者，返回文件描述和 created。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |
 | GET themes、markdown-styles、markdown-styles/:id，POST 各自 /import，DELETE 各自 /:id | Appearance 返回内置标记和默认主题映射。导入与删除校验主题及配套阅读样式权限 |
 
 会话分页和单轮刷新只返回展示用的调用记录。工具结果依据助手消息 ID 和同批次顺序配对，列表 SQL 不返回工具结果正文，并在 SQLite 内裁去助手调用参数。详情读取校验会话、Thread、Run、消息角色、调用序号、调用 ID 和名称，独立于观测开关。不会重跑工具或返回内部 details、历史引用与同批其他调用的参数。

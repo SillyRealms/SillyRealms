@@ -56,7 +56,7 @@ export async function environment() {
         if(!Object.isFrozen(target.runtimeConfig.provider)||!Object.isFrozen(binding.need.toolNames)) throw Error('MUTABLE');
         return {revision:1,provider:{id:key,
           variables(){mark('variables');return {};},
-          context(){mark('context');return [{retention:'history',content:'data-'+key}];},
+          context(){mark('context');return [{key:'example',title:'Example',retention:'history',content:'data-'+key}];},
           tools(){mark('tools');return names.map(name=>({name,description:name,parameters:{type:'object',properties:{}},
             execute(){calls.push('exec:'+name);return {text:'ok'};}}));}}};
       }};

@@ -1,4 +1,5 @@
-import type {Json} from '@sillyrealms/contracts/stage';
+import type {Asset,AssetSource,AssetSources,AssetPage} from '@sillyrealms/contracts/assets';
+import type {Json,JsonObject} from '@sillyrealms/contracts/stage';
 import type {RuntimeConfig} from '@sillyrealms/contracts/session';
 import type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
 import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeletion,RunDataKey,RunDataRow,SessionEventData,SessionEvent,
@@ -93,7 +94,14 @@ export type SessionCommand={
 export type WorldView = {
   id: string, name: string, cover?: string
   characters: readonly { id: string, name: string, avatar?: string }[]
-  resources: readonly { type: string, items: readonly { id: string, asset: string }[] }[]
+  resources: readonly {
+    type: string
+    items: readonly {
+      id: string, asset: string
+      characterIds?: readonly string[]
+      metadata?: JsonObject
+    }[]
+  }[]
 }
 type StoredStateTarget = { scope: 'session' | 'global' }
 export type RunStateTarget = { scope:'run', threadId?:'main', runId?:string }
@@ -122,4 +130,13 @@ export interface SRModels {
 export interface SRCapabilities {
   generateImages(input: ImageInput, controls?: ImageControls): Promise<ImageResult>
   tts(input: TtsInput, controls?: TtsControls): Promise<TtsResult>
+}
+
+export interface SRAssets {
+  get(): Promise<AssetSources>
+  get(query: { source?: AssetSource, uri: string, cursor?: never }): Promise<Asset | null>
+  get(query: { source: AssetSource, cursor?: string, uri?: never }): Promise<AssetPage>
+  read(asset: Asset): Promise<Blob>
+  read(uri: string, source?: AssetSource): Promise<Blob>
+  write(path: string, file: Blob): Promise<Asset>
 }

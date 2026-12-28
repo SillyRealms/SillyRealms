@@ -1,5 +1,4 @@
 import {createContext, useContext, type ReactNode} from 'react';
-import {resolveAssetUrl} from './resource-url.js';
 
 export const ResourceOriginContext = createContext<string | null>(null);
 
@@ -12,8 +11,4 @@ export function SRAssetProvider({baseUrl, children}: {baseUrl: string | null; ch
 
 export function useSRAssetBaseUrl(): string | null {
   return useContext(AssetContext);
-}
-
-export function useSRAssetUrl(uri: string | null): string | null {
-  return resolveAssetUrl(uri, useSRAssetBaseUrl(), useContext(ResourceOriginContext));
 }

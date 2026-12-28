@@ -4,8 +4,9 @@ import {type CommandToken,commands,dispatchCommand,isCommandDraft,parseCommand,r
 it.each([
   ['zh-CN','用量','会话状态'],['en','Usage','Session status'],['ja','使用量','セッション状態'],
 ] as const)('recognizes localized titles and fixed IDs in %s without an extension',(locale,usage,status)=>{
-  const entries=systemCommands(id=>id==='usage'?usage:status);
-  expect(entries.map(c=>c.item.id)).toEqual(['usage','status']);
+  const context={'zh-CN':'上下文',en:'Active context',ja:'有効なコンテキスト'}[locale];
+  const entries=systemCommands(id=>id==='usage'?usage:id==='context'?context:status);
+  expect(entries.map(c=>c.item.id)).toEqual(['usage','status','context']);
   for(const c of entries){
     for(const key of [c.item.title,c.item.id]){
       const parsed=parseCommand('/'+key,entries,locale,'');

@@ -151,7 +151,7 @@ it('preserves foreign files in interrupted creation and never claims a nonempty 
   await expect(stat(join(options.dataRoot,'application.sqlite'))).rejects.toMatchObject({code:'ENOENT'});
 });
 
-it('converts an old JSON world under the workspace lock before serving, once across restarts',async()=>{
+it('leaves obsolete JSON layouts untouched across restarts',async()=>{
   const options=await launch();
   const server=await boot(options);
   const current=await server.call('worlds/import','POST',card());
@@ -163,8 +163,8 @@ it('converts an old JSON world under the workspace lock before serving, once acr
   for(let step=0;step<2;step++){
     const next=await boot(options);
     expect(await next.call('worlds/demo')).toMatchObject({revision:current.revision,id:'demo'});
-    expect(await read(join(root,'1.0.0','world.json'))).toEqual(card());
-    await expect(stat(join(root,'source'))).rejects.toMatchObject({code:'ENOENT'});
+    expect(await read(join(root,'source','original.json'))).toEqual(card());
+    await expect(stat(join(root,'1.0.0'))).rejects.toMatchObject({code:'ENOENT'});
     await next.close();
   }
 });

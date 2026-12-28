@@ -1,15 +1,15 @@
 import {open} from 'node:fs/promises';
-import {constants} from 'node:fs';
+import {constants,type Stats} from 'node:fs';
 import {Readable} from 'node:stream';
 import {mediaType} from './media-type.js';
 
-export async function fileResponse(request:Request,path:string,dispose?:()=>Promise<void>,verify?:()=>void) {
+export async function fileResponse(request:Request,path:string,dispose?:()=>Promise<void>,verify?:(stat:Stats)=>void) {
   const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW).catch(async()=>{await dispose?.();throw Error('FILE_NOT_FOUND');});
   let streaming=false;
   const close=async()=>{try{await file.close();}finally{await dispose?.();}};
   try {
-    verify?.();
     const stat=await file.stat();
+    verify?.(stat);
     if(!stat.isFile())throw Error('FILE_NOT_FOUND');
     const size=stat.size;
     const etag='"'+[stat.ino,size,stat.mtimeMs].join('-')+'"';

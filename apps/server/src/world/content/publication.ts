@@ -1,6 +1,6 @@
 import {lstatSync,mkdirSync,readFileSync,renameSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import {mkdtemp,readdir,rm} from 'node:fs/promises';
-import {basename,join} from 'node:path';
+import {join} from 'node:path';
 import {z} from 'zod';
 import {isReleaseVersion} from './release-version.js';
 
@@ -9,12 +9,12 @@ const versionSchema=z.string().refine(isReleaseVersion);
 const location=z.strictObject({id:idSchema,version:versionSchema,revision:z.int().positive(),createdAt:z.int()});
 export type Installation=z.infer<typeof location>;
 const operation=z.strictObject({
-  kind:z.enum(['install','delete','migrate']),id:idSchema,version:versionSchema,
+  kind:z.enum(['install','delete']),id:idSchema,version:versionSchema,
   before:location.optional(),hadTarget:z.boolean(),
 });
 type Operation=z.infer<typeof operation>;
 
-export function directory(path:string){
+function directory(path:string){
   const stat=lstatSync(path,{throwIfNoEntry:false});
   if(stat&&!stat.isDirectory())throw Error('INVALID_WORLD_DIRECTORY');
   return !!stat;
@@ -56,16 +56,6 @@ export function publications(base:string){
       if(directory(root))rmdirSync(root);
     }
   }
-  function finish(work:string,op:Operation){
-    // Keep an offline copy of the old layout, outside the served worlds tree.
-    if(op.kind==='migrate'&&directory(join(work,'old'))){
-      const suffix=basename(work).slice('.world-work-'.length);
-      const backup=join(base,'.world-backup-'+op.id+'-'+suffix);
-      if(directory(backup))throw Error('WORLD_DIRECTORY_CONFLICT');
-      renameSync(join(work,'old'),backup);
-    }
-    unlinkSync(join(work,'switch.json'));
-  }
   async function temporary(){
     if(!directory(folder))mkdirSync(folder);
     const root=await mkdtemp(join(base,'.world-work-'));
@@ -94,7 +84,7 @@ export function publications(base:string){
         catch(restore){throw new AggregateError([error,restore],'WORLD_RESTORE_FAILED '+root);}
         throw error;
       }
-      finish(root,op);
+      unlinkSync(marker);
       return result;
     }
     return {root,dispose,publish};
@@ -113,7 +103,7 @@ export function publications(base:string){
           op.kind!=='install'&&(!op.hadTarget||op.version!==before?.version))throw Error('WORLD_RESTORE_FAILED');
         const unchanged=before?current?.revision===before.revision&&current.createdAt===before.createdAt&&
           current.version===before.version:!current;
-        if(unchanged&&(op.kind!=='migrate'||directory(join(work,'next')))){
+        if(unchanged){
           if(op.kind==='install'&&!directory(join(work,'next')))checkManifest(target(op),op.id,op.version);
           rollback(work,op);
           unlinkSync(marker);
@@ -121,12 +111,12 @@ export function publications(base:string){
           if(op.kind==='delete'){
             if(current||directory(target(op)))throw Error('WORLD_RESTORE_FAILED');
           }else{
-            const expected=op.kind==='migrate'?before!.revision:(before?.revision??0)+1;
+            const expected=(before?.revision??0)+1;
             if(current?.version!==op.version||current.revision!==expected||before&&current.createdAt!==before.createdAt||
               directory(join(work,'next')))throw Error('WORLD_RESTORE_FAILED');
             checkManifest(versionRoot(op.id,op.version),op.id,op.version);
           }
-          finish(work,op);
+          unlinkSync(marker);
         }
       }
       // Only reclaim known staging entries. Preserve unfamiliar or incomplete directories.
@@ -135,7 +125,7 @@ export function publications(base:string){
       await rm(work,{recursive:true,force:true});
     }
   }
-  return {installation,versionRoot,temporary,recover};
+  return {versionRoot,temporary,recover};
 }
 
 function checkManifest(root:string,id:string,version:string){

@@ -21,7 +21,7 @@ export const script=`({
     },
     context(scope,ctx) {
       if(ctx.pluginData.delete||ctx.agent||ctx.events||scope.providerId!=='demo/test')throw Error();
-      return [{retention:'history',content:'data-'+scope.input,ext_data:{reason:'example'}}];
+      return [{key:'example',title:'Example',retention:'history',content:'data-'+scope.input,detail:'example'}];
     },
     tools:{
       async note(args,scope,ctx){
@@ -97,7 +97,7 @@ export const storyId='plugin:demo/quest#story';
 export function storyPack(body:string,providers=[quest],instructions=['Start']){
   return pack({id:quest,name:'Quest',version:'1.0.0',specVersion:"0.1",agent:manifest.agent,
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.completed'],provider:{context:true}}},
-    '({provider:{context(){return [{retention:"temporary",content:"temporary hint"}]}},hooks:{async "run.completed"(input,ctx){'+body+'}}})',
+    '({provider:{context(){return [{key:"example",title:"Example",retention:"temporary",content:"temporary hint"}]}},hooks:{async "run.completed"(input,ctx){'+body+'}}})',
     {'agents/story.json':JSON.stringify({...standard,id:'story',instructions:instructions.map((content,i)=>({id:'i'+i,content})),plugins:providers.includes(peer)?{}:{[peer]:{enabled:false}},
       context:{maxContextTokens:20000,maxOutputTokens:128}})});
 }

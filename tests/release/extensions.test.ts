@@ -60,7 +60,7 @@ it('publishes one source for UI and inference, serving two presets without mutat
       return {name:ctx.runtimeConfig.provider.peer.word}
     },
     context(scope,ctx){
-      return scope.input.includes('visit')?[{content:ctx.runtimeConfig.provider['sillyrealms/world'].word,retention:'history'}]:[]
+      return scope.input.includes('visit')?[{content:ctx.runtimeConfig.provider['sillyrealms/world'].word,key:'example',title:'Example',retention:'history'}]:[]
     },
     tools:{note(){return {text:'observed'}},second(){throw Error('unselected')}}
   }})`;
