@@ -4,18 +4,26 @@
 
 状态为设计更新，产品尚未实施。配套 [实施任务与验收矩阵](tasks.md)。下文区分已验证的依赖行为、拟实施的 SR 契约和待验收项。
 
-## 1. Pi 支持度与版本选择
+## 1. 已确认的版本与架构决策
 
-**Pi 1.12.0 支持四种协议和请求级 fetch。建议作为升级目标，先解决内置目录差异再合入。** 2026-12-28 核对 [npm 发行信息](https://registry.npmjs.org/@earendil-works/pi-ai/1.12.0) 与 [Pi 最新稳定发行](https://github.com/earendil-works/pi/releases/tag/v1.12.0)。服务端的 `@earendil-works/pi-agent-core` 精确依赖同版 `@earendil-works/pi-ai`，计划从 1.5.0 一起锁定到 1.12.0。新版本满足项目 Node 22.23.2 环境。无需改写进程全局 fetch、维护 Pi 分支或引入第二套 Google 客户端。
+**Pi AI 和 Pi Agent Core 均固定为 1.12.0。** 实施时在 [服务端依赖清单](../../apps/server/package.json) 将 `@earendil-works/pi-ai` 和 `@earendil-works/pi-agent-core` 同步精确声明为 `"1.12.0"`，提交对应 [pnpm 锁文件](../../pnpm-lock.yaml)。两个包及 Agent Core 实际解析到的 Pi AI 必须同版。禁止版本范围、浮动标签、双版本并装和自动跟随官方更新。后续升级单独评估，明确决定目标版本后才变更。
 
-| 评估项 | [项目锁定的 1.5.0](../../apps/server/package.json) | 1.12.0 | 对 SR 的影响 |
+本方案及后续实施统一采用以下原则。
+
+- 内置文本模型只认固定版本的目录与能力声明。自定义模型只认当前连接契约与协议适配器。不维护历史目录、旧型号别名或替代映射。
+- 创建、编辑、绑定、执行统一按当前契约校验。删除已废弃的配置解析、能力补丁和执行分支。遇到不符合契约的输入直接报告错误，不按数据来源或创建时间放宽规则，不降级、不兜底。
+- 数据库只通过现有机制完成必要的结构迁移。迁移后的所有记录走同一套业务逻辑。测试以当前契约和迁移完整性为准，不为废弃行为保留兼容测试。
+
+### 1.1 验证证据与限制
+
+2026-12-28 核对 [npm 发行信息](https://registry.npmjs.org/@earendil-works/pi-ai/1.12.0) 与 [Pi 1.12.0 发行记录](https://github.com/earendil-works/pi/releases/tag/v1.12.0)。以下对照仅记录选型依据。
+
+| 评估项 | 评估基线 1.5.0 | 固定版本 1.12.0 | 对 SR 的影响 |
 | --- | --- | --- | --- |
 | `@earendil-works/pi-ai/api/<api>` | 四个入口均存在 | 四个入口均存在 | 静态导入各自的 `streamSimple` 或 `stream`，自定义连接不经 `/compat` 或全局注册表 |
 | 请求级 `fetch` | 两个 OpenAI 入口、Anthropic 可用。Gemini 在发送前拒绝非全局 fetch | 四种均可用，Gemini 将 fetch 交给 Google SDK | [1.6.0 开始支持注入](https://github.com/earendil-works/pi/pull/12103)，四协议可共用 SR 的出站控制 |
 | Gemini 兼容选项 | 部分逻辑由型号推断 | 可显式提供 `thinkingConfig`、`requiresToolCallId`、`supportsStrictMode` | 按连接声明，兼容服务商自定义别名，见 [Pi AI 变更记录](https://github.com/earendil-works/pi/blob/v1.12.0/packages/ai/CHANGELOG.md) |
 | 认证与回退 | SDK 参与构造请求 | 仍需防止环境头透传、参数推断、内部再次发送 | SR 负责最后一次校验、重建头、单次发送和响应清理，见第 6 节 |
-
-### 1.1 验证证据与限制
 
 本次在独立临时目录安装 1.12.0，禁用安装脚本。使用 Node 22.23.2、虚构域名、假凭据、连接级 provider 和内存 fetch 模拟 SSE，未访问真实模型。对 1.12.0 禁用探针内的默认网络入口，逐个导入独立适配器。以下是适配器序列化到 fetch 时的结果。
 
@@ -31,13 +39,18 @@
 - 用 TypeScript 在内存中将服务端两个包的类型解析分别指向原版和新版，均为 0 条诊断。尚未替换仓库依赖、构建发行包或运行完整 Agent。升级需单独回归内置模型、工具循环、历史、媒体、代理和三端打包。
 - 上轮 1.5.0 Chat 回环探针验证过同型号并发、流式用量、取消、分片工具调用及 narrative 回传。严格 direct 回传曾因 SR 的 `toolResult` 与上游的 `tool` 角色不同而失败。新版短流测试未证明该问题已解决，也未证明真实站点、TLS、代理、发现或数据升级可用。
 
-### 1.2 内置目录的升级风险
+### 1.2 当前目录与历史逻辑清理
 
-对两个 npm 包的 `builtinModels()` 离线枚举，按供应商和型号对支持文本输入的 chat 条目去重。1.5.0 有 1592 项，1.12.0 有 1762 项，新增 497 项。**旧目录有 327 项在新版 getModel 中查不到**，另有 191 项的 API、窗口、最大输出、思考等级或输入类型存在变化。两版均无 sr-custom 冲突。统计只描述包内目录，未读取用户数据库，也不能据此判断真实服务是否下线。
+前期离线对比发现，1.5.0 的 327 个文本型号在 1.12.0 中已查不到，另有 191 项的协议、预算、思考等级或输入类型发生变化。这是包内目录差异，不代表受影响的用户连接数量。型号差异不阻止采用 1.12.0，也不产生逐项兼容任务。
 
-直接替换会影响 [现有测试夹具](../../tests/fixtures/model-credentials.ts) 使用的 `groq/llama-3.1-8b-instant`。实施时将正常链路夹具换成经验证的共用型号，另留旧型号专测目录缺失。保留旧行、默认和会话引用、原凭据及展示能力。调用缺失型号时沿用 `MODEL_NOT_FOUND`，提示用户主动选型，不改写 ID、不改站、不自动转自定义。能力变化按新声明复核。
+| 位置 | 实施时删除的逻辑 | 统一规则 |
+| --- | --- | --- |
+| [内置目录](../../apps/server/src/platform/models/catalog.ts) | 针对 Pi 1.5.0 的 DeepSeek V4.1 Flash 域名、型号和名称特判 | 已核对 1.12.0 的 `deepseek-flash` 自带 `supportsMidConvoSystemMessages=true`，直接使用目录声明 |
+| [连接服务](../../apps/server/src/platform/models/index.ts) | 编辑时因供应商与型号未变就沿用存量标签并跳过解析的分支 | 创建和编辑统一解析完整连接。内置型号查不到时返回通用 `MODEL_NOT_FOUND`，不发送请求，不自动替换或转换为自定义 |
+| [管理表单](../../apps/web/src/host/pages/models/catalog.ts) | `keepsSavedSelection` 对目录外型号的保存豁免及关联提示 | 内置选择必须通过当前目录校验。自定义按独立协议契约校验，允许手填 |
+| [测试夹具](../../tests/fixtures/model-credentials.ts) | 对已移除 Groq 型号的依赖、只为废弃分支设置的断言 | 按 1.12.0 选择满足测试所需能力的型号。未知型号通过通用无效输入验证，不保存退役型号清单或专用样例 |
 
-优先维护单一 Pi 版本。若发行要求旧目录每个型号都可继续解析，应暂停整体升级并单独评估兼容范围。仅给自定义适配器并装新版可以隔离目录变化，但会带来两套 Pi 和传递 SDK、打包体积与跨版本消息验证成本，本方案不默认引入。目录变化清单和升级回归须作为独立验收项。
+删除的是失效的业务逻辑。数据库迁移不删除连接或改写其型号、凭据和引用。型号可用性只由当前契约决定。
 
 ## 2. 创建和编辑连接
 
@@ -94,7 +107,7 @@
 ```
 
 - 连接 ID 由服务端生成。型号去首尾空白、拒绝空值和控制字符，再按协议校验。窗口、输出均为正安全整数且输出小于窗口。自定义标签仅由服务端派生为 `text-generation`。首期支持文本、流式响应和工具，不扩展图像、语音、免密本机或任意请求头。
-- `apiProtocol` 标识协议。`options` 按协议使用严格白名单，版本定义固定默认值，保存时规范化。表单的「标准」「旧版参数」由选项组合推导，无第二份格式状态。拒绝未知字段、跨协议字段、任意请求体、认证信息、路由和代理覆盖。能力开关由等级集合派生，避免重复存储。
+- `apiProtocol` 标识协议。`options` 按协议使用严格白名单，版本定义固定默认值，保存时规范化。表单以 `max_completion_tokens` 和 `max_tokens` 标识两种可选请求格式，由选项组合推导。两者均为当前协议选项，只能由用户显式选择，禁止根据旧配置或上游错误切换。拒绝未知字段、跨协议字段、任意请求体、认证信息、路由和代理覆盖。能力开关由等级集合派生，避免重复存储。
 - [凭据](../../apps/server/src/platform/models/credentials.ts) 继续按数据根绝对路径、连接 ID、providerId 定位。数据库、导出、持久化草稿都不写 Key。写入前完成校验，按 ID 串行修改。沿用先写凭据再保存配置的分步语义，失败后提示重读状态，可能留有未引用或已替换的凭据。删除复用引用预览、修订校验、事务清理默认与会话引用、提交后清理系统凭据及失败报告。
 
 ### 3.2 管理接口与发现
@@ -116,7 +129,7 @@
 
 ## 4. 协议适配器
 
-[Models](../../apps/server/src/platform/models/index.ts) 组装只读的协议到适配器映射，每个适配器拥有自己的参数校验、地址构造、认证规则、能力声明、模型发现、Pi 模型构造、独立流入口和序列化校验。共享层只执行统一出站策略、事件处理和凭据生命周期。内置目录和媒体保留现有分发方式。
+[Models](../../apps/server/src/platform/models/index.ts) 组装只读的协议到适配器映射，每个适配器拥有自己的参数校验、地址构造、认证规则、能力声明、模型发现、Pi 模型构造、独立流入口和序列化校验。共享层只执行统一出站策略、事件处理和凭据生命周期。内置文本使用 1.12.0 目录，媒体由当前媒体适配器分发。
 
 ```mermaid
 flowchart TD
@@ -128,7 +141,7 @@ flowchart TD
     E --> F
     F --> G[每次请求复核配置并读取凭据和代理]
     G --> H[requestPi 调用绑定的流入口]
-    H -->|内置| I[原有传输]
+    H -->|内置| I[内置模型传输]
     H -->|自定义| J[协议校验与 SR 受控传输]
     K[管理端模型发现] --> L[同一协议的发现与认证规则]
     L --> J
@@ -154,12 +167,12 @@ Gemini 仅接收合法单段型号，可先去标准资源前缀，拒绝分隔�
 
 | 协议 | 可编辑格式与映射 | 必须固定或校验的行为 |
 | --- | --- | --- |
-| Chat | 标准格式用 `max_completion_tokens`、`store:false`、`stream_options.include_usage:true`。旧版用 `max_tokens` 并省略后两项。允许分别调整输出字段、store 支持、流式用量和 developer 角色 | 显式给出上述四项及思考格式、effort 支持、结束原因、工具结果名、工具历史、严格模式、对话中 system 和推理回放规则。默认用 system、OpenAI 思考格式，不加路由或模板参数 |
+| Chat | 默认使用 `max_completion_tokens`、`store:false`、`stream_options.include_usage:true`。选择 `max_tokens` 格式时省略后两项。允许分别调整输出字段、store 支持、流式用量和 developer 角色 | 显式给出上述四项及思考格式、effort 支持、结束原因、工具结果名、工具历史、严格模式、对话中 system 和推理回放规则。默认用 system、OpenAI 思考格式，不加路由或模板参数 |
 | Responses | 采用 input 和 `max_output_tokens`，可配置 developer 角色与严格工具支持，思考映射到 reasoning.effort | `store:false`，显式启用输出上限，关闭隐式续接、额外工具与缓存键，核对 function_call 与 function_call_output 配对 |
 | Messages | `max_tokens`，可选 adaptive effort 或显式思考预算，声明温度、工具流和严格工具支持 | 显式设置 forceAdaptiveThinking、supportsTemperature、supportsEagerToolInputStreaming、supportsStrictTools。关闭 message threads、备用模型和会话亲和，固定版本头与允许的 beta 特性 |
 | Gemini | `generationConfig.maxOutputTokens`，可选 level 或 budget，分别映射 thinkingLevel 或 thinkingBudget | 明确设置 thinkingConfig、requiresToolCallId、supportsStrictMode。检查 systemInstruction、contents、functionCall 和 functionResponse，保持同源所需签名 |
 
-各协议默认关闭自动缓存和跨请求会话状态，禁用按地址选择的亲和头和路由。工具、思考、采样、输出上限或指令顺序无法表达时在发出前返回 `MODEL_CAPABILITY_UNSUPPORTED`。禁止自动换协议、改参数、删工具、降级思考或重发。新增协议只需新增适配器、局部登记、管理表单选项和该协议测试。停用某协议时仍可识别和删除历史连接，调用明确报告不可用，不重解释为内置连接。
+各协议默认关闭自动缓存和跨请求会话状态，禁用按地址选择的亲和头和路由。工具、思考、采样、输出上限或指令顺序无法表达时在发出前返回 `MODEL_CAPABILITY_UNSUPPORTED`。禁止自动换协议、改参数、删工具、降级思考或重发。新增协议只需新增适配器、局部登记、管理表单选项和该协议测试。未登记或已停用的协议一律拒绝调用，不加载旧适配器。
 
 ## 5. 完整连接解析与执行
 
@@ -172,7 +185,7 @@ Gemini 仅接收合法单段型号，可先去标准资源前缀，拒绝分隔�
 
 ## 6. 出站与敏感信息
 
-**发现、短测、所有模型请求共用同一出站实现。** 协议适配器声明允许的操作、目的地址和认证格式，SR 持有请求级凭据并执行下列规则。内置路径保留原有行为。
+**自定义连接的发现、短测和所有推理请求共用同一出站实现。** 协议适配器声明允许的操作、目的地址和认证格式，SR 持有请求级凭据并执行下列规则。内置模型按固定版本的目录和绑定契约执行。
 
 1. **目标核对。** 仅公网 HTTPS，去根地址末尾斜杠。拒绝用户信息、查询、片段、操作路径、歧义编码和异常端口。按完整规范化 URL、方法、路径和协议生成的固定查询白名单校验 SDK 最终请求。禁重定向及环境代理接管，拒绝 URL 内的 Key。
 2. **每次建连校验。** 保存校验不能替代建连校验。每次新建 socket 或代理隧道时解析全部 A/AAAA，规范化 IP 字面量与映射地址，拒绝任一非公网结果、解析失败和空结果。将选定的已验证 IP 交给实际拨号器，禁止下层再次按名称解析。保留原主机的 Host、SNI 和证书验证，核对直连对端。重新建连重新验证，禁止跨目标复用连接。依据 [OWASP 出站地址与 DNS 绑定建议](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)。
@@ -189,28 +202,28 @@ Gemini 仅接收合法单段型号，可先去标准资源前缀，拒绝分隔�
 | 数据库 | 涉及 | v8 → v9，原表追加 custom_json |
 | 架构 | 涉及 | 按连接解析、协议适配器与统一受控出站 |
 | 接口 | 涉及 | 管理端 custom、模型发现及安全投影。沿用 SDK 选择与推理契约 |
-| 依赖 | 涉及 | 建议两项 Pi 依赖同步至 1.12.0，核对锁文件、传递 SDK、授权声明和发行包 |
+| 依赖 | 涉及 | 两项 Pi 依赖同步精确锁定为 1.12.0，核对锁文件、传递 SDK、授权声明和发行包 |
 | 安全 | 涉及 | 最终认证、逐次建连、代理、回显和单次发送 |
-| 兼容策略 | 涉及 | 保留 v8 内置连接、凭据索引、默认与会话引用。回归内置能力和混合历史 |
+| 兼容策略 | 涉及 | 仅涉及数据库升级和发行清单支持范围。旧型号、旧配置格式和旧执行逻辑不提供兼容路径 |
 
-- [迁移清单](../../apps/server/src/main/migrations.ts) 当前 baseline 和 current 均为 8。保持 baseline=8、application_id=`0x53525633`，current 改为 9，仅登记同步 8→9 步骤。Models 公开该步骤，先排查内置目录和旧行的 sr-custom 冲突，数据库步骤只检查旧行并追加与新建库一致的列和约束，旧行保持 NULL。禁止迁移时改写凭据、访问外部服务、改版本或自行提交事务。无独立离线脚本。
+- [迁移清单](../../apps/server/src/main/migrations.ts) 当前 baseline 和 current 均为 8。保持 baseline=8、application_id=`0x53525633`，current 改为 9，仅登记同步 8→9 步骤。Models 公开该步骤，只追加与新建库一致的列和约束，已有记录的 custom_json 为 SQL NULL。由统一约束拒绝保留标识冲突。不查询模型目录、不按型号转换或修补数据、不引入按库版本分流的业务逻辑。禁止迁移时改写凭据、访问外部服务、改版本或自行提交事务。无独立离线脚本。
 - [统一执行器](../../apps/server/src/infra/sqlite/migrate.ts) 持锁启动时检查源库，制作并校验 `.migration-backup.sqlite`，在事务中执行步骤、写入版本并核对完整性、外键及新旧布局。新库直接建 v9，v9 重开不迁移。v7、未来版本和身份错误仍写前拒绝。布局比对不能代替对 CHECK 行为的正反例测试。
 - 备份失败不执行迁移，步骤或提交前校验失败回滚到 v8 并阻止启动，保留现场与已生成的备份。修复原因后再启动。成功提交后若业务初始化失败，按[恢复说明](../../docs/recovery.md)停服并成对恢复原程序、升级前数据根，保持原绝对路径并单独核对系统凭据。迁移副本只含 SQLite，不能恢复文件和系统凭据，也不能用手改版本号降级。
-- [发行清单](../../tools/release/update-manifest.mjs) 的兼容范围随之改为 `minSchema=8、maxSchema=9`，清单自身 schema 与最低应用版本不因本次变更调整。验证生成、签名内容、更新候选筛选和恢复测试，保留过去发布的夹具。编写迁移、执行真实环境升级和对外发布分别授权。
+- [发行清单](../../tools/release/update-manifest.mjs) 的兼容范围随之改为 `minSchema=8、maxSchema=9`，清单自身 schema 与最低应用版本不因本次变更调整。该范围描述可升级的数据库版本。验证生成、签名内容、更新候选筛选和恢复。编写迁移、执行真实环境升级和对外发布分别授权。
 
 ## 8. 计划文件树
 
-以下为实施预估，当前仅修改两份计划文档。无计划删除。文件名、表单排版和测试夹具组织可在契约内调整。推荐预算和初始高级选项为设计建议，升级以第 1 节验证通过为前提。
+以下为实施预估，当前仅修改两份计划文档。第 1.2 节的废弃逻辑在所属文件内删除，无需删除整个模块。文件名、表单排版和测试夹具组织可在契约内调整。推荐预算和初始高级选项为设计建议。
 
 ```text
 apps/server/
-  package.json                                  修改，锁定配套 Pi 版本
+  package.json                                  修改，两个 Pi 包精确固定为 1.12.0
   src/main/migrations.ts                        修改，登记 8→9
   src/platform/models/
-    store.ts、index.ts                           修改，存储、管理投影、绑定复核与公开迁移
-    migrate-v9.ts                               新增，旧行检查及同步增列
+    store.ts、index.ts                           修改，统一解析、删除跳过校验的分支、公开迁移
+    migrate-v9.ts                               新增，统一迁移步骤，仅同步增列和约束
     resolve.ts                                  新增，统一完整连接解析
-    catalog.ts、errors.ts                        修改，内置目录边界、错误归类
+    catalog.ts、errors.ts                        修改，删除旧版能力补丁，统一错误归类
     providers/pi.ts、options.ts、transport.ts     修改，独立流入口、有效参数和传输接线
     providers/custom/
       index.ts、contract.ts                      新增，局部登记、配置校验和适配器契约
@@ -222,7 +235,7 @@ apps/server/
 apps/web/src/
   host/client/model-types.ts                    修改，连接、草稿与候选类型
   host/pages/models/
-    ModelsPage.tsx、catalog.ts、ModelMetadata.tsx 修改，创建、编辑及能力展示
+    ModelsPage.tsx、catalog.ts、ModelMetadata.tsx 修改，删除保存豁免，统一校验和能力展示
     CustomModelFields.tsx、discovery.ts          新增，告知、协议表单和发现交互
     ModelsPage.module.css                       修改，表单布局
   ui/i18n/locales/management.ts、errors.ts       修改，文案与错误提示
@@ -232,7 +245,7 @@ tests/
   fixtures/schema-v8.sql                        新增，冻结升级前基线
   fixtures/columns.json、model-server.ts         修改，最新列快照、四协议模拟服务
   fixtures/model-credentials.ts、server-flow.test.ts、native/skill-probe.mjs
-                                                修改，内置测试型号与历史缺失回归
+                                                修改，使用固定版本的有效型号和能力断言
   custom-model-agent.test.ts                    新增，真实执行、跨连接与历史矩阵
   model-lifecycle.test.ts、product/pages.spec.ts 修改，管理、凭据及浏览器
   database-migrations.test.ts、distribution.test.ts 修改，升级、失败与版本边界
