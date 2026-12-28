@@ -8,6 +8,7 @@
 
 ```json
 {
+  "specVersion": "1.0",
   "id": "director",
   "name": "VN · 导演",
   "instructions": [
@@ -17,24 +18,11 @@
     }
   ],
   "context": {"maxContextTokens": 65536, "maxOutputTokens": 8192},
-  "providers": [{
-    "id": "sillyrealms/vn",
-    "title": "VN 演出",
-    "catalogRevision": "package-0.1.0",
-    "base": null,
-    "tools": [],
-    "skills": [{
-      "name": "vn-director",
-      "description": "Stage a completed story turn as VN v2 XML using authorized assets, character cues, camera movements and waits.",
-      "disableModelInvocation": true,
-      "revision": "package-0.1.0",
-      "enabled": true
-    }]
-  }]
+  "plugins": {}
 }
 ```
 
-`package-0.1.0` 仅为包内快照的示例值，安装与执行按真实目录合并。上下文和输出预算为首轮测试参数，仍受所选模型限制。声明能力、工具和技能独立勾选。此包没有 Provider 基础能力或业务工具，预设编辑器仅显示本来源的 `vn-director`。不引入 `world.read_materials` 或背景生成工具，编排所需的可见素材目录由组件提供。
+[预设定义](../../apps/server/src/platform/presets/definition.ts)中的 `plugins` 记录例外，空对象默认允许当前启用的来源。预设不保存目录快照。下方 `execute` 显式收窄来源、技能和工具，尊重预设中已关闭的项。预算为首轮测试参数，仍受所选模型限制。不引入世界读取或背景生成工具。
 
 ## 2. skills/vn-director/SKILL.md
 
@@ -90,6 +78,8 @@ If scripts/validate.js is available, use run_skill_script with an object contain
   }
 }
 ```
+
+`assets` 由组件按[资源映射](plugin.md#5-素材校验和播放)生成，只发送允许的逻辑 ID、角色名和可选的简短标签。排除地址、字节、摘要、任意元数据和无关插件目录。角色有可用立绘不表示已经在场。目录超预算时先保留起点所需项，确定性裁剪其余候选，仍超限则停止并提示。
 
 `origin` 为给模型的可读投影，缺省字段取规则默认值，非默认属性必须列全。演员和道具保持创建顺序。组件保存的完整起点和素材授权表独立核验。`source` 的示例 ID 代表消息标识，实际按顺序传入。运行时使用 JSON 序列化，不把用户文字拼进模板、路径、工具或系统指令。
 

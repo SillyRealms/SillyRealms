@@ -2,7 +2,16 @@
 
 [协议](README.md) · [导演请求](prompt.md) · [问题清单](questions.md) · [实施任务](tasks.md) · [验收](conformance.md)
 
-基线为 `cd9d6b4d`。以下为建议实现，涉及产品选择或新权限的部分按问题清单单独决策。目标是让玩家用 VN 阅读已经发生的情节。查看剧本不需要连接模型，生成需要额外一次临时任务，可能包含多次模型请求。
+基线为 `d52a7bbd`。以下为建议实现，涉及产品选择或新权限的部分按问题清单单独决策。目标是让玩家用 VN 阅读已经发生的情节。查看剧本不需要连接模型，生成需要额外一次临时任务，可能包含多次模型请求。
+
+**建议恢复开发，先做无模型播放。** 资源来源已统一。插件仍须决定一张图对应哪个角色、哪个姿态，以及能否用于已保存的演出。这些判断只服务 VN，无需扩展宿主。沿用 XML v2 和现有 16 个调用。
+
+| 上次暂停时的问题 | 当前处理 | 实施前还需验证 |
+|---|---|---|
+| 世界和插件同路径文件如何区分 | 声明交给 `useSRWorld`，定位和读取交给 `useSRAssets`，所有包内读取明确来源 | 同名、覆盖安装、切世界和停用来源 |
+| 立绘与角色如何对应 | 插件解释 `characterIds` 和 `metadata.pose`，角色是否在场由剧本与前轮末态决定 | 多人关联、缺项和冲突 |
+| 换包后如何恢复 | 固定实际使用的绑定，对影响持续状态的字节核验摘要 | 首开成本、同版本替换和失效后的用户操作 |
+| 能否只让导演看本轮 | 当前 `execute` 会取主线历史，手动生成并明确告知，见 Q3 | 模型载荷与成本。纯播放不依赖此决策 |
 
 ## 1. 玩家路径
 
@@ -11,15 +20,15 @@
 3. 准备完毕后播放。上方保留退出、记录、声音和减弱动效，下方是台词与翻页区。自动阅读、快进和翻页只推进演出。结束时撤掉翻页热区，显示当前仍有效的建议。玩家随时可以通过平台输入框继续游玩。新一轮受理后退出旧互动状态。
 4. 旧轮和静态稿支持回看。仅当前主线尾轮的有效互动文档可以向当前输入框交接。静态的 `suggest` 可作作品内的阅读提示。对话中途启用、开场白和上一轮无稿见 [Q2](questions.md)。
 
-`floating` 贡献内由一个根组件管理入口、面板和播放实例。关闭面板时主动停止任务并释放实例，不能只隐藏仍在运行的播放器。保留 `var(--sr-composer-inset)`，不接管整个 Frame 的键盘事件。只有阅读区域获得焦点时响应翻页，输入法合成、输入控件、选中文字和控件操作不冒泡成下一页。退出后焦点回入口。与其他浮层同时启用时提供明确关闭方式，不更改其他贡献的开关。
+`floating` 贡献内由一个根组件管理入口、面板和播放实例。当前的 `story.run.aside` 适合宽屏逐轮展示，轮次会随可见范围挂载，首期不把跨页播放、音轨和导演任务放到逐轮组件。关闭面板时主动停止任务并释放实例，不能只隐藏仍在运行的播放器。保留 `var(--sr-composer-inset)`，不接管整个 Frame 的键盘事件。只有阅读区域获得焦点时响应翻页，输入法合成、输入控件、选中文字和控件操作不冒泡成下一页。退出后焦点回入口。与其他浮层同时启用时提供明确关闭方式，不更改其他贡献的开关。
 
 ## 2. 包与调用边界
 
-建议包 ID 为 `sillyrealms/vn`，与测试夹具 `studio/novel` 隔离。以下为 ZIP 根清单草案。
+建议在工作区 `plugins/vn/` 独立开发、测试并交付安装 ZIP，不加入平台内置发行清单，不依赖相邻世界仓库。建议包 ID 为 `sillyrealms/vn`，与测试夹具 `studio/novel` 隔离。以下为 ZIP 根清单草案。
 
 ```json
 {
-  "specVersion": 7,
+  "specVersion": "0.1",
   "id": "sillyrealms/vn",
   "version": "0.1.0",
   "name": "VN 演出",
@@ -28,15 +37,15 @@
     "components": [{"id": "Novel", "path": "components/Novel.tsx"}],
     "slots": [{
       "id": "novel", "slot": "floating", "component": "Novel",
-      "name": "VN 演出", "description": "阅读已有剧本，或为本轮正文生成演出"
+      "name": "VN 演出"
     }]
   }
 }
 ```
 
-- [插件清单](../../apps/server/src/platform/plugins/manifest.ts)和[包加载器](../../apps/server/src/platform/plugins/files.ts)校验入口。无需 runtime、Hook、消息正则或业务工具。只通过文件发现 `skills/vn-director/SKILL.md`。生成操作归组件控制器，后端 Hook 没有 Agent API。
+- [插件清单](../../apps/server/src/platform/plugins/manifest.ts)和[包加载器](../../apps/server/src/platform/plugins/files.ts)校验入口。无需 runtime、Hook、消息正则或业务工具。只通过文件发现 `skills/vn-director/SKILL.md`。生成操作归组件控制器，不注册 `run.completed`，不在会话后台请求模型。
 - 预设使用[平台的安装、编辑和覆盖规则](../../docs/runtime/models-and-presets.md#预设文档)。安装确认统一显示「安装或更新预设」，服务端写入 `plugin:sillyrealms/vn#director` 和来源 `sillyrealms/vn`。不切换会话的主线预设。再次确认带预设的包会覆盖修改并重建已删预设。停用、卸载和重启都不改预设。预设缺失只影响生成，已存剧本按其格式与来源独立校验。
-- 业务技能 `vn-director` 默认在导演预设中勾选，禁止自动发现。用户可编辑。预设只保存真实来源，平台在运行时合成两个技能工具。请求参数只能收窄选择，不能替用户开启已关闭的能力。
+- 业务技能 `vn-director` 默认在导演预设中勾选，禁止自动发现。用户可编辑。预设 `specVersion: "1.0"` 的 `plugins` 只保存选择例外，平台按实际目录合成技能工具。请求参数只能收窄选择，不能替用户开启已关闭的能力。
 - [UI 编译器](../../packages/sr-ui-compiler/src/allowed.ts)允许包内相对默认导入和 JSON 默认导入。插件组件不跨包引用技能脚本，不直接导入 npm 解析器。技能脚本是独立 QuickJS 表达式。构建时把同一份纯校验核心分别输出为组件模块和脚本，源代码只维护一份。参考表由同一指令定义导出，对照[协议参数](functions.md)做一致性测试。
 
 ```mermaid
@@ -52,10 +61,12 @@ flowchart TD
   I --> J[条件保存到目标 Run]
   J --> F
   F --> K[构造已验证的播放输入]
-  C --> K
+  C --> P[校验全文并准备素材]
+  P --> K
   K --> L[播放或静默恢复]
   L --> M[阅读结束后核对建议资格]
-  M --> N[玩家自行编辑和发送]
+  M -->|互动尾轮有效| N[玩家自行编辑和发送]
+  M -->|静态或历史| R[回看或退出]
   H -->|拒绝| O[查看诊断或返回正文]
   F -->|失效| O
   I -->|已换轮| O
@@ -67,20 +78,22 @@ flowchart TD
 
 ### 静态作品
 
-先用插件随包示例验证。将可信打包过程读到的 XML 原文和显式绑定表编码为组件可导入的 JSON 数据。外部导入入口另见 Q5。静态书签按作品 ID、文档和素材修订隔离，先以 `useSRUIState` 保留同一来源在当前 Frame 的位置。跨会话持久书签另议。不能把技能目录当作组件文件系统，不能依赖源代码仓库的 `plan/` 路径在用户设备上存在。
+首个验证包在 `assets/stories/` 存放测试 XML，由包内固定索引提供作品 ID 与完整 URI。用 `source: "sillyrealms/vn"` 精确定位，检查大小后 `read(asset)`，按严格 UTF-8 解码并校验。随包纯文字示例可独立阅读。小饭馆两稿用于联调，按测试入口提供前驱，普通静态选章仍从空场开始。后续若支持世界作者发布作品，可由 VN 识别显式约定的资源组，走相同读取流程。首期不扫描全部 XML，也不执行文件内的外部引用。
+
+静态书签按作品 ID、文档摘要和绑定判定隔离，先用 `useSRUIState` 保存当前 Frame 内的位置。静态阅读不写 RunData。示例与测试输入随独立项目维护，运行时不依赖 `plan/`、技能目录或创作者的本机路径。
 
 ### 互动来源
 
 依据[公开 SDK](../../packages/sr-sdk/src/types.ts)、[事件类型](../../packages/contracts/src/session-events.ts)、[分页顺序](../../apps/server/src/platform/threads/store/runs.ts)和[轮次投影](../../apps/server/src/platform/threads/history/presentation.ts)。
 
-1. 首期目标为会话 `main`。先订阅再读取 `session.runs.query({threadId:"main", limit:2})`。返回值从新到旧，第一项是当前轮，第二项是紧邻前轮。只有 `status === "idle"`、无 `activeRunId`、当前轮已 `completed` 且有非空完整助手正文，才给出生成入口。仅凭 `latestRunId`、事件载荷或时间戳均不足。历史浏览按需续页，跨页需取到实际相邻项。
+1. 首期目标为会话 `main`。先订阅再读取 `session.runs.query({threadId:"main", limit:2})`。返回值从新到旧，第一项是当前轮，第二项是紧邻前轮。令 `page` 为上述查询结果。只有 `session.status === "idle"`、`page.activeRunId === null`、当前轮已 `completed` 且有非空完整助手正文，才给出生成入口。仅凭 `latestRunId`、事件载荷或时间戳均不足。历史浏览按需续页，跨页需取到实际相邻项。
 2. 取同轮 `messages` 中按原序出现的全部非空 `assistant/complete` 的 `content`，保留原文和消息分界。只把这些消息列为待编排正文，明确排除推理字段、工具详情、流式片段、正则替换结果和玩家未发送的草稿。已受理的用户输入可作为理解前因的历史，不能重写为新行动。含工具调用的说明文字是否全部属于叙事见 Q3。
 3. 为异步任务固定 `sessionId、threadId、runId、tipEntryId、messageIds、正文摘要、前轮引用、素材绑定摘要` 和实例代次。摘要按固定字段顺序对 UTF-8 数据计算，消息按有序二元组 `[id,content]` 编码。页顶 `tipEntryId` 是发起时的尾部标记，只用于当前轮竞态检查，历史重读用该轮自己的 ID 和正文摘要。
 4. 上一轮取同插件的 `vn.document`。按已保存判定从保存的前轮起点归并到文档末端，包含尾段，与玩家是否读完无关。继承背景、在场对象及排序、镜头、焦点策略、环境与持续声道。清除瞬时事件、阅读位置、默认说话人、等待和实例身份。开始新一轮时给继承对象分配新实例，保留逻辑引用。首条指令即使为 `scene` 仍先核对起点。
 5. 真正没有前序的轮次可用空场。前轮存在但未生成、已停止、数据损坏或修订不符时不得搜索更早有稿的一轮。开场白也可能是 `completed` Run，不能仅凭状态识别玩家回合。默认停止依赖该起点的生成，显示原因并允许阅读正文。建议提供明确的新起点操作，待 Q2 确认。
 6. 发起前、生成返回后、提交前、读回后以及交接建议前核对仍可见的来源和当前代次。收到同 Thread 的 `run.created`、`run.completed`、`run.stopped`、`run.deleted` 或会话状态变为未知时撤销旧交互并重读必要事实。其它 Thread 不影响当前演出。订阅断开不重试模型。删除尾轮会级联删除其 RunData，重新生成拥有新 Run ID。旧请求无法借同文本命中新轮。
 
-**实际的历史范围。** [临时执行](../../apps/server/src/platform/session-runtime/invoke.ts)取调用当时该 Thread 的最新历史。不能传 `throughEntryId`，过滤 providers 不会移除历史。首期只为尾轮发起导演生成，历史仅回看已有稿。对严格禁止外发历史、只允许指定正文的场景，须先解决 Q3。即使事后丢弃过期结果，也不能撤回已发给模型的上下文。
+**实际的历史范围。** [临时执行](../../apps/server/src/platform/session-runtime/invoke.ts)取调用当时该 Thread 的最新历史。平台的有效上下文查询未作为插件 SDK 的选段参数开放，不能传 `throughEntryId`，[限定本次来源](../../apps/server/src/platform/session-runtime/bind.ts)可排除其他插件本次新增的上下文，不能移除已进入历史的资料或摘要。使用独立导演预设，不复用主线的叙事指令和世界变量模板。首期只为尾轮发起导演生成，历史仅回看已有稿。对严格禁止外发历史、只允许指定正文的场景，须先解决 Q3。即使事后丢弃过期结果，也不能撤回已发给模型的上下文。
 
 ## 4. 保存与并发
 
@@ -90,7 +103,7 @@ flowchart TD
 |---|---|---|
 | `vn.document` | `schemaVersion、documentId、source、origin、bindings、decisions、xml`。完整校验、素材判定和来源复核之后，一次 `version:0` 创建。拒绝稿、提交前已取消的任务和流式片段不写入 | XML 只保存一次，原叙事仍从 Run 读取。校验格式和来源后方可播放。未知新格式只报错，不覆盖 |
 | `vn.cursor` | `schemaVersion、documentId、decisionId` 加 [游标](README.md#游标)。在进入页或段、结束和主动退出时合并最新位置，按已读版本更新 | 不含 XML、人物图或音轨。缺游标可从有效起点打开，失配游标提示失效并保留原值。多窗口冲突停止写旧位置 |
-| `vn.invalid`（Q4 提案） | 本轮出现影响 S 的晚到媒体失败时，以 `version:0` 写入 `documentId、decisionId、首个失败节点、原因`。只标记旧判定失效，不覆写剧本 | 打开与接演时校验，已有同一标记视为失效。保存未知先读回，无法核实停止依赖操作。此标记不能代替重建新判定 |
+| `vn.invalid`（Q4 提案） | 本轮确认影响 S 的持久媒体失败时，以 `version:0` 写入 `documentId、decisionId、首个失败节点、原因`。只标记旧判定失效，不覆写剧本 | 打开与接演时校验，已有同一标记视为失效。保存未知先读回，无法核实停止依赖操作。此标记不能代替重建新判定 |
 | 实例内缓存 | 编译产物、验证过的前轮末态、稀疏快照、有限数量的媒体引用 | 按文档、绑定、判定、起点和引擎规则修订隔离。退出可丢弃，失配时撤销派生结果 |
 
 - `documentId` 由创建方为本次候选稿生成，丢失响应时以同一 ID 核对。`source` 确定目标轮、消息 ID 与正文摘要。`origin` 为显式空起点或紧邻前轮的 `runId、documentId、decisionId、终态摘要` 和规范化起点 S。这里仅保留一份跨轮起点快照，让状态归并无需逐份重放整条链上的旧 XML。快照中的对象顺序可重建，不含旧实例引用。`bindings` 记录归属、逻辑 ID 与修订。`decisions` 保存影响 S 的失败项及其源节点、原因和判定 ID。正文、解码后的整棵树、永久 URL 均不复制。
@@ -100,14 +113,86 @@ flowchart TD
 
 ## 5. 素材、校验和播放
 
-1. 从 `useSRWorld({optional:true})` 取得当前 `id、characters、resources`。世界卡的资源组名由作者定义，使用显式映射表把组名、资源 ID 和角色对应到 VN 类型。小饭馆将 `人物立绘/li-yuer:counting` 映射为 `sprite(li-yuer,counting)`，`场景背景/kitchen-prep` 映射为 `background(kitchen-prep)`。未映射的资源不进入导演目录。没有世界或缺少绑定时仍可打开独立纯文本稿。
-2. 只允许已登记的 `sr-asset://assets/…`。在按素材键挂载的组件顶层调用 `useSRAssetUrl(uri,'world')` 或本插件的 `useSRAssetUrl(uri)`，按结果发起有界加载。不要在循环或异步函数里调用 Hook。[地址解析器](../../packages/sr-sdk/src/runtime.ts)本身可透传 HTTP 地址，VN 需先按自己的授权表拒绝外链。导演只接收逻辑 ID、角色归属和必要说明。按 Q5 拟对同一份加载内容核验修订并解码，完成后释放临时对象地址。
-3. 用同一纯核心承担 UTF-8 限额、受限 XML、源位置、文法、16 个短名和按起点的引用模拟。限制在解析期间生效，先拒绝危险结构，不能先构造无界 DOM 再检查。脚本不得依赖 DOM、浏览器分词、网络或模块加载。字素显示和媒体解码留给播放器。模型报告脚本成功也要本地重新校验最终 XML。
-4. 完整文档通过后，仅预检实际引用且影响目标的素材。失败按[容错规则](README.md#6-容错与限额)重算依赖并固定判定。运行中发现新失败时取消受影响的动作、冻结旧接演资格，当前实例按新判定重算，旧快照作废。未解决持久判定变更前不得用旧结果恢复或接演，见 Q4、Q5。
-5. 以逻辑目标 S 驱动表现层。事件 P 和计时器只属于当前访问。自然播放、补全和恢复共享同一状态归并器。后台冻结，返回无追赶。释放顺序为作废代次、取消请求与时钟、结算句柄、停止并释放音轨、撤销监听与缓存引用。演出错误合并到本轮详情，显示诊断位置与可操作的退出路径。
+### 5.1 从声明到逻辑 ID
+
+只在根组件顶层取 `useSRWorld({optional:true})` 与 `useSRAssets()`，把值传给插件内部普通函数。进入面板后按需构建索引。依据[SDK 类型](../../packages/sr-sdk/src/types.ts)、[服务实现](../../packages/sr-sdk/src/services.ts)和[资源服务](../../apps/server/src/platform/assets/index.ts)分工。
+
+| 输入 | VN 使用方式 | 边界 |
+|---|---|---|
+| `world.characters` 和 `world.resources` | 角色 ID、姓名、组 `type`、条目 `id/asset/characterIds/metadata` | 只读作者声明。没有可依赖的资源 `prompt`、版本、文件存在性或唯一性保证 |
+| `await assets.get()` | 当前世界 `{id,version}` 或 `null`，已启用插件 `[{id,version}]` | 版本以当前安装为准，允许降级。列出来源不代表有 VN 绑定 |
+| `await assets.get({source,uri})` | 显式来源的包内文件，得到 `{source,uri,url,mimeType,size}` 或 `null` | 世界用 `"world"`，本包也显式写 `"sillyrealms/vn"`。省略来源会先匹配调用者上传区，故禁用省略写法 |
+| `await assets.read(asset)` | 按刚选中的文件取得 Blob，用于 XML 和需要固定内容的媒体 | `read(uri,source)` 重新选择当前文件，不能证明与此前选择一致 |
+| `await assets.get({source,cursor})` | 仅在排查打包问题时按 `nextCursor` 续页 | 每页至多 100 个公开包内文件，无声明语义、无上传区。播放不遍历全包 |
+
+**建议的作者约定**　VN 只解释下表，世界引擎、世界卡 schema 与平台保持原样。内置映射可由插件内的显式作品表扩充。没有世界时仍可用随包角色表、素材和纯文本。世界来源必须能与当前 WorldView 对上，不能借用另一世界的同名资源。
+
+| 声明或配置 | 逻辑键 | 示例或约束 |
+|---|---|---|
+| `characters[]` | `character(id)` | 姓名只展示，不反查同名角色。头像不自动替代立绘 |
+| 组 `人物立绘` 或 `sprite` | `sprite(characterId, metadata.pose)` | 对 `characterIds` 去重后逐个匹配当前角色。`metadata.label` 可作简短说明。无有效角色或姿态时跳过并报告 |
+| 组 `场景背景` 或 `background` | `background(item.id)` | 直接使用 `kitchen-prep` 等原 ID |
+| 组 `image`、`sound`、`music` | 对应类别加 `item.id` | 按剧本类型分开查找。其他资源即使关联角色也不自动转成立绘 |
+| 明确的作品表 | 逻辑键 → 来源与完整 URI，或世界声明的组与原条目 ID | 支持其他作者命名。自带道具、声音和已启用素材插件只读表中列出的包内文件。表由插件打包时登记，导演无权创建或更改 |
+
+例如小饭馆条目在当前公开视图中的有效字段为
+
+```json
+{
+  "id": "li-yuer:counting",
+  "characterIds": ["li-yuer"],
+  "metadata": {"pose": "counting", "label": "算账"},
+  "asset": "sr-asset://assets/sprites/li-yuer/counting.webp"
+}
+```
+
+它在 `人物立绘` 组中产生 `sprite(li-yuer,counting)`。即使原 ID 和文件名都改成无意义编号，绑定算法仍成立。原 ID 整体保留用于诊断。多人关联表示同一素材可用于多个明确列出的角色，不会自动显示任何人。**在场由起点 S 与 show、hide、scene 等指令归并得到**。资源目录、对话提及与说话人都不能补登场。
+
+首期显式配置放在 `components/catalog.json`，与 XML 分开。下面是本地联调索引的示意片段，`stories` 从本包读取，`bindings` 只补充作者未用上述组名表达的明确关系。两稿联调的默认映射无需逐张列出图片。
+
+```json
+{
+  "stories": [
+    {"id": "taste", "uri": "sr-asset://assets/stories/next-turn.xml"},
+    {"id": "taste-soup", "uri": "sr-asset://assets/stories/continuation.xml"}
+  ],
+  "bindings": []
+}
+```
+
+可选映射条目用 `{storyId,kind,id,characterId?,source,uri}` 指定本插件或已启用插件的包内文件，或用 `{storyId,kind,id,characterId?,group,itemId}` 精确引用世界声明。两种形式互斥，立绘须指定角色并核对归属。世界条目的显式映射仍要满足角色关联，不能跨角色借图。按作品表显式指定的键只使用该绑定，失败不回落。其他键用上表的组约定。类别、角色和逻辑 ID 分字段精确匹配，重复的同一绑定合并，不同来源或文件争用一个键时报歧义并停用该键，禁止依赖遍历顺序。只收合法的 `sr-asset://assets/…` 包内 URI。忽略未识别的组与扩展字段，模型返回的路径、URL 或新来源没有授权效力。
+
+### 5.2 定位、读取与恢复
+
+```ts
+// 组件顶层
+const world = useSRWorld({ optional: true })
+const assets = useSRAssets()
+
+// 仅在已匹配的声明上调用。预览可直接使用 asset.url。
+async function readBound(binding, byteLimit) {
+  const asset = await assets.get({ source: binding.source, uri: binding.uri })
+  if (!asset) throw new Error("ASSET_NOT_FOUND")
+  if (asset.size > byteLimit) throw new Error("ASSET_TOO_LARGE")
+  const blob = await assets.read(asset)
+  return { asset, blob }
+}
+```
+
+1. **目录阶段**只读需要的声明与来源，导演只看到逻辑候选。候选不保证文件存在。按 XML 实际引用和继承的目标去重、限并发准备，避免为一次阅读加载全部素材。静态 XML 限 256 KiB。整文件读取受[宿主上限](../../apps/server/src/api/routes/assets.ts)约束，VN 另设字节、解码后像素、音频时长和缓存预算。文件类型与能否解码由实际消费者判断。
+2. **可直接显示**的预览等使用 `asset.url`。它随调用实例和目标文件变化，不能写入剧本、模型请求或存档。对决定持续状态 S 的媒体，要从同一个 Blob 计算 SHA-256 并解码，用临时对象 URL 展示或直接解码音频。避免拿 URL 另发一次读取。浏览器和 WebView 需验证摘要能力，无法校验时不宣称可恢复。瞬时 P 缺失只跳过该效果。
+3. **固定绑定**时保存逻辑键、源 ID、所用世界安装 ID 或插件 ID、版本、原条目 ID、URI、大小、MIME 和必要的字节摘要。把有效映射与影响 S 的失败判定分别纳入绑定及判定摘要。排序和字段顺序固定，不把无关声明、签名 URL、Blob 或对象地址写进摘要。无世界依赖的作品不绑定会话世界。只读资源，进度走第 4 节，不调用 `assets.write`。其他插件上传区的生成图不能当作跨包素材读取。
+4. **恢复和接演**重新检查相关来源与映射，重新定位、读取并核验必要字节。不能只比较版本号，同版覆盖也可换图。原判定已跳过的项不自动补入。来源、版本、映射或内容确实变化时提示绑定失效并停止依赖操作。单纯 URL 过期或 `ASSET_REVISION_CONFLICT` 时丢弃旧句柄，重新取来源并限一次重建核验。临时断网或无法确认时暂停并允许重试，不永久作废旧稿。多个文件没有原子快照保证。
+5. **关闭与替换**时撤销实例代次、停止发新读取。SDK 资源操作跟随组件生命周期，没有单次调用的公开 signal。收起但未卸载时也要丢弃迟到结果，释放解码对象、对象 URL 和音轨。世界或插件替换、恢复面板和提交前复核相关来源。遇到未授权或来源停用不回落到其他包。
+
+### 5.3 从校验到播放
+
+1. 用同一纯核心承担 UTF-8 限额、受限 XML、源位置、文法、16 个短名和按起点的引用模拟。限制在解析期间生效，先拒绝危险结构，不能先构造无界 DOM 再检查。脚本不得依赖 DOM、浏览器分词、网络或模块加载。字素显示和媒体解码留给播放器。模型报告脚本成功也要本地重新校验最终 XML。
+2. 完整文档通过后，仅预检实际引用且影响目标的素材。失败按[容错规则](README.md#6-容错与限额)重算依赖并固定判定。运行中确认影响 S 的持久失败时取消受影响的动作、冻结旧接演资格，当前实例按新判定重算，旧快照作废。未解决持久判定变更前不得用旧结果恢复或接演，见 Q4、Q5。
+3. 以逻辑目标 S 驱动表现层。事件 P 和计时器只属于当前访问。自然播放、补全和恢复共享同一状态归并器。后台冻结，返回无追赶。释放顺序为作废代次、取消请求与时钟、结算句柄、停止并释放音轨、撤销监听与缓存引用。演出错误合并到本轮详情，显示诊断位置与可操作的退出路径。
 
 ## 6. 输入、观测与退出
 
-- 只有仍匹配当前尾轮的 `ended` 可以展示可交接的建议，交接前重读来源。正文仍可自由输入。当前 [setDraft](../../packages/sr-sdk/src/services.ts) 直接替换草稿，没有条件、来源或受理回调。未经 Q1 决策不自动填入。若采用显式替换，按[命令解析](../../apps/web/src/frame/commands.ts)将任何开头的 `/` 再补一个 `/`，在转义后检查 100000 个 UTF-16 码元上限，检查返回值。提交由 [Composer](../../apps/web/src/frame/composer.tsx) 处理。不能用 `agent.run` 绕开草稿和明确发送。
+- 只有仍匹配当前尾轮的 `ended` 可以展示可交接的建议，交接前重读来源。正文仍可自由输入。当前 [setDraft](../../packages/sr-sdk/src/services.ts) 直接替换草稿，没有条件、来源或受理回调。首期只展示可选取的建议文字，不调用 `setDraft`，也不占用与行动建议共享的 `offerComposerPrediction`。若采用显式替换，按[命令解析](../../apps/web/src/frame/commands.ts)将任何开头的 `/` 再补一个 `/`，在转义后检查 100000 个 UTF-16 码元上限，检查返回值。提交由 [Composer](../../apps/web/src/frame/composer.tsx) 处理。不能用 `agent.run` 绕开草稿和明确发送。
 - 组件只消费正式会话事件，不把临时推理的完成当成主线受理。区分导演请求、校验、素材、保存和播放五类失败。用户在发起前开启[平台观测](../../docs/runtime/trace.md)，可核对技能是否被跳过、工具结果与预算。组件不能查询观测记录。插件自己的诊断不复制模型上下文、完整 XML、密钥或本机路径。不能从 `TextResult` 推断技能执行成功。
 - 停用贡献、卸载、来源替换或离开会话都撤销实例。回退时关掉 VN 贡献即可查看现有正文。保存失败不触发模型重发，不删除原轮、不恢复旧预设、不写世界状态。格式升级未获确认前只允许识别并提示，禁止后台迁移。
