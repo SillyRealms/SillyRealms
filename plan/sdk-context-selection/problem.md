@@ -1,36 +1,34 @@
-# 插件临时推理无法独立选择会话历史、预设指令和新增上下文
+# Agent 调用与预设的现状与复现
 
-**状态：待评审，仅记录问题。** 由 [世界引擎手动更新状态](../update-state/design.md) 引出。尚未决定 SDK 接口形式或存储策略。
+**基线为主仓库 `221e1261`，本文记录代码现状和待执行的复现步骤。** Beta 目标以[设计](design.md)、[接口](api.md)和[验收](tasks.md)为准。
 
-## 业务需要
+## 当前行为与改造原因
 
-插件希望在剧情结束后，基于指定 Thread 的有效历史执行自己的任务。以主线为例，模型应看到已有摘要、摘要后保留的消息和已进入有效历史的资料，随后收到插件自己的任务指令。插件需要按本次调用决定是否沿用叙事预设指令、是否让 Provider 再贡献上下文。执行不应改变主线预设、创建剧情轮次或把分析结果写入聊天历史。
+| 现状及依据 | 影响 |
+| --- | --- |
+| [请求契约](../../packages/contracts/src/agent-ui.ts)与[正式入口](../../apps/server/src/platform/session-runtime/run.ts)允许省略预设和 Thread。[标准模板](../../apps/server/src/platform/presets/template.ts)生成的标准 ID 为 `narrative` | 同一段调用随会话选择改变。主输入框、重生成和扩展必须显式给出目标 |
+| [临时入口](../../apps/server/src/platform/session-runtime/invoke.ts)的 `execute` 使用单条输入，默认读主线。`complete` 直接调用[单次推理](../../apps/server/src/platform/agent/complete.ts) | 前者无法按原角色追加多条消息，后者绕过预设、能力和工具循环 |
+| [预设投影](../../apps/server/src/platform/presets/definition.ts)提前排除来源，[绑定](../../apps/server/src/platform/session-runtime/bind.ts)再对名单取交集 | 显式工具可能静默丢失。过滤全部来源又会失去模板所需变量 |
+| [组装器](../../apps/server/src/platform/agent/context/prepare.ts)先调用已选来源的变量，再渲染指令和贡献。缺值回调记录诊断 | 临时任务难以只停止新增资料，保留必要变量。空缺指令可能继续进入推理 |
+| [包读取](../../apps/server/src/platform/plugins/files.ts)只接受单个 `agent`，生成 `plugin:` ID。[安装](../../apps/server/src/platform/plugins/index.ts)调用预设库写入 | 包内配置成为库记录，更新涉及覆盖和引用确认，定义的生命周期与插件启停分离 |
+| [插件 SDK](../../packages/sr-plugin-sdk/src/runtime.ts)用 `input: string` 和两种执行模式，[资料匹配](../../apps/server/src/world-provider/mention.ts)使用输入和近期历史 | 新增多条任务消息后，需要保留顺序和角色，并能表达没有 Thread 的执行 |
+| [模型适配器](../../apps/server/src/platform/models/providers/pi.ts)按 direct 阶段区分消息保真要求 | 合并执行路径时要继续验证调用方的 system 消息位置，防止静默合并或改写 |
 
-**缺口在于单次调用的选择能力。** 当前 SDK 可以使用历史，也可以直接发送自定义消息，但插件无法在同一次调用里直接表达“保留有效历史，跳过叙事指令和新注入的资料，只执行我的任务”。
+## 手动修正的两个独立问题
 
-## 怎样复现
+1. **给模型什么。** [世界引擎](../../apps/server/src/world-provider/index.ts)把本轮起点作为临时贡献 `state:run` 注入。它不会在有效历史中重现。重算时重新注入会把当前误存值带入任务。Beta 采用查询时上一轮的持久值，接受迟到结算可能已改变该值。自动结算的[回调内追加推理](../../apps/server/src/platform/session-runtime/analysis.ts)仍只在成功正式轮的回调期可用。
+2. **谁能写回。** [世界状态所有者](../../apps/server/src/world/sessions/run-state.ts)使用命名空间 `world`、键 `state`，现有显式状态更新会校验尾轮与版本。[组件 RunData 路由](../../apps/server/src/api/routes/threads.ts)使用绑定派生的 `ownerKind/ownerId`，无法直接访问这条记录。[通用存储](../../apps/server/src/platform/threads/store/run-data.ts)只核对目标归属与可选版本，允许创建记录。单靠前端再查一次尾轮无法消除写入竞态。需要[所有者侧接线与条件写入](tasks.md#t7-接通尾轮变量修正)。
 
-选择一个启用了世界引擎上下文、模板引用世界变量且声明了轮次状态的会话。主线完成一轮后，用相同的核对指令比较以下调用的实际模型输入。
+## 如何复现和对照
 
-| 调用方式 | 当前行为 | 对插件的影响 |
-|---|---|---|
-| `agent.execute` 使用当前叙事预设 | 读取有效历史，重新渲染预设，并执行选中的 Provider | 任务指令可能触发新资料，最新状态也可能被当成下一轮起点 |
-| `agent.execute` 指定 `providers: []`、`tools: []`、`skills: []` | 保留有效历史，过滤来源，仍渲染预设指令 | 叙事要求仍会进入请求，依赖世界变量的模板还可能缺值 |
-| `agent.complete` | 仅使用调用方传入的消息 | 插件自行读取可见聊天记录，无法据此完整恢复有效历史中的摘要、上下文贡献和工具往返 |
-| 服务端 `run.completed` 中的 `ctx.agent.complete` | 可在原叙事请求和最终回复后追加一次指令 | 仅在该回调的生命周期内可用，玩家事后发起的命令无法取得这项能力 |
+用独立临时数据根和脚本模型，建立含已压缩历史、保留资料和工具往返的主线及独立分支。启用模板变量来源、可注入新资料的来源、仅订阅事件的来源和两个同名工具。以下左列为旧接口实验，不能用作 Beta 调用示例。
 
-[预设配置](../../apps/server/src/platform/presets/definition.ts) 可以分别选择变量与上下文，另建专用预设也能覆盖部分场景。但 [SDK 请求契约](../../packages/contracts/src/agent-ui.ts) 没有提供同等的单次控制。可对照 [临时执行入口](../../apps/server/src/platform/session-runtime/invoke.ts)、[上下文组装](../../apps/server/src/platform/agent/context/prepare.ts) 和 [自动追加推理](../../apps/server/src/platform/session-runtime/analysis.ts)。
+| 旧接口实验 | 应记录的差异 | Beta 对照 |
+| --- | --- | --- |
+| `run({ input })`，更改会话选择后再次提交 | 实际预设与 Thread | 缺 ID 在进入执行前拒绝 |
+| `execute` 传 `agentId + input + tools: []` | 仍渲染指令并可能产生动态贡献和 Hook | 改用 `messages`，分别清空能力，核对变量与事件 |
+| `execute` 传 `providers: []` 并点名工具 | 工具被交集过滤，模板可能缺值 | `plugins: []` 与显式工具冲突时报错 |
+| `complete({ messages })` | 当前只有调用方消息，无工具 | 指定空预设复现纯消息，再用带工具的预设验证续调 |
+| 安装带单份预设的包，再停用 | 观察库记录与来源生命周期 | 多份包内预设随包生效，库记录数不变 |
 
-## 影响范围
-
-- **世界引擎纠错**需要结合最新剧情和目标轮的实际起点。假设本轮开始有 500 文，正文只支付 100 文，自动结算误写成 300 文。再次执行当前预设可能把 300 文注入为行动前余额，正确结果应为 400 文。原起点由世界引擎以临时消息注入，未写入聊天历史。上一轮还可能迟到结算，因此即使支持仅使用有效历史，插件仍需可靠取得本轮实际起点。详见 [状态注入](../../apps/server/src/world-provider/index.ts) 和 [轮次测试](../../tests/world-run-state.test.ts)。
-- **剧情总结、记忆提取、插图提示词生成**可能只需要已发生的剧情和各自的任务指令。重新匹配的资料可能被误认为剧情事实。这里记录的是潜在影响，尚未逐个验证插件。
-- **行动建议、NPC 行动等任务**有时仍需最新状态或新资料。因此不能把所有临时执行统一改为关闭 Provider。
-
-## 后续评审需要区分的问题
-
-1. **复用有效历史**。能否在不改会话配置的前提下，仅为本次调用选择历史、预设指令、模板变量和新增上下文，且保持现有调用的默认行为？
-2. **精确复用原请求**。是否有业务要求保留原先的临时贡献、工具声明和消息顺序？这与读取有效历史不同。[手动更新方案](../update-state/design.md) 中的 `agent.continue` 和原请求快照仍是候选设计，本记录不预设必须持久化快照。
-3. **业务数据归属**。目标轮起点、当前存档和纠错规则由世界引擎负责。通用推理能力无需理解世界状态、命令名或补丁格式。
-
-评审时应检查实际发给模型的消息、Provider 调用次数、摘要压缩产生的额外请求及执行前后的历史记录。只看模型最终回答，无法判断上下文是否按预期组装。
+核对模型实际请求、额外摘要次数、来源调用、事件、持久化差异和取消后的租约。本文未执行这些实验。

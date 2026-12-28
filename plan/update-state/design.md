@@ -1,6 +1,8 @@
 # 世界引擎插件的尾轮状态 UI 与 /update-state
 
-**修订版 · 待实施**　[实施任务](tasks.md) · [SDK 调用](#4-sdk-调用与实际接口) · [最终模型请求](#5-最终模型请求)
+> **调用与写回方案已被取代。** Beta 按[手动修正当前轮变量](../sdk-context-selection/design.md#4-手动修正当前轮变量)执行，用相邻两轮的 RunData 和 `agent.execute` 完成核对。下文关于 `agent.continue`、原请求快照、前缀复用和手动写回的设计仅作历史记录。界面与命令部分可独立参考。
+
+[原实施任务](tasks.md) · [新版接口](../sdk-context-selection/api.md) · [新版验收](../sdk-context-selection/tasks.md#t7-接通尾轮变量修正)
 
 ## 1. 归属与玩家体验
 
