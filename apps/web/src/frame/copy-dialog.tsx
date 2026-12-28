@@ -7,6 +7,8 @@ export function TurnDialog({ panel, close }: { panel: TurnPanel; close: () => vo
   const { t } = useTranslation('stage');
   const ref = React.useRef<HTMLDialogElement>(null);
   const titleId = React.useId();
+  const descriptionId = React.useId();
+  const deleting=panel.kind==='delete';
   const [closing, dismiss] = React.useState(false);
   const visible = usePresence(ref, closing ? null : true);
   const requestClose = () => dismiss(true);
@@ -18,17 +20,18 @@ export function TurnDialog({ panel, close }: { panel: TurnPanel; close: () => vo
     if (!dialog.open) dialog.showModal();
   }, []);
   return <dialog ref={ref} inert={closing} className="sr-turn-dialog" data-panel={panel.kind} aria-labelledby={titleId}
+    aria-describedby={'confirm' in panel?descriptionId:undefined}
     onCancel={event => { event.preventDefault(); requestClose(); }}
     onClick={event => {
       if (event.target !== event.currentTarget) return;
       const rect = event.currentTarget.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) requestClose();
     }}>
-    <header><div><h2 id={titleId} tabIndex={-1}>{t(panel.kind==='regenerate'?'turn.regenerate':panel.kind==='recovery'?'turn.retrieve':'turn.manual')}</h2></div><button type="button" aria-label={t('turn.close')} onClick={requestClose}>×</button></header>
-    {panel.kind==='regenerate'?<div className="sr-turn-dialog-body">
-      <p>{t('turn.regenerateConfirmation')}</p>
+    <header><div><h2 id={titleId} tabIndex={-1}>{t(deleting?'turn.deleteTitle':panel.kind==='regenerate'?'turn.regenerate':panel.kind==='recovery'?'turn.retrieve':'turn.manual')}</h2></div><button type="button" aria-label={t('turn.close')} onClick={requestClose}>×</button></header>
+    {'confirm' in panel?<div className="sr-turn-dialog-body">
+      <p id={descriptionId}>{t(deleting?'turn.deleteConfirmation':'turn.regenerateConfirmation')}</p>
       <footer><button type="button" onClick={requestClose}>{t('common:cancel')}</button>
-        <button type="button" onClick={()=>{close();panel.confirm();}}>{t('turn.regenerate')}</button></footer>
+        <button type="button" onClick={()=>{close();panel.confirm();}}>{t(deleting?'turn.remove':'turn.regenerate')}</button></footer>
     </div>:<div className="sr-turn-dialog-body"><textarea aria-label={t('turn.body')} onFocus={event=>event.currentTarget.select()} readOnly value={panel.text}/><p>{t('turn.selectCopy')}</p></div>}
   </dialog>;
 }

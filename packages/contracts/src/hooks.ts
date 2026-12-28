@@ -1,4 +1,5 @@
 export type RunUsage=Readonly<{inputTokens:number;outputTokens:number;cacheReadTokens:number;cacheWriteTokens:number;totalTokens:number;complete:boolean}>;
+import type {RunDeleted} from './session-events.js';
 import type {RunDataRow,PluginDataAPI} from './plugin.js';
 import type {Json,JsonObject} from './stage.js';
 export type ScriptSignal=Readonly<{aborted:boolean;throwIfAborted():void}>;
@@ -49,7 +50,10 @@ export type RunCompletedContext=HookStorage & Readonly<{
   sessionId:string;signal:ScriptSignal;events:HookEvents;
   agent:{complete(input:{instruction:string}):Promise<{text:string;finishReason:'stop';usage:RunUsage}>};
 }>;
+export type RunDeletedInput=Readonly<RunDeleted>;
+export type RunDeletedContext=Readonly<{sessionId:string;signal:ScriptSignal;pluginData:PluginDataAPI}>;
 export type HookInputs = {
+  'run.deleted':RunDeletedInput
   'run.completed':RunCompletedInput
   UserPromptSubmit: Formal & { input: string }
   RunAccepted: Committed & {
@@ -86,8 +90,9 @@ export type HookInputs = {
   )
 }
 export type NotificationHooks<C> = {
-  [K in Exclude<keyof HookInputs,'run.completed'>]?: (input:Readonly<HookInputs[K]>,ctx:C)=>unknown
+  [K in Exclude<keyof HookInputs,'run.completed'|'run.deleted'>]?: (input:Readonly<HookInputs[K]>,ctx:C)=>unknown
 }
 export type LifecycleHooks<S=ScriptSignal,C extends HookContext<S>=HookContext<S>> = NotificationHooks<C> & {
+  'run.deleted'?: (input:RunDeletedInput,ctx:RunDeletedContext)=>unknown
   'run.completed'?: (input:RunCompletedInput,ctx:RunCompletedContext)=>unknown
 }

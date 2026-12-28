@@ -31,11 +31,17 @@ export default function Panel(){
    await runData.set({...field,value:33,version:0})
    check((await runData.get(field)).value===33)
    check((await runData.delete(field)).deleted)
-   for(const target of [{},{threadId,runId:row.runId}]){
+   for(const target of [{},{threadId,runId:'missing'},{threadId,runId:''},{threadId,runId:null}]){
      let refused=false
      try{await runs.delete(target)}catch{refused=true}
      check(refused)
    }
+   const next=await agent.run({threadId,input:'second'})
+   let conflict=false
+   try{await runs.delete({threadId,runId:row.runId})}catch{conflict=true}
+   check(conflict)
+   const receipt=await runs.delete({threadId,runId:next.runId})
+   check(receipt.latestRunId===row.runId&&receipt.deletedRunId===next.runId&&receipt.timestamp>0&&receipt.sessionId)
    const deleted=await runs.delete({threadId})
    check(deleted.deletedRunId===row.runId&&deleted.latestRunId===null&&deleted.tipEntryId===null)
    check((await runs.query({threadId})).items.length===0)
@@ -80,7 +86,7 @@ it('binds component, command, attachments and services to the original session a
     if(String(url).includes('minimax.cn'))return Response.json({base_resp:{status_code:0},data:{audio:'fffb9000'+'00'.repeat(413)}});
     throw Error('unexpected');
   };
-  const {setup,call,enter,frame,requests,errors,model}=await browser(['ok','ok','ok','ok','ok','ok'],true,undefined,mock);
+  const {setup,call,enter,frame,requests,errors,model}=await browser(Array(7).fill('ok'),true,undefined,mock);
   const {sessionId,runs,session}=await setup();
   await call('/api-model-configs','POST',imageConfig);
   await call('/api-model-configs','POST',{...imageConfig,providerId:'minimax-cn',modelId:'speech-2.8-hd'});
@@ -101,7 +107,7 @@ it('binds component, command, attachments and services to the original session a
     const {items}=await call(runs);
     return [items.length,items[0].status];
   }).toEqual([4,'completed']);
-  expect(model.requests).toHaveLength(5+1);
+  expect(model.requests).toHaveLength(7);
   expect(requests.some(r=>r.path.includes('task='))).toBe(false);
   expect(requests.filter(r=>r.path===runs&&r.method==='POST').map(r=>JSON.parse(r.body!))).toEqual(Array(3).fill({input:'main'}));
   expect(requests.some(r=>r.path===session+'/world/state/update')).toBe(true);

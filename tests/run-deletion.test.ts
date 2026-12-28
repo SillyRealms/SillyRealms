@@ -22,12 +22,20 @@ it('authorizes a bodyless tail deletion, publishes only on success and uses rema
   expect((await request(path,'DELETE')).status).toBe(403);
   allowed=true;
   expect((await request(path,'DELETE',undefined,{'X-SR-Binding':'invalid'})).status).toBe(403);
-  expect((await request(path+'?count=2','DELETE')).status).toBe(400);
+  for(const query of ['count=2','runId=','runId=%20x','runId=x%20','runId=x&runId=x','runId=x&unknown=y']){
+    expect((await request(path+'?'+query,'DELETE')).status).toBe(400);
+  }
+  for(const id of ['missing',opening.items[0].id]){
+    const response=await request(path+'?runId='+id,'DELETE');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({errorCode:'RUN_CONFLICT'});
+  }
   expect((await request(path,'DELETE',{runId:first.runId})).status).toBe(400);
   expect((await call(runs)).items[0].id).toBe(first.runId);
-  const data=await call(path,'DELETE');
-  expect(data).toEqual({threadId:'main',deletedRunId:first.runId,latestRunId:opening.items[0].id,tipEntryId:opening.tipEntryId});
-  expect(await watch.until('run.deleted')).toEqual({...data,sessionId,timestamp:expect.any(Number)});
+  const data=await call(path+'?runId='+first.runId,'DELETE');
+  expect(data).toEqual({sessionId,timestamp:expect.any(Number),threadId:'main',deletedRunId:first.runId,latestRunId:opening.items[0].id,tipEntryId:opening.tipEntryId});
+  expect(await watch.until('run.deleted')).toEqual(data);
+  expect((await request(path+'?runId='+first.runId,'DELETE')).status).toBe(409);
   expect(await call(runs)).toEqual(opening);
   expect((await call(session)).main).toMatchObject({latestRunId:data.latestRunId,tipEntryId:data.tipEntryId});
   expect(await call(usage)).toMatchObject({totalTokens:previous.totalTokens,latestContext:null});
@@ -44,7 +52,7 @@ it('authorizes a bodyless tail deletion, publishes only on success and uses rema
 it('rejects busy and empty secondary threads and can delete a cancelled run without an assistant message',async()=>{
   const model=await modelServer('delay');
   const {setup,call,request}=await service(model.url);
-  const {session,runs}=await setup();
+  const {session,sessionId,runs}=await setup();
   const other=session+'/threads/other/runs';
   await call(session+'/threads','POST',{id:'other'});
   expect((await request(other+'/tail','DELETE')).status).toBe(400);
@@ -53,7 +61,10 @@ it('rejects busy and empty secondary threads and can delete a cancelled run with
   expect((await request(other+'/tail','DELETE')).status).toBe(409);
   await call(other+'/'+runId+'/stop','POST',{});
   await job.until('result');
-  expect(await call(other+'/tail','DELETE')).toEqual({threadId:'other',deletedRunId:runId,latestRunId:null,tipEntryId:null});
+  const openingId=(await call(runs)).items[0].id;
+  await expect(call(other+'/tail?runId='+openingId,'DELETE')).rejects.toThrow('RUN_CONFLICT');
+  await expect(call(runs+'/tail?runId='+runId,'DELETE')).rejects.toThrow('RUN_CONFLICT');
+  expect(await call(other+'/tail','DELETE')).toEqual({sessionId,timestamp:expect.any(Number),threadId:'other',deletedRunId:runId,latestRunId:null,tipEntryId:null});
   expect((await call(runs)).items).toHaveLength(1);
   await job.cancel();
 },15000);
@@ -73,8 +84,20 @@ it('rolls back both activity timestamps and publishes no deletion if the session
   expect(thread.tip(target)).toEqual(tip);
   expect(events.some(e=>e.name==='run.deleted')).toBe(false);
   services.sessions=original;
+  let delivered=false;
+  runtime.register('watch',{deleted:()=>{delivered=true;}});
+  expect(()=>sessions.transaction(()=>{
+    runtime.deleteTail(target.sessionId,target.threadId,runId);
+    throw Error('rollback');
+  })).toThrow('rollback');
+  expect(runtime.busy()).toBe(false);
+  expect(thread.tip(target)).toEqual(tip);
+  expect(sessions.get(target.sessionId)).toEqual(before);
+  expect(events.some(e=>e.name==='run.deleted')).toBe(false);
   expect(runtime.deleteTail(target.sessionId,target.threadId).deletedRunId).toBe(runId);
   expect(sessions.get(target.sessionId).updatedAt).toBeGreaterThan(before.updatedAt);
   expect(thread.list(target.sessionId).items[0]!.updatedAt).toBeGreaterThan(threads.items[0]!.updatedAt);
   expect(events.filter(e=>e.name==='run.deleted')).toHaveLength(1);
+  expect(delivered).toBe(false);
+  await expect.poll(()=>delivered).toBe(true);
 });

@@ -124,7 +124,7 @@ export function createThreads(storage:Parameters<typeof store>[0]) {
         return {...s.append(runId,{type:'message',role:'assistant',timestamp,status:'complete',payload:{message}}),runId,timestamp};
       });
     },
-    deleteTail(t:ThreadRef):RunDeletion {
+    deleteTail(t:ThreadRef,runId?:string):RunDeletion {
       return db.transaction(()=>{
         const s=db.at(t);
         s.thread();
@@ -132,6 +132,7 @@ export function createThreads(storage:Parameters<typeof store>[0]) {
         const tail=s.tail();
         ensure(tail,'THREAD_EMPTY');
         ensure(tail.finished_at!==null,'THREAD_BUSY');
+        ensure(runId===undefined||runId===tail.id,'RUN_CONFLICT');
         ensure(s.isFormal(tail.id),'OPENING_REQUIRED');
         s.deleteRun(tail.id);
         const tip=s.tip();

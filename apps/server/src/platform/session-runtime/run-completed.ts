@@ -1,3 +1,4 @@
+import {backgroundTasks} from './background-tasks.js';
 import {setImmediate} from 'node:timers/promises';
 import type {RunCompletedInput} from '@sillyrealms/contracts/hooks';
 import type {Observation,Span} from '@sillyrealms/contracts/observation';
@@ -61,12 +62,11 @@ async function invoke(s:CompletionServices,source:CompletionSource,input:RunComp
 }
 
 export function completionTasks(s:CompletionServices){
-  const shutdown=new AbortController();
-  const pending=new Map<AbortSignal,Set<Promise<void>>>();
+  const background=backgroundTasks();
   // Each binding belongs to a single run and registration. No run IDs survive the binding.
   const dispatched=new WeakSet<CompletionSource>();
   function dispatch(sources:CompletionSource[],input:RunCompletedInput,through:string|null,narrative:Narrative|undefined,trace?:Observation){
-    if(shutdown.signal.aborted)return;
+    if(background.signal.aborted)return;
     const eligible=sources.filter(source=>{
       if(source.signal.aborted)return false;
       if(dispatched.has(source)){
@@ -82,33 +82,22 @@ export function completionTasks(s:CompletionServices){
     Object.freeze(input);
     for(const source of eligible){
       const {child,end}=hook.begin(source.participant);
-      const jobs=pending.get(source.signal)??new Set<Promise<void>>();
-      if(jobs.size>=16){
-        console.error({code:'HOOK_UNAVAILABLE',id:source.id});
-        end(false,{cause:Error('HOOK_UNAVAILABLE')});
-        continue;
-      }
-      pending.set(source.signal,jobs);
-      const signal=AbortSignal.any([source.signal,shutdown.signal]);
-      const task=setImmediate().then(()=>invoke(s,source,input,through,signal,narrative,child)).then(
-        ()=>end(signal.aborted),
-        error=>{
+      const scheduled=background.schedule(source.signal,async signal=>{
+        try{
+          await setImmediate();
+          await invoke(s,source,input,through,signal,narrative,child);
+          end(signal.aborted);
+        }catch(error){
           if(!signal.aborted)console.error({code:reason(error)==='HOOK_TIMEOUT'?'HOOK_TIMEOUT':'HOOK_FAILED',id:source.id,name:'run.completed'});
           end(signal.aborted,{cause:error});
         }
-      ).finally(()=>{
-        jobs.delete(task);
-        if(!jobs.size)pending.delete(source.signal);
       });
-      jobs.add(task);
+      if(!scheduled){
+        console.error({code:'HOOK_UNAVAILABLE',id:source.id});
+        end(false,{cause:Error('HOOK_UNAVAILABLE')});
+      }
     }
     hook.dispatched();
   }
-  async function drain(signal:AbortSignal){
-    await Promise.allSettled(pending.get(signal)??[]);
-  }
-  return {dispatch,drain,busy:()=>pending.size>0,hasPending:(signal:AbortSignal)=>pending.has(signal),async close(){
-    shutdown.abort();
-    await Promise.all([...pending.keys()].map(drain));
-  }};
+  return {...background,dispatch};
 }

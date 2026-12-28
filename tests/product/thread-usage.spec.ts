@@ -100,8 +100,10 @@ it.each(['warm-white','neutral-gray'])('charts the latest request, last run and 
   await latest('—');
   await run.getByText('—',{exact:true}).waitFor();
   await lifetime.getByText('部分用量').waitFor();
+  const beforeDelete=requests.filter(r=>r.path.endsWith('/usage')).length;
   await call(runs+'/tail','DELETE');
   await latest('30%');
+  expect(requests.filter(r=>r.path.endsWith('/usage'))).toHaveLength(beforeDelete+1);
   await total('20%');
   await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'partial usage'});
   await latest('—');

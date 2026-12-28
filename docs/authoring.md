@@ -270,7 +270,7 @@ export default function Portrait() {
 
 ## 删除指定对话的最后一轮
 
-组件和命令可以调用 `session.runs.delete({threadId}, options?)`。必须指定对话，不能传入 runId、数量或历史范围。仅在玩家确实要删除时调用，独立删除不会重发消息或更改输入框。
+组件和命令可以调用 `session.runs.delete({threadId, runId}, options?)`。指定对话，推荐传入所选尾轮的 ID。省略 runId 沿用删除当前正式尾轮的行为。不接受数量或历史范围。仅在玩家确实要删除时调用，独立删除不会重发消息或更改输入框。
 
 ```ts
 const session = useSRSession()
@@ -281,6 +281,8 @@ async function removeLastPrivateTurn() {
   return { deletedRunId, latestRunId, tipEntryId }
 }
 ```
+
+调用成功返回完整 `RunDeleted`，包含服务端 timestamp，和平台事件数据一致。此时 Frame 已更新历史并触发订阅。同一次删除只分发一次。需要在页面关闭后处理插件关联数据时，声明服务端[删除事件 Hook](runtime/plugins.md#删除事件-hook)。
 
 通过 `session.events.subscribe(['run.deleted'], listener)` 监听[删除结果](runtime/session-runtime.md#删除尾轮)。按 threadId 限定目标，按 deletedRunId 撤销界面上的建议或丢弃迟到结果。回执和通知可能先后到达，重复处理同一次删除应保持结果不变。
 

@@ -1,6 +1,6 @@
 # StoryView 删除尾轮与服务端 run.deleted Hook
 
-本方案待实施，对应[任务清单](tasks.md)。以 SillyRealms 提交 `4d03ba91` 为核对基线。玩家在 StoryView 确认后，服务端同步删除一轮，当前页面根据成功回执直接更新。插件在事务提交后异步处理自己的关联数据。
+实施记录见[任务清单](tasks.md)。实施基线为 SillyRealms 提交 `6907b20a`。玩家在 StoryView 确认后，服务端同步删除一轮，当前页面根据成功回执直接更新。插件在事务提交后异步处理自己的关联数据。
 
 ## 1. 范围和现状
 
@@ -8,19 +8,18 @@
 | --- | --- | --- |
 | 数据库 | 涉及 | 复用现有事务、索引及级联关系。无表结构、数据库版本、迁移或数据转换 |
 | 架构 | 涉及 | Frame 更新本地历史，组件按依赖刷新，Threads 统一判定可删除性，Session Runtime 管理后台 Hook |
-| 接口 | 涉及 | 删尾增加可选 `runId`，Frame 协议 9 升至 10，新增服务端 `run.deleted` Hook。保留删除回执及平台事件字段 |
+| 接口 | 涉及 | 删尾增加可选 `runId`，Frame 协议 9 升至 10，新增服务端 `run.deleted` Hook。删除回执与平台事件共用六个字段 |
 | 依赖 | 不涉及 | 不引入包、后台服务、持久化队列或额外同步机制 |
 | 安全 | 涉及 | 保留会话授权和来源绑定，保留工具与插件数据的权限边界。后台删除回调纳入升级互斥 |
 | 兼容策略 | 涉及 | 保留旧 SDK 的 `{threadId}` 调用。Host 和 Frame 配套升级，插件按需声明新 Hook |
 
 仅支持删除已结束的正式尾轮。StoryView 主线的最后一个操作为「删除本轮」，每次都二次确认。独立删除和重新生成都传目标 `runId`。其他 Thread 通过同一个 SDK 或 HTTP 接口操作。范围外包括开场白、中间轮、批量或范围删除、回收站、重放重算、撤销工具副作用、整条 Thread 或存档删除的新 Hook，以及多客户端并发与同步。保留本页面的操作互斥和服务端既有写入限制。
 
-已核对以下现状，实施时复用现有入口。
+实施入口如下。
 
-- [StoryView](../../packages/sr-sdk/src/story.tsx) 为已结束轮次调用 `renderActions`。[Frame](../../apps/web/src/frame/root.tsx) 判断是否展示重新生成，[submission](../../apps/web/src/frame/submission.ts) 在会话内串行提交。
-- [删除路由](../../apps/server/src/api/routes/threads.ts) 当前拒绝全部查询参数。[Threads](../../apps/server/src/platform/threads/index.ts) 已验证正式尾轮并级联删除，[Session Runtime](../../apps/server/src/platform/session-runtime/index.ts) 已更新会话活动时间并发布平台事件。
-- [Frame 状态](../../apps/web/src/frame/state.ts) 的成功回执只调用 `removed`，仅 SSE 路径会执行 `events.emit`。现有去重只覆盖主线历史移除，组件仍可能等待通知或重复刷新。第 4 节将两条路径合到现有删除处理入口。
-- 当前 `runtime.busy()` 只统计正式执行和完成回调。[升级入口](../../apps/server/src/main/compose.ts) 已查询该值。第 5 节将删除回调纳入同一生命周期。
+- [StoryView](../../packages/sr-sdk/src/story.tsx) 为已结束轮次调用 `renderActions`。[Frame](../../apps/web/src/frame/root.tsx) 展示尾轮操作，[submission](../../apps/web/src/frame/submission.ts) 在会话内串行提交。
+- [删除路由](../../apps/server/src/api/routes/threads.ts) 解析可选目标，[Threads](../../apps/server/src/platform/threads/index.ts) 校验正式尾轮并级联删除，[Session Runtime](../../apps/server/src/platform/session-runtime/index.ts) 更新会话活动时间、生成回执并在提交后通知。
+- [Frame 状态](../../apps/web/src/frame/state.ts) 统一处理回执和 SSE。删除与完成任务均计入 [升级入口](../../apps/server/src/main/compose.ts) 检查的 `runtime.busy()`。
 
 ## 2. 玩家交互
 
@@ -73,7 +72,7 @@ await session.runs.delete({ threadId: 'main' })
 await session.runs.delete({ threadId: turn.threadId, runId: turn.id })
 ```
 
-`SessionView.runs.delete(target: {threadId: string, runId?: string}, options?)` 仍返回 `Promise<RunDeletion>`。组件和命令均可选择传入 `runId`。指定 ID 的唯一合法目标是该 Thread 当前已结束的正式尾轮。省略时服务端取当前尾轮。非法或不匹配的显式目标不能退回省略形式。
+`SessionView.runs.delete(target: {threadId: string, runId?: string}, options?)` 返回 `Promise<RunDeleted>`。组件和命令均可选择传入 `runId`。指定 ID 的唯一合法目标是该 Thread 当前已结束的正式尾轮。省略时服务端取当前尾轮。非法或不匹配的显式目标不能退回省略形式。
 
 | 层次 | 职责 |
 | --- | --- |
@@ -102,7 +101,7 @@ await session.runs.delete({ threadId: turn.threadId, runId: turn.id })
 
 | 结果 | 客户端处理 |
 | --- | --- |
-| 200，原 `RunDeletion` | 按实际删除 ID 更新。空 Thread 的 `latestRunId` 和 `tipEntryId` 都为 null |
+| 200，完整 `RunDeleted` | 按实际删除 ID 更新。空 Thread 的 `latestRunId` 和 `tipEntryId` 都为 null |
 | 409 `RUN_CONFLICT` | 提示「只能删除最后一轮，请核对所选内容」。保留历史，不自动改删其他轮次 |
 | 409 `THREAD_BUSY` | 提示当前对话正在执行任务，稍后再试 |
 | 409 `UPDATE_BUSY` | 应用正在准备升级或安装，保留原轮，不自动重试 |
@@ -141,7 +140,7 @@ sequenceDiagram
         else 外层提交成功
             T-->>S: RunDeletion
             S->>R: 同步登记占用，异步执行
-            S-->>H: 返回 RunDeletion
+            S-->>H: 返回完整 RunDeleted（含服务端时间戳）
             H-->>F: 成功回执直接更新本地历史与当前轮
             F-->>C: 首次处理时立即触发相关订阅
             opt 同一删除的 SSE 到达
@@ -158,7 +157,7 @@ sequenceDiagram
 1. 成功回执来自当前会话已受理的 `runs.delete` 调用，核对回执 Thread 和显式指定的 Run。SSE 经 `readSessionEvent` 校验会话与来源，只有 `provider === 'platform'` 可以进入删除处理。插件发布同名事件不改变平台状态。
 2. 两条路径进入同一处理函数。复用当前 Frame 实例的 `deleted` 集合，按全局唯一 `deletedRunId` 在任何副作用之前去重，覆盖主线与其他 Thread。重复到达时不再清缓存、移除历史、补页、分发组件事件或刷新。重复回执仍将本次调用的原结果返回给调用者。
 3. 主线先调用 `details.clear` 和 [removeRun](../../apps/web/src/frame/history.ts)，同步 `latestRunId`、`tipEntryId` 和活动状态。仅当目标仍是本地尾轮时才回退末尾，避免重新生成的新轮被迟到结果覆盖。即使被删轮未在已加载页内，最新 ID 改变也须通知实时状态订阅者。页空且有更多历史时沿用 `earlier()`。已删除 ID 继续过滤迟到详情、进度和旧分页。其他 Thread 仅触发相应订阅，不改主线历史。
-4. 在本地更新之后，通过既有 `events.emit` 对组件分发一次 `run.deleted`。只有首次处理才分发，不能只在 `removed` 内去重而在外层无条件 `emit`。保留四字段 HTTP 和 SDK 回执。回执先到时，Frame 使用本次绑定的 `sessionId` 和回执接收时间补齐本地事件，沿用 `readPlatformEvent` 校验并冻结。SSE 先到时直接使用服务端事件。时间戳不参与去重或版本判断。服务端 SSE 与插件 Hook 使用同一服务端时间戳，本地回执触发的时间表示接收时间。
+4. 在本地更新之后，通过既有 `events.emit` 对组件分发一次 `run.deleted`。只有首次处理才分发，不能只在 `removed` 内去重而在外层无条件 `emit`。HTTP、SDK、SSE 和服务端 Hook 共用完整的六字段 `RunDeleted`。Frame 通过 `readPlatformEvent` 校验回执并冻结，原样保留服务端时间戳。时间戳不参与去重或排序。
 5. 回执先到时无需等 SSE，SSE 先到时后续成功回执直接返回。只有 SSE 时仍可按原事件路径更新。组件刷新失败不改变已提交的删除。Host 现有会话列表与连接提示继续按会话流更新，不能作为 Frame 完成删除的条件。
 
 ### 4.2 查询目标与刷新条件分开
@@ -202,7 +201,7 @@ type RunDeletedContext = Readonly<{
 
 ### 5.2 提交后分派与订阅范围
 
-用现有 [transaction(work, committed)](../../apps/server/src/infra/sqlite/transaction.ts) 在最外层提交成功后，将 `sessionId`、四字段回执和服务端时间戳组合成一份不可变的 `RunDeleted`。先登记后台任务，再调用原有 `publish`。两者分别捕获失败，不能将已提交的删除报告为失败。SSE 与服务端 Hook 使用同一份数据。回滚不通知，脚本只在事务外执行。只有服务端提交能触发插件回调，前端处理回执和 SSE 不会再次触发。
+用现有 [transaction(work, committed)](../../apps/server/src/infra/sqlite/transaction.ts) 在事务内将 `sessionId`、Threads 的四字段结果和服务端时间戳组合成不可变的 `RunDeleted`。最外层提交成功后先登记后台任务，再调用原有 `publish`。两者分别捕获失败，不能将已提交的删除报告为失败。SSE 与服务端 Hook 使用同一份数据。回滚不通知，脚本只在事务外执行。只有服务端提交能触发插件回调，前端处理回执和 SSE 不会再次触发。
 
 - 这是删除事务产生的存储生命周期通知。取提交时仍在登记表、全局已启用、声明并导出该 Hook 的实例。适用主线和其他 Thread，包含独立删除、SDK、HTTP、重新生成删掉原轮、已停止和无正文尾轮。即使后续重发失败，原轮删除仍成立。
 - 不按当前推理预设、模型、当前页面挂载、调用者来源或旧轮参与名单筛选。这样插件更换预设后仍可清理先前数据，也意味着已订阅插件能看到未参与轮次的删除标识。作者须先匹配自己的记录，未命中直接返回。在现有插件安装预览与能力说明中标出「启用后可接收所有会话的轮次删除通知，仅包含标识和时间」。全局停用、未安装、未登记、未订阅时不分派。
@@ -264,7 +263,7 @@ type RunDeletedContext = Readonly<{
 ## 6. 兼容、恢复与扩展性
 
 - [Frame 协议](../../packages/contracts/src/frame.ts) 从 **9 升至 10**。Host 与 Frame 共用协议常量并按现有来源、窗口、nonce、端口、版本握手。9 与 10 混用时拒绝连接并提示刷新。同步更新舞台文档、运行时文档中过时的协议描述和升级说明。配套升级或回退 Host、Frame 与服务端。
-- SDK 保留 `session.runs.delete({threadId}, options?)` 与四字段 `RunDeletion`。可选 `runId` 仅扩展输入。旧服务端会拒绝带查询的删除，不得丢弃 `runId` 后重试。平台 `RunDeleted` 和 SSE 结构保持不变。无需迁移存档，也不引入事件重放或额外确认请求。
+- SDK 保留 `session.runs.delete({threadId}, options?)` 调用。回执兼容原 `RunDeletion` 的全部字段，新增 sessionId、timestamp。旧服务端会拒绝带查询的删除，不得丢弃 `runId` 后重试。平台 `RunDeleted` 和 SSE 结构保持不变。无需迁移存档，也不引入事件重放或额外确认请求。
 - 未声明新 Hook 的插件无须改包。旧宿主的枚举会拒绝含新 Hook 的插件。先升级宿主再安装新包，回退时先恢复兼容插件版本。现有宿主版本校验使用固定版本基线，不能靠虚构 `minHostVersion` 解决兼容。SDK 使用穷举 Hook 名称的作者需补上分支。
 - 部署回退无需数据库降级。撤回界面或 Hook 不会复原已删除的数据以及插件已经执行的清理。独立删除没有撤销功能，需要恢复时按[既有恢复说明](../../docs/recovery.md)使用删除前完整备份。验证只用独立临时数据根。
 - 纯 UI 插件继续订阅 `session.events.subscribe(['run.deleted'], ...)` 取消界面任务。服务端索引插件仅增加清单和函数，无需前端组件。普通逐轮插件只写 RunData，完全不订阅。将来若增加其他删除通知，可复用提交回调和实例管理，每种事件独立定义目标和权限。

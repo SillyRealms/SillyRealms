@@ -116,10 +116,12 @@ function Bag(){
 }
 export default function Panel(){
   const session=useSRSession()
+  const [fixed]=useState(session.latestRunId)
+  const pinned=useSRState('money',{scope:'run',runId:fixed})
   const money=useSRState('money',{scope:'run',runId:session.latestRunId})
   const bag=useSRState('bag',{scope:'run'})
   const unsupported=useSRState('money',{scope:'run',threadId:'side'})
-  return <><Balance/><Bag/><output data-latest={JSON.stringify([money.value,money.runId,money.exists,money.loading])}
+  return <><Balance/><Bag/><output data-pinned={JSON.stringify([pinned.runId,pinned.loading])} data-latest={JSON.stringify([money.value,money.runId,money.exists,money.loading])}
     data-side={JSON.stringify([!!unsupported.error,unsupported.exists,unsupported.runId])}
     data-null={JSON.stringify([bag.value===null,bag.exists])}/></>
 }`;
@@ -184,12 +186,37 @@ it('batches run fields, keeps a stale draft and distinguishes latest state from 
   try{
     createThreads(db).runData({sessionId,threadId:'main'},c.runId,'world').set('state',{values:{bag:null}});
   }finally{db.close();}
+  await page.addInitScript(`(()=>{
+    const send=MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage=function(msg,...rest){
+      if(msg?.type==='notification'&&msg.provider==='platform'&&msg.event==='run.deleted'){
+        window.dropped=msg.data.deletedRunId;
+        return;
+      }
+      return send.call(this,msg,...rest);
+    };
+  })()`);
   await page.reload();
   await expect.poll(money).toEqual([null,c.runId,1,false,false,false]);
   await expect.poll(()=>frame.locator('[data-null]').getAttribute('data-null')).toBe('[true,true]');
-  await call(runs+'/tail','DELETE');
+  const pinned=()=>frame.locator('[data-pinned]').getAttribute('data-pinned');
+  await expect.poll(pinned).toBe(JSON.stringify([c.runId,false]));
+  const remove=async()=>{
+    await frame.locator('.sr-turn-delete').click();
+    await frame.locator('dialog footer button').last().click();
+  };
+  const latestQueries=()=>queries().filter(r=>!JSON.parse(r.body!).target.runId);
+  const before=latestQueries().length;
+  await remove();
   await expect.poll(money).toEqual([400,opening,3,true,false,false]);
+  await expect.poll(pinned).toBe('[null,false]');
+  await expect.poll(()=>page.evaluate('window.dropped')).toBe(c.runId);
+  await expect.poll(()=>frame.locator('[data-latest]').getAttribute('data-latest')).toBe('[null,null,false,false]');
+  expect(latestQueries()).toHaveLength(before+1);
   expect((await call(runs)).items[0].id).toBe(b.runId);
+  await remove();
+  await expect.poll(()=>latestQueries().length).toBe(before+2);
+  await expect.poll(money).toEqual([400,opening,3,true,false,false]);
   const next=await call('/world-sessions','POST',choice);
   await enter(next.sessionId);
   await expect.poll(async()=>(await money())[0]).toBe(500);

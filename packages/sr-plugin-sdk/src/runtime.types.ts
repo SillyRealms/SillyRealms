@@ -7,7 +7,9 @@ type Temporary<K extends 'variables'|'context'>=Extract<Phase<K>,{mode:'execute'
 export type PermissionChecks=[
   Assert<Extract<Context<'Stop'>,{sessionId:string}>['events'] extends HookEvents?true:false>,
   Assert<'agent' extends keyof Context<'Stop'>?false:true>,
-  Assert<Context<keyof LifecycleHooks> extends {pluginData:PluginDataAPI;runData:RunDataAPI}?true:false>,
+  Assert<Exclude<keyof Context<'run.deleted'>,'sessionId'|'signal'|'pluginData'> extends never?true:false>,
+  Assert<Context<'run.deleted'> extends {sessionId:string;signal:{aborted:boolean};pluginData:PluginDataAPI}?true:false>,
+  Assert<Context<Exclude<keyof LifecycleHooks,'run.deleted'>> extends {pluginData:PluginDataAPI;runData:RunDataAPI}?true:false>,
   Assert<'agent' extends keyof Context<'run.completed'>?true:false>,
   Assert<Context<'run.completed'>['runData'] extends RunDataAPI?true:false>,
   Assert<Extract<Phase<'variables'>,{mode:'run'}>['runData'] extends RunDataAPI?true:false>,

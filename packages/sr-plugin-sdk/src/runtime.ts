@@ -20,7 +20,7 @@ export type ContextContribution=Readonly<{key:string;title:string;detail?:string
 type ReadData=Pick<PluginDataAPI,'get'|'list'>;
 type BaseCtx=Readonly<{sessionId:string;runtimeConfig:RuntimeConfig;signal:ScriptSignal;history?:PluginHistory;pluginData:ReadData}>;
 export type {RunDataRow,PluginDataAPI};
-export type {RunUsage,RunDataAPI,RunDataReader,RunCompletedInput,RunCompletedContext} from '@sillyrealms/contracts/hooks';
+export type {RunUsage,RunDataAPI,RunDataReader,RunCompletedInput,RunCompletedContext,RunDeletedInput,RunDeletedContext} from '@sillyrealms/contracts/hooks';
 import type {RunDataAPI,RunDataReader} from '@sillyrealms/contracts/hooks';
 export type ProviderCtx=BaseCtx & (
   | Readonly<{mode:'run';runData:RunDataAPI}> | Readonly<{mode:'execute';runData:RunDataReader}>);

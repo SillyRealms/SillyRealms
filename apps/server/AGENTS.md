@@ -20,6 +20,8 @@ Agent 从模型回执分别生成单次请求快照和 Run 用量。Threads 保�
 
 ## Sessions 与 Session Runtime
 
+正式尾轮的资格和可选目标由 Threads 在写事务内核对。Session Runtime 生成一次完整 RunDeleted，最外层提交后才发布同一份回执数据并按全局登记实例异步通知。删除订阅独立于预设，只授权本插件的 PluginData。完成和删除任务分别限流，共同参与实例退役、卸载保护、关服及应用升级互斥。
+
 世界卡的 `data.ui.slots` 和插件清单的 `ui.slots` 共用 `@sillyrealms/contracts/stage` 的声明校验和组件引用检查。各来源负责自己的包路径和资源解析。
 
 Sessions 单独拥有会话表和通用配置，按来源名取 JSON，不解释内容。Session Runtime 按 sessionId 创建目标，负责条件选择、扩展装配、写入凭证与终态通知。只通过登记契约接入来源。打开会话时读取并合并静态 UI 声明，推理路径不加载声明。来源拥有组件与展示规则，Sessions 持有玩家选择。按需读取组件时核对包内目录与现有来源身份。正式任务在受理后脱离观察连接，运行期间不依赖当前页面。

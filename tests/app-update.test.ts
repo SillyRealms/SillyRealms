@@ -2,7 +2,9 @@ import {createHash,generateKeyPairSync,sign,randomUUID} from 'node:crypto';
 import {dirname,join} from 'node:path';
 import {readFile,readdir,writeFile} from 'node:fs/promises';
 import {expect,it,vi,onTestFinished} from 'vitest';
-import {start} from './fixtures/server.js';
+import {start,service} from './fixtures/server.js';
+import {modelServer} from './fixtures/model-server.js';
+import {installZip,pack} from './fixtures/plugins/index.js';
 import {launch} from './fixtures/server.js';
 
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
@@ -206,3 +208,63 @@ it('rechecks a downloaded DMG before opening it even when moving to stable',asyn
   await vi.waitFor(async()=>expect((await request()).error).toBe('changed'));
   expect(install).not.toHaveBeenCalled();
 });
+
+it('checks pending deletion hooks at both upgrade gates and rejects tail writes during handoff',async()=>{
+  const model=await modelServer('ok','ok');
+  let finish!:()=>void,release!:()=>void;
+  const installing=new Promise<void>(resolve=>{finish=resolve;});
+  const downloading=new Promise<void>(resolve=>{release=resolve;});
+  const install=vi.fn(()=>installing);
+  const original=fetch;
+  const {transport,file}=fixture();
+  let started=false;
+  vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{
+    if(!String(url).startsWith('https://github.com/')&&!String(url).startsWith('https://api.github.com/'))return original(url,init);
+    if(String(url).endsWith(file)){started=true;await downloading;}
+    return transport(url,{signal:init.signal!});
+  });
+  const {options,setup,call,running}=await service(model.url,true,undefined,undefined,{update:{build,install}});
+  const {runs}=await setup();
+  const id='demo/gate';
+  await installZip(call,await pack({id,name:id,specVersion:'0.1',version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.deleted']}},
+    `({hooks:{async 'run.deleted'(input,ctx){
+      const key={scope:'gate',scopeId:'',key:input.deletedRunId}
+      await ctx.pluginData.set({...key,value:'busy'})
+      while((await ctx.pluginData.get(key)).value==='busy'){}
+      await ctx.pluginData.set({...key,value:'done'})
+    }}})`));
+  const first=await call(runs,'POST',{input:'first'});
+  const last=await call(runs,'POST',{input:'last'});
+  running.ready();
+  const {candidate}=await call('/app-update?wait=1');
+  const upgrade=()=>call('/app-update/upgrade','POST',{candidate:candidate.id,requestId:randomUUID()});
+  const key={scope:'gate',scopeId:'',key:last.runId},data='/plugins/'+id+'/data/';
+  try{
+    await upgrade();
+    await expect.poll(()=>started).toBe(true);
+    await call(runs+'/tail?runId='+last.runId,'DELETE');
+    await expect.poll(()=>call(data+'get','POST',key)).toMatchObject({value:'busy'});
+    release();
+    await expect.poll(()=>call('/app-update')).toMatchObject({phase:'failed',error:'busy'});
+    expect(await upgrade()).toMatchObject({phase:'failed',error:'busy'});
+    expect(install).not.toHaveBeenCalled();
+    expect(await readdir(dirname(options.dataRoot))).not.toContain('upgrade-backups');
+    await call(data+'set','POST',{...key,value:'released'});
+    await expect.poll(()=>call(data+'get','POST',key)).toMatchObject({value:'done'});
+    await expect.poll(async()=> (await upgrade()).phase).toBe('downloading');
+    // Check in-process so the short backup phase cannot finish between two network round trips.
+    const local=(path:string,method='GET')=>running.fetch(new Request(options.webOrigin+'/api/v1'+path,
+      {method,headers:{origin:options.webOrigin}}));
+    const phase=async()=>JSON.parse(await (await local('/app-update')).text()).data.phase;
+    while(await phase()==='downloading')await new Promise<void>(resolve=>setImmediate(resolve));
+    for(const expected of ['preparing','installing']){
+      if(expected==='installing')await expect.poll(()=>install.mock.calls.length).toBe(1);
+      expect(await phase()).toBe(expected);
+      const blocked=await local(runs+'/tail?runId='+first.runId,'DELETE');
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({errorCode:'UPDATE_BUSY'});
+    }
+    expect((await call(runs)).items[0].id).toBe(first.runId);
+  }finally{finish();release();}
+},20000);

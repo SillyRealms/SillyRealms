@@ -9,6 +9,7 @@ import {snapshot,registry} from './hooks.js';
 import {collectUI,components} from './ui.js';
 import {temporaryCalls,type RunRequest,type Services} from './invoke.js';
 import {patch,mainThreadId} from './selection.js';
+import {deletionTasks} from './run-deleted.js';
 import {completionTasks} from './run-completed.js';
 import {tasks,publish} from './run.js';
 
@@ -17,8 +18,11 @@ export type {Source,LifecycleHooks,HookInputs} from './extension.js';
 export {mainThreadId} from './selection.js';
 
 export function createSessionRuntime(s:Services) {
-  const background=completionTasks(s);
-  const reg=registry(s.publishProvider,background.drain),active=tasks(s,reg,background);
+  const background=completionTasks(s),deletions=deletionTasks();
+  const reg=registry(s.publishProvider,async signal=>{
+    await Promise.all([background.drain(signal),deletions.drain(signal)]);
+  });
+  const active=tasks(s,reg,background);
   // A session handle can outlive many tasks. Capture one immutable target per operation.
   function sessionTasks(sessionId:string,authorize:()=>void=()=>{}){
     const taskTarget=():Target=>Object.freeze({sessionId,runtimeConfig:s.sessions.get(sessionId).runtimeConfig});
@@ -71,23 +75,24 @@ export function createSessionRuntime(s:Services) {
       ...sessionTasks(sessionId,authorize),
     });
   }
-  return {busy:()=>active.busy()||background.busy(),getSessionRuntime,sessionTasks,invoke:entry(s.capture),register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
-    extensionInUse:(id:string)=>reg.inUse(id,background.hasPending),
-    async close(){await Promise.all([background.close(),active.close()]);reg.close();},...temporaryCalls(s,reg),
+  return {busy:()=>active.busy()||background.busy()||deletions.busy(),getSessionRuntime,sessionTasks,invoke:entry(s.capture),register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
+    extensionInUse:(id:string)=>reg.inUse(id,signal=>background.hasPending(signal)||deletions.hasPending(signal)),
+    async close(){await Promise.all([background.close(),deletions.close(),active.close()]);reg.close();},...temporaryCalls(s,reg),
     patch:change,
     createThread(sessionId:string,threadId:string){
       const target={sessionId,threadId};
       s.threads.create(target);
       publish(s,'thread.created',target);
     },
-    deleteTail(sessionId:string,threadId:string){
-      const result=s.sessions.transaction(()=>{
-        const deleted=s.threads.deleteTail({sessionId,threadId});
+    deleteTail(sessionId:string,threadId:string,runId?:string){
+      return s.sessions.transaction(()=>{
+        const deleted=s.threads.deleteTail({sessionId,threadId},runId);
         s.sessions.touch(sessionId);
-        return deleted;
+        return Object.freeze({sessionId,...deleted,timestamp:Date.now()});
+      },result=>{
+        reg.notifyDeleted(result,deletions.dispatch);
+        publish(s,'run.deleted',result);
       });
-      publish(s,'run.deleted',{sessionId,...result,timestamp:Date.now()});
-      return result;
     },
     removeThread(sessionId:string,threadId:string){
       if(threadId===mainThreadId) throw Error('MAIN_THREAD_REQUIRED');

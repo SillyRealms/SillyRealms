@@ -8,7 +8,8 @@ type Stage=Pick<Runtime,'invoke'|'read'|'edit'|'draft'|'report'>;
 const uncertain=(e:unknown)=>e instanceof Error&&(e.name==='AbortError'||('uncertain' in e&&e.uncertain));
 
 // Owned by the frame, so removing the old turn cannot cancel its replacement.
-export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:(event:string,data:unknown)=>void){
+export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:(event:string,data:unknown)=>void,
+  wasDeleted:(id:string)=>boolean=()=>false){
   let state:Snapshot={busy:false,waiting:false,recoveries:initial.map(v=>({...v,uncertain:true}))};
   function update(patch:Partial<Snapshot>){
     state={...state,...patch};
@@ -43,18 +44,35 @@ export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:
       else if(event==='run.delta'||event==='run.tool'||event==='run.usage')progress(event,data);
     }});
   }
+  const current=(turn:RunView)=>turn.finishedAt!==null&&r.read().status==='idle'&&r.read().latestRunId===turn.id;
+  const remove=(turn:RunView)=>r.invoke('platform','runs.delete',{threadId:turn.threadId,runId:turn.id});
+  function deleteTurn(turn:RunView){
+    if(!current(turn)||!turn.messages.some(m=>m.role==='user'))return;
+    return exclusive(async()=>{
+      try{await remove(turn);}
+      catch(error){
+        if(wasDeleted(turn.id))return;
+        if(uncertain(error))throw Error('stage:turn.deleteUnknown');
+        switch(error instanceof Error&&error.message){
+          case 'RUN_CONFLICT':case 'THREAD_EMPTY':case 'OPENING_REQUIRED':throw Error('stage:turn.deleteConflict');
+          case 'THREAD_BUSY':throw Error('stage:turn.deleteBusy');
+          case 'UPDATE_BUSY':throw Error('stage:turn.deleteUpdate');
+          default:throw Error('stage:turn.removeFailed');
+        }
+      }
+    });
+  }
   function regenerate(turn:RunView){
     const input=turn.messages.find(m=>m.role==='user')?.content;
-    const current=()=>r.read().status==='idle'&&r.read().latestRunId===turn.id;
-    if(!input||turn.finishedAt===null||!current())return;
+    if(!input||!current(turn))return;
     return exclusive(async()=>{
       const item={id:crypto.randomUUID(),text:input};
       try{await r.invoke('platform','recovery.save',item);}
       catch{throw Error('stage:turn.backupFailed');}
-      if(!current())return clear(item);
+      if(!current(turn))return clear(item);
       let deleted=false,accepted=false;
       try{
-        await r.invoke('platform','runs.delete',{threadId:turn.threadId});
+        await remove(turn);
         deleted=true;
         update({waiting:true});
         await run(input,()=>{
@@ -77,5 +95,5 @@ export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:
       }
     });
   }
-  return {read:()=>state,exclusive,run,regenerate,restore,clear};
+  return {read:()=>state,exclusive,run,deleteTurn,regenerate,restore,clear};
 }

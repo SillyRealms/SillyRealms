@@ -62,7 +62,7 @@ it('matches role and groups and skips conflicting replacements',()=>{
   expect(matchMessage('hi Bob','user',[rule])).toEqual([]);
 });
 
-it('ignores a late run read, old pagination and duplicate delete after a replacement starts',async()=>{
+it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with %s first, ignoring late reads and events after replacement',async order=>{
   const {state}=await import('./state.js');
   let resolve!:(v:unknown)=>void;
   const promise=new Promise<unknown>(done=>{resolve=done;});
@@ -81,13 +81,34 @@ it('ignores a late run read, old pagination and duplicate delete after a replace
     }});
   store.notify({provider:'platform',event:'run.completed',data:{sessionId:'s',threadId:'main',runId:'r',timestamp:2,model:null,provider:null,tipEntryId:'u',savedMessageIds:['u']}});
   const earlier=store.runtime.earlier();
-  await store.runtime.invoke('platform','runs.delete',{threadId:'main'});
+  const detail=store.details.load({threadId:'main',runId:'r',assistantEntryId:'a',resultEntryId:'tool',toolCallId:'1'},
+    new AbortController().signal);
+  store.notify({provider:'demo/test',event:'run.deleted',data:{sessionId:'s',timestamp:2,payload:deleted}});
+  expect(store.runtime.read().latestRunId).toBe('r');
+  await expect(store.runtime.invoke('platform','runs.delete',{threadId:'main',runId:'wrong'})).rejects.toMatchObject({uncertain:true});
+  expect(store.runtime.read().latestRunId).toBe('r');
+  const seen:unknown[]=[];
+  store.runtime.subscribe(e=>{
+    if(e.event==='run.deleted')seen.push([e.data,store.runtime.read().latestRunId,store.runtime.history().items.length]);
+  });
+  const notify=()=>store.notify({provider:'platform',event:'run.deleted',data:deleted});
+  if(order.startsWith('SSE'))notify();
+  if(order!=='SSE only'){
+    await expect(store.runtime.invoke('platform','runs.delete',{threadId:'main',runId:'r'})).resolves.toEqual(deleted);
+  }
+  expect(seen).toEqual([[deleted,null,0]]);
   expect(store.runtime.read().latestRunId).toBeNull();
   store.notify({provider:'platform',event:'run.created',data:{...data,runId:'new',tipEntryId:'v'}});
-  store.notify({provider:'platform',event:'run.deleted',data:deleted});
+  if(order!=='receipt only'){notify();notify();}
+  expect(seen).toHaveLength(1);
+  const other={...deleted,threadId:'side',deletedRunId:'side-run'};
+  for(let i=0;i<2;i++)store.notify({provider:'platform',event:'run.deleted',data:other});
+  expect(seen).toEqual([[deleted,null,0],[other,'new',1]]);
+  await expect(store.runtime.invoke('platform','runs.delete',{threadId:'side'})).rejects.toMatchObject({uncertain:true});
   store.notify({provider:'platform',event:'run.created',data:data});
   resolve(null);
   await earlier;
+  await expect(detail).rejects.toMatchObject({name:'AbortError'});
   expect(store.runtime.history().items.map(r=>r.id)).toEqual(['new']);
   expect(store.runtime.history().tipEntryId).toBe('v');
   expect(store.runtime.draft().text).toBe('keep');

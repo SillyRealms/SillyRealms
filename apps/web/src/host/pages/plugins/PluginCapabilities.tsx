@@ -25,5 +25,8 @@ export function PluginCapabilities({manifest}:{manifest:PluginItem['manifest']})
     <dd className={styles.capabilities}>
       {visible.map(([,kind,label])=><PluginCapabilityBadge key={kind} kind={kind}>{t(label)}</PluginCapabilityBadge>)}
     </dd>
+    {runtime?.hooks?.includes('run.deleted')&&<>
+      <dt>run.deleted</dt><dd>{t('pluginDeletionScope')}</dd>
+    </>}
   </>;
 }

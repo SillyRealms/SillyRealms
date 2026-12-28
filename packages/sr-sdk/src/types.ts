@@ -2,7 +2,7 @@ import type {Asset,AssetSource,AssetSources,AssetPage} from '@sillyrealms/contra
 import type {Json,JsonObject} from '@sillyrealms/contracts/stage';
 import type {RuntimeConfig} from '@sillyrealms/contracts/session';
 import type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
-import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeletion,RunDataKey,RunDataRow,SessionEventData,SessionEvent,
+import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeleted,RunDataKey,RunDataRow,SessionEventData,SessionEvent,
   PlatformEvent,ProviderEvent,ProviderId,ThreadUsage} from '@sillyrealms/contracts/session-events';
 import type {AgentProgress,TextResult,RunResult} from '@sillyrealms/contracts/stream';
 import type {ImageInput,ImageResult,TtsInput,TtsResult,TtsDescription} from '@sillyrealms/contracts/media';
@@ -52,7 +52,7 @@ export interface SessionView {
     delete(id: string, opts?: ReadOptions): Promise<{ deleted: true }>
   }
   readonly runs: {
-    delete(target: {threadId: string}, opts?: ReadOptions): Promise<RunDeletion>
+    delete(target: {threadId: string, runId?: string}, opts?: ReadOptions): Promise<RunDeleted>
     query(q?: PageQuery & ThreadTarget, opts?: ReadOptions): Promise<RunPage>
     get(runId: string, opts?: ReadOptions & ThreadTarget): Promise<RunView>
   }

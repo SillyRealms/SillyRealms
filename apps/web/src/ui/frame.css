@@ -149,7 +149,7 @@ button,textarea,input{font:inherit}
   @keyframes sr-tool-spin { to { transform: rotate(360deg); } }
 }
 .sr-turn-actions {
-  margin-block-start: 8px; display: flex; align-items: center;
+  margin-block-start: 8px; display: flex; flex-wrap: wrap; align-items: center;
   color: var(--_story-muted); font-size: 12px;
 }
 .sr-turn-actions [role="status"] { margin-inline-start: var(--control-gap, 4px); }
@@ -161,6 +161,9 @@ button,textarea,input{font:inherit}
 .sr-turn-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .sr-turn-actions button:disabled { opacity: .5; cursor: default; }
 .sr-turn-actions button:enabled:hover, .sr-turn-dialog button:hover { background: var(--_story-line); color: var(--_story-text); }
+.sr-turn-actions .sr-turn-delete:enabled:is(:hover, :focus-visible), .sr-turn-dialog[data-panel="delete"] footer button:last-child {
+  color: var(--_story-danger); background: color-mix(in srgb, var(--_story-danger) 12%, transparent);
+}
 .sr-turn-actions button:focus-visible, .sr-turn-dialog :is(button, summary):focus-visible {
   outline: 2px solid var(--_story-focus); outline-offset: 2px;
 }

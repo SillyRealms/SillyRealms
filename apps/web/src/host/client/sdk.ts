@@ -33,7 +33,10 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
     case 'threads.create':return post(threads,input);
     case 'threads.list':return get(threads+query(input));
     case 'threads.get':case 'threads.delete':return client.call(T(methods[method].parse(value).id),method==='threads.get'?'GET':'DELETE',undefined,opts);
-    case 'runs.delete':return client.call(T(methods[method].parse(value).threadId)+'/runs/tail','DELETE',undefined,opts);
+    case 'runs.delete':{
+      const {threadId,runId}=methods[method].parse(value);
+      return client.call(T(threadId)+'/runs/tail'+query({runId}),'DELETE',undefined,opts);
+    }
     case 'contexts.list':case 'contexts.detail':{
       if(ownerKind!=='platform'||caller.scope!=='platform')throw Error('INVALID_CALLER');
       if(method==='contexts.list')return get(T(methods[method].parse(value).threadId)+'/contexts');

@@ -47,7 +47,7 @@
 | GET sessions/:id/threads/:threadId/contexts | 管理查询当前有效注入，返回 threadId、throughEntryId、items 和 providerNames。providerNames 只包含本次列表涉及的 Provider ID 及其当前语言的插件目录名称，找不到插件时回退到 ID。每条含 entryId、runId、timestamp、providerId、key、title，旧来源字段为空 |
 | GET sessions/:id/threads/:threadId/contexts/:entryId | 重新检查当前有效范围，返回 entryId、title、content 和可选 detail。两项查询均拒绝查询参数和组件绑定 |
 | POST sessions/:id/threads/:threadId/runs/:runId/tool-details | 平台阅读器查询一次已提交的调用。传 `{assistantEntryId,resultEntryId,toolCallId}`，返回 `{toolCallId,arguments,content}`。content 只含当时提交的文本块。拒绝组件绑定，记录归属或配对不符返回 404 |
-| DELETE sessions/:id/threads/:threadId/runs/tail | 无查询参数与请求体。返回 [RunDeletion](session-runtime.md#删除尾轮)，只删除该 Thread 的最后一次正式执行 |
+| DELETE sessions/:id/threads/:threadId/runs/tail | 仅允许可选的单个非空 `?runId=<id>`，禁止首尾空白和非空请求体。返回完整 [RunDeleted](session-runtime.md#删除尾轮)。目标与实际尾轮不符时返回 409 RUN_CONFLICT，忙碌时返回 409 THREAD_BUSY 或 UPDATE_BUSY |
 | POST runs/:runId/data/get、/set、/delete | RunData 按来源绑定，传 key、value、version |
 | POST agent/execute、agent/complete | 请求体可带 sessionId。临时执行只读历史。直连只处理调用方的 messages |
 | POST plugins/{完整 ID}/uninstall | 管理端确认后传 `{installationRevision,deleteData}`。前者来自插件列表或安装结果，后者必须是布尔值。返回空对象。内置插件受保护，安装被替换返回 `PLUGIN_UNINSTALL_CONFLICT`，删除私有数据时仍有任务占用返回 `PLUGIN_IN_USE`，两种冲突均为 HTTP 409 |

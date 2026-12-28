@@ -58,7 +58,7 @@ it('replaces only the latest reply using literal text, keeps drafts and records 
   expect(model.requests[2]!.payload.messages.filter(m=>m.role==='user'&&m.content===text)).toHaveLength(1);
   expect(await frame.getByText('去🏠吃饭').count()).toBe(0);
   expect(await draft.textContent()).toBe('下一轮的草稿');
-  expect(requests.filter(r=>r.path===runs+'/tail'&&r.method==='DELETE')).toHaveLength(1);
+  expect(requests.filter(r=>r.path===runs+'/tail?runId='+before.items[0].id&&r.method==='DELETE')).toHaveLength(1);
   await expect.poll(async()=>(await call(session+'/traces')).items.map((v:{executionId:string})=>v.executionId))
     .toEqual([after.items[0].id,before.items[0].id]);
   expect(await page.evaluate(id=>sessionStorage.getItem('sr:recovery:'+id),sessionId)).toBeNull();
@@ -82,6 +82,10 @@ it('regenerates after cancel with no text, provider failure and interrupted outp
   if(process.env.SR_REGEN_SHOTS)await page.screenshot({path:process.env.SR_REGEN_SHOTS+'/mobile.png'});
   for(let i=2;i<=4;i++){
     const first=(await call(runs)).items[0].id;
+    await frame.locator('.sr-turn-delete').click();
+    const remove=frame.getByRole('dialog',{name:'删除本轮？'});
+    await remove.getByRole('button',{name:'取消'}).click();
+    await remove.waitFor({state:'hidden'});
     await action.click();
     await expect.poll(()=>model.requests.length).toBe(i);
     await action.waitFor();
@@ -100,6 +104,11 @@ it('confirms regeneration for a turn with tools, uses the selected preset and ke
   await call(runs,'POST',{input:'go',agentId:'plugin:demo/test#story'});
   await enter(sessionId);
   const action=frame.locator('.sr-turn-actions').getByRole('button',{name:'重新生成'});
+  await frame.locator('.sr-turn-delete').click();
+  const remove=frame.getByRole('dialog',{name:'删除本轮？'});
+  await remove.getByText(/已执行的工具操作仍然有效/).waitFor();
+  await remove.getByRole('button',{name:'取消'}).click();
+  await remove.waitFor({state:'hidden'});
   await action.click();
   const dialog=frame.getByRole('dialog');
   await dialog.getByText('将重新生成本轮叙事和叙事状态。',{exact:true}).waitFor();
@@ -184,7 +193,7 @@ it('does not delete without a saved copy, handles a busy thread and refills an e
   await frame.getByText(/无法备份原文/).waitFor();
   expect(requests.some(r=>r.method==='DELETE')).toBe(false);
   const refused={status:409,headers:{'Access-Control-Allow-Origin':'*'},json:{success:false,errorCode:'THREAD_BUSY'}};
-  await page.route('**'+runs+'/tail',route=>route.fulfill(refused),{times:1});
+  await page.route('**'+runs+'/tail?runId=*',route=>route.fulfill(refused),{times:1});
   await action.click();
   await frame.getByText(/删除失败/).waitFor();
   expect((await call(runs)).items[0].id).toBe(runId);

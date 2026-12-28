@@ -33,6 +33,7 @@ it('blocks duplicate regeneration and normal submission until completion and cle
   await task;
   expect(methods()).toEqual(['recovery.save','runs.delete','agent.run','recovery.clear']);
   expect(errors).toEqual([Error('after admission')]);
+  expect(calls[1]!.input).toEqual({threadId:'main',runId:'r'});
   expect(calls[2]!.input).toEqual({threadId:'main',input:text});
   expect(calls[3]!.input).toEqual({id:(calls[0]!.input as {id:string}).id});
   expect(draft()).toBe('unsent');
@@ -59,4 +60,23 @@ it('escapes leading slashes after explicit rejection, but never fills on uncerta
     expect(s.draft()).toBe('');
     expect(s.submit.read().recoveries).toMatchObject([{text,uncertain:true}]);
   }
+});
+
+it('holds a single targeted deletion without backup, resubmission or draft mutation',async()=>{
+  const s=stage(async()=>{},'unsent');
+  await s.submit.deleteTurn({...turn,id:'stale'});
+  await s.submit.deleteTurn({...turn,messages:[]});
+  const task=s.submit.deleteTurn(turn);
+  expect(s.submit.read()).toEqual({busy:true,waiting:false,recoveries:[]});
+  await Promise.all([task,s.submit.deleteTurn(turn),s.submit.regenerate(turn)]);
+  expect(s.calls).toEqual([{method:'runs.delete',input:{threadId:'main',runId:'r'}}]);
+  expect(s.draft()).toBe('unsent');
+  expect(s.submit.read()).toEqual({busy:false,waiting:false,recoveries:[]});
+});
+it.each(['RUN_CONFLICT','THREAD_BUSY','UPDATE_BUSY','lost'])('never retries deletion on %s',async code=>{
+  const s=stage(async()=>{throw Object.assign(Error(code),{uncertain:code==='lost'});});
+  await s.submit.deleteTurn(turn);
+  expect(s.methods()).toEqual(['runs.delete']);
+  expect(s.errors).toHaveLength(1);
+  expect(s.submit.read().busy).toBe(false);
 });

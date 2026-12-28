@@ -1,4 +1,4 @@
-import type {RunCompletedContext,RunCompletedInput} from '@sillyrealms/contracts/hooks';
+import type {RunDeletedInput,RunCompletedContext,RunCompletedInput} from '@sillyrealms/contracts/hooks';
 import type {Span} from '@sillyrealms/contracts/observation';
 import type {RunDataReader,RunDataWriter} from '../threads/index.js';
 import type {Target} from '@sillyrealms/contracts/session';
@@ -16,6 +16,7 @@ export type Binding = Readonly<{
   variablesRunData?: RunDataReader | RunDataWriter
   runData?: RunDataReader | RunDataWriter
 }>
+export type DeletedHook=(input:RunDeletedInput,signal:AbortSignal)=>unknown;
 export type CompletedHook=(input:RunCompletedInput,ctx:Readonly<Omit<RunCompletedContext,'runData'|'signal'|'pluginData'> & {
   runData:RunDataWriter;signal:AbortSignal;span?:Span;
 }>)=>unknown;

@@ -1,14 +1,14 @@
 import {z} from 'zod';
 import {createScript} from '../../infra/script/index.js';
 import type {Host,Package} from '../plugins/index.js';
-import type {Source,LifecycleHooks,HostHookContext} from '../session-runtime/extension.js';
-import {hookPorts} from './ports.js';
+import type {Source,LifecycleHooks,DeletedHook,HostHookContext} from '../session-runtime/extension.js';
+import {hookPorts,ports} from './ports.js';
 import {source} from './provider.js';
 
 type Registry={
   hasExtension(id:string):boolean;
   extensionInUse(id:string):boolean;
-  prepareRegistration(id:string,hooks:{hooks?:LifecycleHooks;source?:Source;participant?:{id:string;name:string;version:string}},replacing:boolean):()=>()=>Promise<void>;
+  prepareRegistration(id:string,hooks:{hooks?:LifecycleHooks;deleted?:DeletedHook;source?:Source;participant?:{id:string;name:string;version:string}},replacing:boolean):()=>()=>Promise<void>;
 };
 const keys=z.array(z.string());
 const signature=z.strictObject({provider:keys,tools:keys,hooks:keys});
@@ -44,10 +44,11 @@ export function createPluginRuntime(registry:Registry,installPreset:Host['instal
     prepareAttachment(bundle,data,instance){
       const {id,runtime,ui,name,version}=bundle.manifest;
       if(!runtime&&!ui&&!bundle.skills.length)return;
-      const notifications=runtime?.hooks?.filter(key=>key!=='run.completed');
+      const notifications=runtime?.hooks?.filter(key=>key!=='run.completed'&&key!=='run.deleted');
+      const deleted=runtime?.hooks?.includes('run.deleted');
       const completed=runtime?.hooks?.includes('run.completed');
       const worker=runtime?.provider||completed?createScript(bundle.script!):undefined;
-      const observer=notifications?.length?createScript(bundle.script!):undefined;
+      const observer=notifications?.length||deleted?createScript(bundle.script!):undefined;
       const hooks:LifecycleHooks={};
       for(const key of notifications??[]){
         const handle:NonNullable<LifecycleHooks[typeof key]>=(input:unknown,ctx:HostHookContext)=>
@@ -56,7 +57,9 @@ export function createPluginRuntime(registry:Registry,installPreset:Host['instal
         Object.assign(hooks,{[key]:handle});
       }
       const register=registry.prepareRegistration(id,{
-        ...observer&&{hooks},...(observer||completed)&&{participant:{id,name,version}},
+        ...deleted&&{deleted:(input,signal)=>observer!.call({path:['hooks','run.deleted'],args:[input],signal,
+          context:{sessionId:input.sessionId},strictPortArgs:true,ports:ports(data,undefined,true,signal)})},
+        ...notifications?.length&&{hooks},...(observer||completed)&&{participant:{id,name,version}},
         source:source(bundle,worker,data,instance)
       },owned.has(id));
       return ()=>{

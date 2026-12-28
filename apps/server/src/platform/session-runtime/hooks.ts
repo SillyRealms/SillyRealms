@@ -1,7 +1,8 @@
 import type {Target} from '@sillyrealms/contracts/session';
 import {scheduler} from '../skills/index.js';
 import type {Observation,Participant} from '@sillyrealms/contracts/observation';
-import type {HookInputs,LifecycleHooks,Source} from './extension.js';
+import type {deletionTasks} from './run-deleted.js';
+import type {DeletedHook,HookInputs,LifecycleHooks,Source} from './extension.js';
 import type {WriteLease} from '../threads/index.js';
 import type {ExecutionHooks} from '../agent/hooks.js';
 import {bindHookEvents,type PublishProvider} from './provider-events.js';
@@ -43,6 +44,13 @@ export function registry(publish?:PublishProvider,drain?:(signal:AbortSignal)=>P
   type Instance=Extension & {id:string;tools:ReadonlySet<string>;abort:AbortController;users:number;idle?:()=>void};
   const entries=new Map<string,Instance>();
   const live=new Set<Instance>();
+  const deletions=new Set<Instance>();
+  function notifyDeleted(input:HookInputs['run.deleted'],dispatch:ReturnType<typeof deletionTasks>['dispatch']){
+    for(const instance of deletions){
+      try{dispatch(instance.id,instance.abort.signal,instance.deleted!,input);}
+      catch{console.error({code:'HOOK_UNAVAILABLE',id:instance.id,name:'run.deleted'});}
+    }
+  }
   function release(instance:Instance){
     if(--instance.users===0)instance.idle?.();
   }
@@ -52,7 +60,7 @@ export function registry(publish?:PublishProvider,drain?:(signal:AbortSignal)=>P
     instance.abort.abort();
     live.delete(instance);
   }
-  type Extension={source?:Source;participant?:Participant;hooks?:LifecycleHooks};
+  type Extension={source?:Source;participant?:Participant;hooks?:LifecycleHooks;deleted?:DeletedHook};
   function prepareRegistration(id:string,extension:Extension,replacing:boolean){
     const tools=new Set(extension.source?.tools.map(t=>t.name));
     if(!id||id.trim()!==id||['platform','__proto__','constructor','prototype'].includes(id)||entries.has(id)!==replacing||
@@ -63,10 +71,12 @@ export function registry(publish?:PublishProvider,drain?:(signal:AbortSignal)=>P
       const previous=entries.get(id);
       entries.set(id,instance);
       live.add(instance);
-      if(previous)void retire(previous);
+      if(previous){deletions.delete(previous);void retire(previous);}
+      if(instance.deleted)deletions.add(instance);
       return async()=>{
         if(entries.get(id)!==instance)return;
         entries.delete(id);
+        deletions.delete(instance);
         await retire(instance);
       };
     };
@@ -138,8 +148,9 @@ export function registry(publish?:PublishProvider,drain?:(signal:AbortSignal)=>P
   function close(){
     for(const instance of live)instance.abort.abort();
     entries.clear();
+    deletions.clear();
   }
-  return {schedule:scheduler(),register,prepareRegistration,acquire,inUse,close,lookup:(id:string)=>entries.get(id),sources:()=>[...entries.values()].flatMap(e=>e.source??[])};
+  return {schedule:scheduler(),notifyDeleted,register,prepareRegistration,acquire,inUse,close,lookup:(id:string)=>entries.get(id),sources:()=>[...entries.values()].flatMap(e=>e.source??[])};
 }
 export type Registry=ReturnType<typeof registry>;
 export type Identity={executionId:string;agentId:string;threadId:string;sessionId:string};

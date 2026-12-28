@@ -63,3 +63,23 @@ it('hides the field for native and skill-only plugins, and shows one tag for a h
   }
   expect(errors).toEqual([]);
 },20000);
+
+it('discloses global deletion metadata before installation and in plugin details',async()=>{
+  const {page,webOrigin}=await browser([]);
+  await page.goto(webOrigin+'/#/plugins');
+  await page.getByRole('button',{name:'安装插件',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'本地 ZIP'}).click();
+  const id='demo/cleanup';
+  const buffer=await pack({id,name:'Cleanup',specVersion:'0.1',version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.deleted']}},'({hooks:{"run.deleted"(){}}})');
+  await dialog.locator('input[type=file]').setInputFiles({name:'events.zip',mimeType:'application/zip',buffer});
+  await dialog.getByRole('button',{name:'下一步'}).click();
+  const scope=/所有会话和对话.*私有对话.*不含消息正文/;
+  await dialog.getByText(scope).waitFor();
+  await dialog.getByRole('button',{name:'确认安装'}).click();
+  await dialog.waitFor({state:'hidden'});
+  await page.goto(webOrigin+'/#/plugins/'+id);
+  await page.getByText(scope).waitFor();
+  expect(await page.locator('dd [data-kind]').allTextContents()).toEqual(['Hook']);
+},20000);

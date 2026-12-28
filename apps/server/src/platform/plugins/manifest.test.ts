@@ -24,6 +24,10 @@ it('declares the exact completed hook key only once in protocol 0.1',()=>{
   expect(parse('run.completed').runtime?.hooks).toEqual(['run.completed']);
   for(const key of ['run/completed','RunCompleted','run.completed\n'])expect(()=>parse(key)).toThrow();
   expect(()=>parse('run.completed','run.completed')).toThrow();
+  expect(parse('run.deleted').runtime?.hooks).toEqual(['run.deleted']);
+  expect(parse('run.deleted','run.completed').runtime?.hooks).toEqual(['run.deleted','run.completed']);
+  expect(()=>parse('run.deleted','run.deleted')).toThrow();
+  expect(()=>parse('RunDeleted')).toThrow();
 });
 
 it('enforces the protocol type, SemVer identifiers, host boundaries and precedence without rounding',()=>{

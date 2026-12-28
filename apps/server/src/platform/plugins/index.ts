@@ -265,6 +265,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
   }
   function extensions(){
     return catalog??=[...items.keys()].sort().map(id=>extension(id)!)
+      .map(entry=>({...entry,hooks:entry.hooks.filter(name=>name!=='run.deleted')}))
       .filter(p=>p.failed||p.variables.length||p.context||p.tools.length||p.skills.length||p.hooks.length);
   }
   async function preinstall(item:Preinstallation){

@@ -1,6 +1,10 @@
 /** Platform-owned text used by the isolated stage and world previews. Author content stays literal. */
 export const stageZh = {
   turn: {
+    remove: '删除本轮', deleteTitle: '删除本轮？',
+    deleteConfirmation: '将永久删除本轮输入、回复和轮次状态。此操作无法撤销，已执行的工具操作仍然有效。',
+    deleteUnknown: '删除结果未确认，请重新打开会话核对。', deleteConflict: '只能删除最后一轮，请核对所选内容。',
+    deleteBusy: '当前对话正在执行任务，请稍后再试。', deleteUpdate: '应用正在升级，暂时无法删除。', removeFailed: '无法删除本轮，请检查会话和访问权限。',
     regenerate: '重新生成', regenerateConfirmation: '将重新生成本轮叙事和叙事状态。',
     retrieve: '取回上一条输入', saved: '已保留上一条输入，当前草稿未更改。', dismiss: '丢弃恢复备份',
     uncertain: '提交结果未确认，请先核对历史。不会自动重发。',
@@ -137,6 +141,10 @@ type Translated<T> = {[K in keyof T]: T[K] extends string ? string : Translated<
 
 export const stageEn: Translated<typeof stageZh> = {
   turn: {
+    remove: 'Delete turn', deleteTitle: 'Delete this turn?',
+    deleteConfirmation: 'This permanently deletes the input, response and state for this turn. It cannot be undone. Tool actions already performed will still take effect.',
+    deleteUnknown: 'Deletion unconfirmed. Reopen the session to check.', deleteConflict: 'Only the last turn can be deleted. Check your selection.',
+    deleteBusy: 'This thread is busy. Try again later.', deleteUpdate: 'Wait for the app update to finish.', removeFailed: 'Could not delete this turn. Check the session and your access.',
     regenerate: 'Regenerate', regenerateConfirmation: 'This will regenerate the narrative and narrative state for this turn.',
     retrieve: 'Retrieve previous input', saved: 'Your previous input is saved. Your draft is unchanged.', dismiss: 'Discard recovery copy',
     uncertain: 'Check the conversation before resending. Nothing will be sent automatically.',
@@ -282,6 +290,10 @@ export const stageEn: Translated<typeof stageZh> = {
 
 export const stageJa: Translated<typeof stageZh> = {
   turn: {
+    remove: 'このターンを削除', deleteTitle: 'このターンを削除しますか？',
+    deleteConfirmation: 'このターンの入力、返信、状態を完全に削除します。この操作は取り消せません。実行済みのツールの効果は残ります。',
+    deleteUnknown: '削除結果を確認できません。セッションを開き直して確認してください。', deleteConflict: '最後のターンのみ削除できます。選択内容を確認してください。',
+    deleteBusy: '処理中です。しばらくしてから再試行してください。', deleteUpdate: '更新中は削除できません。', removeFailed: '削除できません。セッションとアクセス権を確認してください。',
     regenerate: '再生成', regenerateConfirmation: 'このターンの物語とその状態を再生成します。',
     retrieve: '前の入力を取り戻す', saved: '前の入力を保存しました。下書きは変更されていません。', dismiss: 'バックアップを破棄',
     uncertain: '送信結果が不明です。履歴を確認してください。自動再送は行いません。',

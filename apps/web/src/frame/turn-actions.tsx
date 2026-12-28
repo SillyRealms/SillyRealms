@@ -7,7 +7,7 @@ import type {RunView as Run} from '@sillyrealms/contracts/session-events';
 export type TurnPanel =
   | { kind: 'copy'; text: string }
   | { kind: 'recovery'; text: string }
-  | { kind: 'regenerate'; confirm: () => void };
+  | { kind: 'regenerate' | 'delete'; runId: string; confirm: () => void };
 
 // Sandboxed stages can support a user-initiated copy event even without the async clipboard API.
 export function copyWithEvent(text: string) {
@@ -28,9 +28,9 @@ export function copyWithEvent(text: string) {
   }
 }
 
-export function TurnActions({ run, latest, open, regenerate, disabled }: {
+export function TurnActions({ run, latest, open, regenerate, deleteTurn, disabled }: {
   latest: boolean;
-  regenerate?: () => void; disabled: boolean;
+  regenerate?: () => void; deleteTurn?: () => void; disabled: boolean;
   run: Extract<Run, { finishedAt: number }>;
   open: (panel: TurnPanel) => void;
 }) {
@@ -61,10 +61,14 @@ export function TurnActions({ run, latest, open, regenerate, disabled }: {
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>
     </button>
     {regenerate&&<button type="button" aria-label={t('turn.regenerate')} title={t('turn.regenerate')} disabled={disabled}
-      onClick={()=>run.tools.length?open({kind:'regenerate',confirm:regenerate}):regenerate()}>
+      onClick={()=>run.tools.length?open({kind:'regenerate',runId:run.id,confirm:regenerate}):regenerate()}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
     </button>}
     {latest&&<><StoryAfterToggle/><StoryRunAsideToggle/></>}
+    {deleteTurn&&<button type="button" className="sr-turn-delete" aria-label={t('turn.remove')} title={t('turn.remove')} disabled={disabled}
+      onClick={()=>open({kind:'delete',runId:run.id,confirm:deleteTurn})}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg>
+    </button>}
     <span role="status">{copied ? t('turn.copied') : ''}</span>
   </div>;
 }

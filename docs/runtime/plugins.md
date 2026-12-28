@@ -14,7 +14,7 @@ QuickJS 服务端脚本由宿主传入 ctx。变量、上下文和临时工具�
 
 ## Hook 发布会话事件
 
-只声明 `runtime.hooks` 的插件也可以发布。生命周期 Hook 异步执行，有会话时提供 `ctx.events`，无会话时省略 `sessionId` 和 `events`。变量、上下文、工具和组件没有发布入口。在回调结束前等待自己的发送操作。
+只有删除订阅的插件没有发布入口。执行类 Hook 异步执行，有会话时提供 `ctx.events`，无会话时省略 `sessionId` 和 `events`。变量、上下文、工具和组件没有发布入口。在回调结束前等待自己的发送操作。
 
 ```ts
 const hooks = {
@@ -114,7 +114,7 @@ key 不能留首尾空白。title 和 content 必须包含非空白文字。deta
 
 ## Hook 中的数据读写
 
-当前清单中每个生命周期 Hook 都获得两组异步方法。只声明 hooks 的插件也能使用，每次调用传一个对象。宿主按登记的插件 ID 隔离两种存储，禁止指定其他插件或其他轮次作为写入目标。
+执行类 Hook 获得两组异步方法。删除 Hook 只获得 pluginData。只声明 hooks 的插件也能使用，每次调用传一个对象。宿主按登记的插件 ID 隔离两种存储，禁止指定其他插件或其他轮次作为写入目标。
 
 | 入口 | 方法 | 生效范围 |
 | --- | --- | --- |
@@ -141,6 +141,28 @@ async function Stop(input, ctx) {
 ```
 
 两次写入独立提交。示例中的插件记录按轮次 ID 命名，删除轮次不会自动删除这份 PluginData。只需要随轮次清理的数据使用 RunData 即可。
+
+## 删除事件 Hook
+
+在 `runtime.hooks` 声明 `"run.deleted"` 并导出同名函数。全局启用后，插件可收到所有会话、所有 Thread（包括私有对话）的正式尾轮删除通知。无需打开页面、选中插件或配置模型。重新生成删除原轮也会通知。删除整个对话或会话不逐轮通知。安装预览和详情展示此范围，预设不提供删除通知开关。
+
+```js
+({
+  hooks: {
+    async 'run.deleted'({sessionId, threadId, deletedRunId}, {pluginData}) {
+      const key = {scope: 'run-index', scopeId: sessionId, key: deletedRunId}
+      const row = await pluginData.get(key)
+      if (row && row.value.threadId === threadId) {
+        await pluginData.delete({...key, ifMatch: {id: row.id, version: row.version}})
+      }
+    }
+  }
+})
+```
+
+输入是冻结的 [RunDeleted](session-runtime.md#删除尾轮)。回调可能晚于下一轮开始，按 deletedRunId 清理。上下文只有 sessionId、signal 和本插件可读写的 pluginData。无法访问正文、历史、runData、events 或 agent。原轮 RunData 已级联清除，迟到的写入会失败。插件私有数据独立保留。更新关联行时传 ifMatch，避免旧任务无条件写入重新创建记录。
+
+最外层事务提交后，每个已登记实例最多分派一次。停用期间不补发，替换后不转交新实例。删除通知复用普通通知队列，每实例最多 16 个待完成删除任务，含排队限时 10 秒。超时、饱和或失败不影响删除和后续生成。完成回调单独计数。后台任务占用参与退役、带数据卸载保护、关服取消与升级前的两次忙碌检查。
 
 ## 完成事件 Hook
 

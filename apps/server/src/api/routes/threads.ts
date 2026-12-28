@@ -33,8 +33,11 @@ export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typ
   api.delete(T+'/runs/tail',async c=>{
     const t=await ref(c);
     if(c.req.header('X-SR-Binding')!==undefined)bindings.read(c,t.sessionId);
-    if(new URL(c.req.url).search||c.req.raw.body&&(await c.req.arrayBuffer()).byteLength)throw Error('INVALID_REQUEST');
-    return ok(platform.deleteTail(t.sessionId,t.threadId));
+    const params=new URL(c.req.url).searchParams;
+    const runId=params.get('runId')??undefined;
+    if(params.size&&(params.size!==1||!runId||runId.trim()!==runId)||
+      c.req.raw.body&&(await c.req.arrayBuffer()).byteLength)throw Error('INVALID_REQUEST');
+    return ok(platform.deleteTail(t.sessionId,t.threadId,runId));
   });
   api.get(T+'/runs',async c=>ok(threads.showPage(await ref(c),page(c))));
   api.post(R+'/tool-details',async c=>{

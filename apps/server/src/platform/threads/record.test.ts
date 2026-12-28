@@ -161,6 +161,7 @@ it('deletes one formal tail atomically including summaries, tools and private ru
   expect(()=>s.deleteTail(t)).toThrow('THREAD_EMPTY');
   const held=lease(s);
   expect(()=>s.deleteTail(t)).toThrow('THREAD_BUSY');
+  expect(()=>s.deleteTail(t,'wrong')).toThrow('THREAD_BUSY');
   held.release();
   const previous=start(s,'prior');
   const context={inputTokens:100,maxContextTokens:900,maxOutputTokens:64};
@@ -179,13 +180,18 @@ it('deletes one formal tail atomically including summaries, tools and private ru
   s.runData(t,'r','p').set('k',true);
   expect(s.markStopping(t,'r')).toBe(true);
   expect(()=>s.deleteTail(t)).toThrow('THREAD_BUSY');
+  expect(()=>s.deleteTail(t,'wrong')).toThrow('THREAD_BUSY');
   l.record.settle({...outcome,status:'stopped',stopReason:'cancelled'});
   l.release();
   const before=s.showPage(t);
   expect(()=>db.transaction(()=>{s.deleteTail(t);throw Error('touch failed');})).toThrow('touch failed');
   expect(s.showPage(t)).toEqual(before);
   expect(s.runData(t,'r','p').get('k')?.value).toBe(true);
-  expect(s.deleteTail(t)).toEqual({threadId:'main',deletedRunId:'r',latestRunId:'prior',tipEntryId:tip.entryId});
+  for(const id of ['prior','missing']){
+    expect(()=>s.deleteTail(t,id)).toThrow('RUN_CONFLICT');
+    expect(s.showPage(t)).toEqual(before);
+  }
+  expect(s.deleteTail(t,'r')).toEqual({threadId:'main',deletedRunId:'r',latestRunId:'prior',tipEntryId:tip.entryId});
   expect(s.tip(t)).toEqual(tip);
   expect(s.displayUsage(t).latestContext).toEqual(context);
   expect(s.usage(t).total.totalTokens).toBe(20);

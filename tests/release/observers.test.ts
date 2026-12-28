@@ -41,7 +41,8 @@ it('matches omitted and explicit main across acceptance, model binding, notifica
     const {runtime,thread,target,open,events,requests,order,add,script}=await environment();
     add();script.push('t1_demo_p1');
     const calls:string[]=[];
-    const on=(name:keyof HookInputs)=>(input:HookInputs[keyof HookInputs],ctx:object)=>{
+    type ExecutionHook=Exclude<keyof HookInputs,'run.deleted'>;
+    const on=(name:ExecutionHook)=>(input:HookInputs[ExecutionHook],ctx:object)=>{
       calls.push([name,input.threadId,input.agentId,'agent' in ctx].join('/'));
       return {deny:true};
     };

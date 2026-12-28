@@ -1,5 +1,5 @@
 import type {Runtime,Live} from '@sillyrealms/sdk/runtime';
-import type {Boot,StageUpdate,Method,Controls} from '@sillyrealms/contracts/frame';
+import {methods,type Boot,type StageUpdate,type Method,type Controls} from '@sillyrealms/contracts/frame';
 import {readSessionEvent,readPlatformEvent,type PlatformEvent,type SessionEvent,type RunPage,type RunDeletion,type RunView} from '@sillyrealms/contracts/session-events';
 import type {connect} from './channel.js';
 import {toolDetails} from './tool-detail.js';
@@ -61,12 +61,15 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     pending.set(id,task);
   }
   function removed(d:RunDeletion){
-    if(d.threadId!=='main'||deleted.has(d.deletedRunId))return;
-    deleted.add(d.deletedRunId);
+    if(d.threadId!=='main')return;
     details.clear(d.deletedRunId);
     const before=page;
     page=removeRun(page,d);
-    if(latest===d.deletedRunId)latest=d.latestRunId;
+    const wasLatest=latest===d.deletedRunId;
+    if(wasLatest){
+      latest=d.latestRunId;
+      if(page===before)page={...page,tipEntryId:d.tipEntryId};
+    }
     if(page!==before){
       sync();history.emit();
       if(!page.items.length&&page.hasMore)void runtime.earlier().catch(report);
@@ -81,6 +84,8 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   function applyPlatform(e:PlatformEvent,request:boolean){
     if(!surface)return;
     if(e.event==='run.deleted'){
+      if(deleted.has(e.data.deletedRunId))return;
+      deleted.add(e.data.deletedRunId);
       removed(e.data);
       events.emit(e);
       return;
@@ -98,9 +103,19 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   }
   const runtime:Runtime={
     async invoke<T>(scope:string,method:Method,input:unknown,options?:Controls<AbortSignal>):Promise<T>{
-      const result=await channel.invoke<T>(scope,method,input,options);
-      if(method==='runs.delete')removed(result as RunDeletion);
-      return result;
+      if(method!=='runs.delete')return channel.invoke<T>(scope,method,input,options);
+      const target=methods[method].parse(input);
+      const result=await channel.invoke(scope,method,target,options);
+      try{
+        if(!surface)throw Error('EVENT_TARGET');
+        const event=immutable(readPlatformEvent('run.deleted',result,surface.view.sessionId));
+        if(event.event!=='run.deleted'||event.data.threadId!==target.threadId||
+          target.runId!==undefined&&event.data.deletedRunId!==target.runId)throw Error('EVENT_TARGET');
+        applyPlatform(event,true);
+        return event.data as T;
+      }catch{
+        throw Object.assign(Error('INVALID_DELETE_RECEIPT'),{uncertain:true});
+      }
     },
     api:boot.api,locale:boot.locale,read:()=>data,watch:live.subscribe,subscribe:events.subscribe,
     register:registry.register,report,uiWatch:ui.subscribe,
@@ -133,7 +148,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     composer.emit();
   },(name,value)=>{
     if(surface)applyPlatform(immutable(readPlatformEvent(name,value,surface.view.sessionId)),true);
-  });
+  },id=>deleted.has(id));
   sync();
   return {runtime,submit,notify,details,anchor:(rect:{x:number;y:number;width:number;height:number}|null)=>channel.send({type:'composer.anchor',rect}),changes:composer.subscribe,commands:registry.read,prediction:()=>prediction?.text,
     error:errors.subscribe,disconnect(){details.clear();online=false;sync();},update(stage:StageUpdate){

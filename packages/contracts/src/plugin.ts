@@ -1,7 +1,7 @@
 import type {Json,ComponentDeclaration,SlotDeclaration,MessageRule} from './stage.js';
 import type {HookInputs} from './hooks.js';
 export const hookNames=['UserPromptSubmit','RunAccepted','MessageCommitted','PreCompact','PostCompact',
-  'PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','Interrupt','Stop','run.completed'] as const satisfies readonly (keyof HookInputs)[];
+  'PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','Interrupt','Stop','run.completed','run.deleted'] as const satisfies readonly (keyof HookInputs)[];
 export const pluginSpec="0.1";
 export type PluginSource='builtin'|'github'|'local';
 export type PluginTranslations=Partial<Record<'zh-CN'|'en'|'ja',{

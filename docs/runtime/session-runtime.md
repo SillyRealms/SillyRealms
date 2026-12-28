@@ -56,11 +56,11 @@ Provider 读取受理前固定的 Thread 窗口。Agent 排除撤销的来源后
 
 ## 删除尾轮
 
-会话授权和来源校验通过后，Session Runtime 在同一个事务中调用 Threads.deleteTail 并更新会话活动时间。Threads 检查目标存在、没有写入凭证和活动任务，通过 Thread 顺序索引读取最后一个 Run。空对话、开场白、未结束的执行均拒绝删除。只删除最后一轮，不向前寻找其他轮次。
+会话授权和来源校验通过后，Session Runtime 在同一个事务中调用 Threads.deleteTail 并更新会话活动时间。Threads 检查目标存在、没有写入凭证和活动任务，通过 Thread 顺序索引读取最后一个 Run。空对话、开场白、未结束的执行均拒绝删除。传入 runId 时必须与已结束的实际尾轮一致。只删除正式尾轮，不向前寻找其他轮次。
 
-Run 的删除级联清除本轮全部 Entry 和 RunData，同时移除其检查点。更新 Thread 活动时间，保留累计用量。上下文用量、有效摘要和历史窗口从剩余记录读取。世界状态、插件私有数据和观测记录独立保留。
+Run 的删除级联清除本轮全部 Entry 和 RunData，同时移除其检查点。更新 Thread 活动时间，保留累计用量。上下文用量、有效摘要和历史窗口从剩余记录读取。世界的轮次快照随 RunData 清除。全局及会话状态、插件私有数据和观测记录独立保留。
 
-返回的 `RunDeletion` 含 threadId、deletedRunId、latestRunId 和 tipEntryId。对话删空时末两项为 null。提交成功后才发布 `run.deleted`，事件在返回字段之外包含 sessionId 和 timestamp。失败回滚且不发布。删除本身不调用模型，不产生 Agent 观测。后续正式执行按当前配置分配新的 executionId。
+Session Runtime 在事务中生成完整的 `RunDeleted`，含 sessionId、threadId、deletedRunId、timestamp、latestRunId 和 tipEntryId。对话删空时末两项为 null。最外层提交后，HTTP 回执、平台 `run.deleted` 和[删除 Hook](plugins.md#删除事件-hook) 使用相同的字段和服务端时间戳。回滚时不发布也不登记后台任务。删除本身不调用模型，不产生 Agent 观测。后续正式执行按当前配置分配新的 executionId。
 
 ## 技能选择与预算
 

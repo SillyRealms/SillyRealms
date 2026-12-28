@@ -1,7 +1,7 @@
 import {TurnActions,type TurnPanel} from './turn-actions.js';
 import {ToolDetailDialog} from './tool-detail-dialog.js';
 import {TurnDialog} from './copy-dialog.js';
-import {useState,useSyncExternalStore} from 'react';
+import {useEffect,useState,useSyncExternalStore} from 'react';
 import type {RunView} from '@sillyrealms/contracts/session-events';
 import '../ui/styles/tokens.css';
 import '../ui/styles/buttons.css';
@@ -104,7 +104,11 @@ function Actions({run,store}:{run:RunView;store:State}){
   const latest=latestRunId===run.id;
   const eligible=latest&&run.messages.some(m=>m.role==='user');
   const [panel,open]=useState<TurnPanel|null>(null);
+  const disabled=busy||status!=='idle';
+  const stale=(panel?.kind==='delete'||panel?.kind==='regenerate')&&
+    (disabled||!eligible||run.finishedAt===null||panel.runId!==run.id);
+  useEffect(()=>{if(stale)open(null);},[stale]);
   if(run.finishedAt===null)return null;
-  return <><TurnActions run={run} latest={latest} open={open} disabled={busy||status!=='idle'}
-    {...eligible&&{regenerate:()=>void store.submit.regenerate(run)}}/>{panel&&<TurnDialog panel={panel} close={()=>open(null)}/>}</>;
+  return <><TurnActions run={run} latest={latest} open={open} disabled={disabled}
+    {...eligible&&{regenerate:()=>void store.submit.regenerate(run),deleteTurn:()=>void store.submit.deleteTurn(run)}}/>{panel&&!stale&&<TurnDialog panel={panel} close={()=>open(null)}/>}</>;
 }
