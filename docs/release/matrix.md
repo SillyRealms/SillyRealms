@@ -29,7 +29,7 @@
 | `pnpm exec vitest run tests/baseline/worlds.test.ts` | 驾驶世界通过。未设置 SR_TEST_WORLDS，跳过 1 项外部客栈样本 |
 | `pnpm license:check` | 本地通过。[授权记录](../../distribution/rights.json)中标准叙事模板、驾驶世界及行动建议新版摘要待确认，暂不满足公开发行条件 |
 
-本轮未使用真实模型和媒体服务，未进行 Android 真机验证、签名安装或主应用发布。协议与实测范围见[任务清单](../../plan/plugin-extensions/tasks.md#交付证据)。
+本轮未使用真实模型和媒体服务，未进行 Android 真机验证、签名安装或主应用发布。现行协议见[插件](../runtime/plugins.md)、[预设](../runtime/models-and-agents.md)和[世界能力](../runtime/world-capabilities.md)。
 
 ### 世界状态稀疏读取
 
