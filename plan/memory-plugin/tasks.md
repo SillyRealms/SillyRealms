@@ -1,5 +1,7 @@
 # 记忆插件首版实施清单
 
+> **旧稿，已并入「状态与记忆」**　以下内容仅保留设计沿革，不再单独实施。以[合并方案](../world-evolution/design.md)、[任务清单](../world-evolution/tasks.md)和[通用 SDK 评审](../world-evolution/sdk-review.md)为准。
+
 2026-12-29 · 待评审 · [技术方案](design.md)
 
 实施目标是可独立构建、导入和验证的 `sillyrealms/memory` 0.1.0 插件。下文路径均相对拟建的 `plugins/memory/`。当前仅交付计划，所有实施项均未开始。不得为通过验收修改平台、内置预设、世界资料格式或发行资源。宿主只通过公开安装、设置、会话及观测入口验证。
