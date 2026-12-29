@@ -7,7 +7,7 @@ import {hasPrivateData,privateData} from './data.js';
 import {join} from 'node:path';
 import {mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
 
-it('writes capability preferences independently and clears the entire origin on local replacement',async()=>{
+it('only writes package enablement and clears the entire origin on local replacement',async()=>{
   const dir=await createScratch(),db=openDatabase(dir);
   onTestFinished(async()=>{db.close();await dir.dispose();});
   db.exec(schema);
@@ -21,12 +21,12 @@ it('writes capability preferences independently and clears the entire origin on 
   expect(()=>records.put(id,'1.2.0','local',true,github)).toThrow('PLUGIN_ORIGIN_CONFLICT');
   expect(()=>records.put(id,'1.2.0','github',true,{...github,repository:'other/memory'})).toThrow('GITHUB_PLUGIN_ID_MISMATCH');
   records.put(id,'1.2.0','github',true,github);
-  statements.length=0;
-  records.saveDisabled(id,[{kind:'variables'}]);
+  const reserved=()=>db.prepare('SELECT disabled_capabilities AS value FROM plugins WHERE id=?').get(id)!.value;
+  expect(reserved()).toBe('[]');
+  const original='[{"kind":"tools","name":"unused"}]';
+  db.prepare('UPDATE plugins SET disabled_capabilities=? WHERE id=?').run(original,id);
   records.enable(id,false);
-  expect(statements).toEqual(['UPDATE plugins SET disabled_capabilities=? WHERE id=? AND enabled=1 AND deleted=0',
-    'UPDATE plugins SET enabled=? WHERE id=? AND deleted=0']);
-  expect(records.list()[0]?.disabled).toEqual([{kind:'variables'}]);
+  expect(records.list()[0]).not.toHaveProperty('disabled');
   const read=()=>db.prepare('SELECT enabled,version,source,metadata FROM plugins WHERE id=?').get(id)!;
   const previous=read();
   expect(previous).toMatchObject({enabled:0,version:'1.2.0',source:'github'});
@@ -39,6 +39,9 @@ it('writes capability preferences independently and clears the entire origin on 
   expect(read()).toEqual(previous);
   records.put(id,'1.3.0','local',false);
   expect(read()).toEqual({version:'1.3.0',enabled:0,source:'local',metadata:'{}'});
+  records.remove(id);
+  expect(reserved()).toBe(original);
+  expect(statements.some(sql=>sql.includes('disabled_capabilities'))).toBe(false);
 });
 
 it('restores the plugin and its files before unregistering if clearing private data fails',async()=>{
@@ -109,7 +112,7 @@ it('requires a local or GitHub installation with an explicit opt-in',async()=>{
   const put=db.prepare("INSERT INTO plugins(id,version,source) VALUES(?, '1.0.0', ?)");
   expect(()=>put.run('demo/a','builtin')).toThrow();
   put.run('demo/b','local');
-  expect(installed(db).list()).toMatchObject([{enabled:false,disabled:[]}]);
+  expect(installed(db).list()).toMatchObject([{enabled:false}]);
 });
 
 it('distinguishes uninstalled IDs from new IDs and rejects stale writes without exposing the old version',async()=>{
@@ -128,6 +131,6 @@ it('distinguishes uninstalled IDs from new IDs and rejects stale writes without 
     .toEqual({enabled:0,deleted:1,version:'2.0.0',metadata:JSON.stringify(github)});
   expect(()=>records.remove(id)).toThrow('PLUGIN_UNINSTALL_CONFLICT');
   records.put(id,'1.0.0','local',true);
-  expect(records.list()).toEqual([{id,enabled:true,version:'1.0.0',source:'local',install:{github:undefined},disabled:[]}]);
+  expect(records.list()).toEqual([{id,enabled:true,version:'1.0.0',source:'local',install:{github:undefined}}]);
   expect(()=>db.exec("UPDATE plugins SET deleted=1 WHERE enabled=1")).toThrow();
 });

@@ -30,6 +30,6 @@
 有效上下文弹窗由 Frame 持有。Host 仅允许平台身份在 platform 作用域调用 contexts.list 与 contexts.detail。来源规则留在 Provider，界面只展示纯文本，不向组件 SDK 开放管理查询。
 
 
-Agent 编辑器只管理 useWorld 和有序插件依赖。插件分项开关由插件能力页维护。正式与临时推理必须显式传 agentId。插件设置仅在实例可用时打开。
+界面将 Agent Definition 称为预设，协议继续使用 agentId。预设在更多配置中管理世界资料和有序插件依赖。插件管理只支持整包启停，能力标签仅展示声明，设置页不计为能力。正式与临时推理必须显式传 agentId。插件设置仅在实例可用时打开。
 
 Host 先订阅再并行读取详情、UI 目录和目标 Thread 首屏。GET 不写入配置，补模型仅限进入且模型为空的条件 PATCH。玩家偏好只存关闭项及手动排序。Host 通过 contracts/stage 的 resolveUI 计算一份有效目录。Frame 不读取观测开关，SDK 组件不接收展开偏好。世界绑定来自详情 world，组件、命令、资源和局部状态使用 providerType 与 providerId 共同定位。

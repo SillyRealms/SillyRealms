@@ -12,7 +12,7 @@
 
 ## 最小插件
 
-将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统 Agent 时，无需在叙事预设中添加此插件。
+将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统预设时，无需在叙事预设中添加此插件。
 
 ```json
 {
@@ -52,7 +52,7 @@ export default function Scene() {
 
 ## 给插件添加 Skill
 
-可直接参考[报价演示包](../tests/fixtures/extensions/demo/manifest.json)。从仓库根目录运行 `node tests/fixtures/extensions/skill-demo.mjs dist/skill-demo.zip`，将生成的 ZIP 导入插件页，确认安装随包定义，手动启用插件。选择 `Demo · Menu` 后输入「两碗米饭多少钱」。报价脚本读取包内价格表，每碗 4 个点数。测试使用受控模型，普通模型自行决定是否调用。
+可直接参考[报价演示包](../tests/fixtures/extensions/demo/manifest.json)。从仓库根目录运行 `node tests/fixtures/extensions/skill-demo.mjs dist/skill-demo.zip`，将生成的 ZIP 导入插件页，确认安装随包预设，手动启用插件。选择 `Demo · Menu` 后输入「两碗米饭多少钱」。报价脚本读取包内价格表，每碗 4 个点数。测试使用受控模型，普通模型自行决定是否调用。
 
 在插件包内新增 `skills/menu-pricing/SKILL.md`。入口不需要写进清单。描述用于模型决定何时读取，正文指导使用已索引的文件。
 
@@ -67,7 +67,7 @@ Run scripts/quote.js with item and count. Check ok before reporting the total.
 
 [脚本源码](../tests/fixtures/extensions/demo/skills/menu-pricing/scripts/quote.js.txt)在 ZIP 内命名为 `scripts/quote.js`。它是带 `run(input, ctx)` 的独立 JS 对象表达式，作者可以用 `@sillyrealms/plugin-sdk` 的 `SkillScript`、`SkillContext` 校验类型。脚本仅能通过 `ctx.resources.readText(path)` 或 `readBytes(path)` 读取本技能的 references 和 assets，后者返回 Base64。报价不会写入库存。持久变更请单独设计业务工具。
 
-[收据技能](../tests/fixtures/extensions/demo/skills/receipt/SKILL.md)设置了 `disable-model-invocation: true`，不会出现在模型可用目录中。报价技能允许自主调用，在 `plugins` 包含 `studio/shop` 的 Agent 中由模型决定是否使用 `read_skill` 和 `run_skill_script`。请求不能直接附加技能或指定工具列表。
+[收据技能](../tests/fixtures/extensions/demo/skills/receipt/SKILL.md)设置了 `disable-model-invocation: true`，不会出现在模型可用目录中。报价技能允许自主调用，在 `plugins` 包含 `studio/shop` 的预设中由模型决定是否使用 `read_skill` 和 `run_skill_script`。请求不能直接附加技能或指定工具列表。
 
 ```ts
 await agent.execute({
@@ -293,7 +293,7 @@ async function removeLastPrivateTurn() {
 - 使用组件 SDK 的 `useSRSession()` 订阅 run.completed，并按 threadId 判断是否处理。正式 `agent.run` 和临时 `agent.execute` 均须显式传 agentId。发送主线消息可先读取并检查 `session.effectiveAgentId`。字面模型请求用 complete。订阅随组件卸载释放，页面退出后仍需处理的结果可交给[完成 Hook](runtime/plugins.md#完成事件-hook)。
 - 服务端脚本按需要在清单 `runtime` 声明 variables、dynamicContext、tools、hooks，导出同名实现。`variables` 提供结构化值，明确引用时才读取。`dynamicContext` 返回数组，每项含 key、title、content、retention，可选 detail 和 dedup。平台填写来源和消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。
 - 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。临时调用只可读历史轮次。
-- 在 `runtime.hooks` 声明 `"run.completed"` 并导出 `hooks['run.completed']`。事件按订阅和开关投递，无须加入 Agent 的插件列表。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction:'判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。
+- 在 `runtime.hooks` 声明 `"run.completed"` 并导出 `hooks['run.completed']`。事件按已启用实例的声明订阅投递，无须加入预设的插件列表。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction:'判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。
 - 业务结果可用 runData 存到已有轮次。世界 global 和 session 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
 - [插件清单与脚本](runtime/plugins.md) · [世界能力](runtime/world-capabilities.md) · [组件与命令](runtime/stage.md) · [作者测试包](../tests/fixtures/extensions/index.ts) · [行动建议](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)
 
@@ -318,9 +318,9 @@ async function removeLastPrivateTurn() {
 }
 ```
 
-此开局在建档事务中向开局轮次的通用 RunData 写入 gold 为 0、energy 为 10。只覆盖值，保留字段类型、范围和规则。未定义轮次字段时不写入。已有存档重开或更换 Agent 不会重复初始化。全局和会话作用域仍分别在安装与建档时初始化。
+此开局在建档事务中向开局轮次的通用 RunData 写入 gold 为 0、energy 为 10。只覆盖值，保留字段类型、范围和规则。未定义轮次字段时不写入。已有存档重开或更换预设 不会重复初始化。全局和会话作用域仍分别在安装与建档时初始化。
 
-Agent 开启世界能力后，在指令、角色或世界书正文显式写 `<%- yaml(world.state.run) %>` 才会把值渲染进相应正文。它与 `world.state.global` 和 `world.state.session` 一样返回字段列表，按当前会话与当前对话读取最近一次实际保存的值。无保存值的轮次会跳过，模板不能指定 runId。平台不逐轮复制、自动结算或注入状态，也没有轮次状态编辑 SDK。
+预设开启「世界资料」后，在指令、角色或世界书正文显式写 `<%- yaml(world.state.run) %>` 才会把值渲染进相应正文。它与 `world.state.global` 和 `world.state.session` 一样返回字段列表，按当前会话与当前对话读取最近一次实际保存的值。无保存值的轮次会跳过，模板不能指定 runId。平台不逐轮复制、自动结算或注入状态，也没有轮次状态编辑 SDK。
 
 ## 工具名称
 

@@ -42,9 +42,6 @@ export function isUsedTool(v:unknown):v is UsedTool{
 }
 export function providerKey(ref:ProviderRef){return JSON.stringify([ref.providerType,ref.providerId]);}
 export function sameProvider(a:ProviderRef,b:ProviderRef){return a.providerType===b.providerType&&a.providerId===b.providerId;}
-export type CapabilityKey={kind:'variables'|'dynamicContext'}|{kind:'tools'|'skills'|'hooks';name:string};
-export type CapabilityPatch=CapabilityKey & {installationRevision:string;enabled:boolean};
-export type CapabilitySwitch=CapabilityKey & {enabled:boolean};
 export type ToolDeclaration={name:string;title:string;description:string;arguments?:Record<string,'string'|'number'|'boolean'>};
 export type PluginManifest={
   specVersion:typeof pluginSpec;id:string;name:string;version:string;

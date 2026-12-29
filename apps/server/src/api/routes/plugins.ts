@@ -9,13 +9,9 @@ import {ok} from '../response.js';
 const path='/plugins/:publisher/:name';
 const key=(c:Context)=>id(c,'publisher')+'/'+id(c,'name');
 export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pick<ReturnType<typeof createPlugins>,
-  'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'capability'|'list'|'data'|'enabled'|'retry'|'setting'>,track:Track){
+  'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'list'|'data'|'enabled'|'retry'|'setting'>,track:Track){
   api.get('/plugins',()=>ok({items:plugins.list()}));
   api.get('/plugins/updates',c=>events(c.req.raw.signal,send=>plugins.observe(info=>send('updates',info))));
-  api.patch(path+'/capabilities',async c=>{
-    management(c);
-    return ok(await plugins.capability(key(c),await json(c,4096)));
-  });
   async function inspect(c:Context,target?:string){
     management(c);
     const type=c.req.header('content-type')?.split(';')[0];

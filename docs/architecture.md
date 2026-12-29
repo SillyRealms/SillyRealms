@@ -17,7 +17,7 @@ flowchart TD
   SR -->|按调用选择| Bound[本次绑定的能力]
   WP[world/capabilities] -->|useWorld 与会话绑定| Bound
   WP -->|按需取数据| World
-  PR[Plugin Runtime] -->|有序显式依赖与分项开关| Bound
+  PR[Plugin Runtime] -->|有序显式依赖与整包启用状态| Bound
   PR -->|独立订阅| SR
   PR --> Skills[Skills 按需工具] --> Bound
   SR -->|传入执行参数| Agent[Agent]

@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {browser} from '../fixtures/browser.js';
 import {demo} from '../fixtures/extensions/skill-demo.mjs';
 
-it('confirms a bundled preset once, edits in place and shows every skill including disabled selections',async()=>{
+it('confirms a bundled preset once and exposes skills only through the plugin dependency',async()=>{
   const {page,call,requests,webOrigin,errors}=await browser([]);
   await page.goto(webOrigin+'/?page=plugins');
   const file={name:'shop.zip',mimeType:'application/zip',buffer:await demo()};
@@ -14,7 +14,7 @@ it('confirms a bundled preset once, edits in place and shows every skill includi
   }
   const dialog=page.getByRole('dialog');
   await upload();
-  await dialog.getByText('安装或更新Agent').waitFor();
+  await dialog.getByText('安装或更新预设').waitFor();
   await dialog.getByText('取消',{exact:true}).click();
   expect((await call('/plugins')).items).toEqual([]);
   await upload();
@@ -28,14 +28,14 @@ it('confirms a bundled preset once, edits in place and shows every skill includi
   expect(await page.locator('#plugin-enabled').isChecked()).toBe(false);
   await page.locator('#plugin-enabled').click();
   await expect.poll(()=>page.locator('#plugin-enabled').isChecked()).toBe(true);
-  await page.getByRole('button',{name:'插件能力'}).click();
-  const price=page.getByRole('switch',{name:'menu-pricing'});
-  await price.click();
-  await expect.poll(()=>price.isChecked()).toBe(false);
-  await page.getByText(/禁止模型自主调用/).waitFor();
+  expect(await page.locator('dd [data-kind]').allTextContents()).toEqual(['技能','预设']);
+  expect(await page.getByRole('switch').count()).toBe(1);
+  expect(requests.some(r=>r.path.endsWith('/capabilities'))).toBe(false);
   await page.goto(webOrigin+'/?page=agent-definitions&id='+encodeURIComponent(id));
+  await page.getByRole('button',{name:'更多配置'}).click();
   const row=page.locator('[data-plugin="studio/shop"]');
-  expect(await row.getByRole('switch').isChecked()).toBe(true);
+  await row.getByRole('button',{name:/移除插件/}).waitFor();
+  expect(await row.getByRole('switch').count()).toBe(0);
   expect(await page.getByText(/read_skill|run_skill_script|menu-pricing/).count()).toBe(0);
   expect((await call(path)).definition.plugins).toEqual(['studio/shop']);
   expect((await call(path)).source).toBe('studio/shop');

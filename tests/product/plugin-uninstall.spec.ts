@@ -68,12 +68,12 @@ it('confirms removal, warns before reusing data, and refuses to act on a replace
     await page.setViewportSize({width,height:850});
     const offsets=await dialog.locator('dt').evaluateAll(labels=>labels.map(label=>
       Math.abs(label.getBoundingClientRect().top-label.nextElementSibling!.getBoundingClientRect().top)));
-    expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','插件能力','安装或更新Agent']);
+    expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','插件能力','安装或更新预设']);
     expect(await dialog.locator('dd').first().textContent()).toBe('v2.1.0');
     expect(await dialog.innerText()).not.toContain('v'+manifest.version);
     expect(await dialog.locator('strong + [data-source=local]').count()).toBe(1);
     expect(await dialog.locator('dd [data-kind]').evaluateAll(tags=>tags.map(tag=>tag.getAttribute('data-kind'))))
-      .toEqual(['variables','context','tool','hook','component','agent','settings']);
+      .toEqual(['variables','context','tool','hook','component','agent']);
     expect(Math.max(...offsets)).toBeLessThan(1);
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     if(width===375&&process.env.SR_UNINSTALL_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_UNINSTALL_SHOTS+'/retained-mobile.png'});

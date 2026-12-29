@@ -159,25 +159,18 @@ it('prevents late completion writes from reviving deleted run data or a conditio
   expect(await plugins.data(quest).get(key)).toBeNull();
 });
 
-it('uses the current delete subscription only, persisting the choice across reactivation and upgrades',async()=>{
+it('takes delete subscriptions from the enabled package at deletion time',async()=>{
   const {plugins,runtime,open}=await setup();
-  const first=await installAndEnable(plugins,await bundle(quest,record,true));
-  const change={kind:'hooks',name:'run.deleted',enabled:false,installationRevision:first.installationRevision};
-  const disabled=await plugins.capability(quest,change);
-  expect(disabled.instanceId).toBe(first.instanceId);
-  expect(disabled.capabilities).toEqual([{kind:'hooks',name:'Stop',enabled:true},{kind:'hooks',name:'run.deleted',enabled:false}]);
-  await plugins.enabled(quest,false);
-  expect((await plugins.enabled(quest,true)).capabilities).toEqual(disabled.capabilities);
-  const next=await plugins.install(await bundle(quest,record,true,'1.0.1'));
-  expect(next.capabilities).toEqual(disabled.capabilities);
-  await expect(plugins.capability(quest,change)).rejects.toThrow('PLUGIN_INSTALL_CONFLICT');
+  await installAndEnable(plugins,await bundle(quest,record,true));
   const {runId}=await open().run(input,observer);
+  await plugins.enabled(quest,false);
   runtime.deleteTail('s','main',runId);
-  await expect.poll(()=>runtime.busy()).toBe(false);
-  expect(await plugins.data(quest).get({scope:'events',scopeId:'s',key:runId})).toBeNull();
+  const next=await plugins.install(await bundle(quest,record,true,'1.0.1'));
+  expect(next.enabled).toBe(false);
   const again=await open().run(input,observer);
-  await plugins.capability(quest,{...change,installationRevision:next.installationRevision,enabled:true});
+  await plugins.enabled(quest,true);
   runtime.deleteTail('s','main',again.runId);
   await expect.poll(()=>runtime.busy()).toBe(false);
+  expect(await plugins.data(quest).get({scope:'events',scopeId:'s',key:runId})).toBeNull();
   expect(await plugins.data(quest).get({scope:'events',scopeId:'s',key:again.runId})).toMatchObject({version:1});
 });

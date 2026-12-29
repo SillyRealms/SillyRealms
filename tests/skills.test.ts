@@ -166,17 +166,15 @@ it('does not let a task with missing files follow a later installation of the sa
   expect(results()[0].items[0].status).toBe('unavailable');
   expect(results()[1].status).toBe('unavailable');
 });
-it('retains global skill switches without mutating definitions and enables newly declared skills',async()=>{
+it('exposes all model-invocable skills across upgrades without mutating definitions',async()=>{
   const {open,plugins,presets,latest}=await setup();
   const first=presets.details(agentId);
   const copy=presets.copy(agentId);
-  const installationRevision=plugins.list()[0]!.installationRevision;
-  await plugins.capability(owner,{kind:'skills',name:ref.name,enabled:false,installationRevision});
   await open().execute(req);
-  expect(latest().tools).toHaveLength(0);
+  expect(yaml.load(latest().tools[0]!.description).available_skills?.map(s=>s.name)).toEqual([ref.name]);
   await plugins.install(await replacement({'skills/extra/SKILL.md':header}));
   await open().execute(req);
-  expect(yaml.load(latest().tools[0]!.description).available_skills?.map(s=>s.name)).toEqual(['extra']);
+  expect(yaml.load(latest().tools[0]!.description).available_skills?.map(s=>s.name).sort()).toEqual(['extra',ref.name]);
   expect(presets.details(agentId)).toEqual(first);
   await plugins.enabled(owner,false);
   await open().execute(req);

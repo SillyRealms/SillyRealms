@@ -45,7 +45,7 @@ export function registry(createInstances:CreateInstances,publish?:PublishProvide
   const {prepareRegistration,deletions}=instances;
   function notifyDeleted(input:HookInputs['run.deleted'],dispatch:ReturnType<typeof deletionTasks>['dispatch']){
     for(const instance of deletions){
-      try{if(instance.source?.snapshot&&!instance.source.snapshot().hooks.includes('run.deleted'))continue;dispatch(instance.id,instance.abort.signal,instance.deleted!,input);}
+      try{dispatch(instance.id,instance.abort.signal,instance.deleted!,input);}
       catch{console.error({code:'HOOK_UNAVAILABLE',id:instance.id,name:'run.deleted'});}
     }
   }

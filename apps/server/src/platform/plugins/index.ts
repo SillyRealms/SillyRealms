@@ -1,8 +1,7 @@
 import {randomUUID} from 'node:crypto';
-import {preferences,switches,activeCapabilities,capabilityPatch,type ActiveCapabilities} from './capabilities.js';
 import type {CatalogEntry} from './files.js';
 import type {Preset,PresetImpact} from '../agent-definitions/index.js';
-import type {PluginDataAPI,PluginSource,CapabilityKey} from '@sillyrealms/contracts/plugin';
+import type {PluginDataAPI,PluginSource} from '@sillyrealms/contracts/plugin';
 import type {Storage} from '../../infra/sqlite/connection.js';
 import {preparePackage,type Package} from './files.js';
 import {location,stagePackage,cleanCandidates,withdraw} from './archive.js';
@@ -19,13 +18,13 @@ export {inspectScript} from './signature.js';
 export {parseManifest} from './manifest.js';
 export type {Package} from './files.js';
 
-type Row={id:string;version:string;source:PluginSource;enabled:boolean;disabled:CapabilityKey[];install:Install & {revision:string}};
+type Row={id:string;version:string;source:PluginSource;enabled:boolean;install:Install & {revision:string}};
 const priority:Record<PluginSource,number>={github:0,local:1};
 type Loaded=Row & {bundle?:Package;instanceId?:string;failure?:string};
 export interface Host {
   inUse(id:string):boolean;
   inspect(bundle:Package,signal:AbortSignal):Promise<void>;
-  prepareAttachment(bundle:Package,data:PluginDataAPI,instance:string,snapshot:()=>ActiveCapabilities):(()=>()=>Promise<void>)|undefined;
+  prepareAttachment(bundle:Package,data:PluginDataAPI,instance:string):(()=>()=>Promise<void>)|undefined;
   installPreset(preset:Preset,source:string,expected?:PresetImpact):void;
 }
 type Archive=Parameters<typeof stagePackage>[1];
@@ -133,10 +132,9 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       failure:row.source==='github'&&!row.install.github?'GITHUB_PLUGIN_ID_MISMATCH':'PLUGIN_LOAD_FAILED',
     }};
     if(row.enabled&&bundle)item.instanceId=randomUUID();
-    const attach=item.instanceId&&bundle?host.prepareAttachment(bundle,privateData(db,row.id),item.instanceId,
-      ()=>activeCapabilities(bundle.catalogInfo,item.disabled)):undefined;
+    const attach=item.instanceId&&bundle?host.prepareAttachment(bundle,privateData(db,row.id),item.instanceId):undefined;
     if(write)db.transaction(()=>{
-      if(installing)records.put(row.id,row.version,row.source,row.enabled,row.install.github,row.disabled);
+      if(installing)records.put(row.id,row.version,row.source,row.enabled,row.install.github);
       else records.enable(row.id,row.enabled);
       if(installing)bundle?.presets.forEach((def,i)=>host.installPreset(def,row.id,expected?.[i]));
     });
@@ -169,7 +167,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
         const definition=pkg.agents.get(id)!;
         return {id,agentId:definition.id,name:definition.name,install:!!install};
       })??[],
-      capabilities:info?switches(info,item.disabled):[],variables:info?.variables??[],
+      variables:info?.variables??[],
       dynamicContext:!!info?.dynamicContext,tools:info?.tools??[],skills:info?.skills??[],hooks:info?.hooks??[],
     });
   }
@@ -217,13 +215,12 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
         const prior=items.get(id);
         if(confirmation&&confirmation.prior!==prior)throw Error('PLUGIN_INSTALL_CONFLICT');
         const enabled=prior?.enabled??false;
-        const disabled=preferences(stage.candidate.catalogInfo,prior?.disabled??[]);
         signal.throwIfAborted();
         await host.inspect(stage.candidate,signal);
         signal.throwIfAborted();
         const install={github,revision:randomUUID()};
         if(started&&!seeding)onManual?.(id);
-        const backup=stage.publish(prior?.version,bundle=>commit({id,version,enabled,disabled,source,install},bundle,true,true,confirmation?.impacts));
+        const backup=stage.publish(prior?.version,bundle=>commit({id,version,enabled,source,install},bundle,true,true,confirmation?.impacts));
         const drains=backup?relocateReaders(id,backup):[];
         if(drains.length){
           deferred=true;
@@ -279,17 +276,6 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       if(!definition)throw Error('PRESET_MISSING');
       return {definition,revision:item.install.revision};
     },
-    capability:(id:string,input:unknown)=>serial(id,async()=>{
-      const {installationRevision,...change}=capabilityPatch.parse(input);
-      const item=requireItem(id);
-      if(item.install.revision!==installationRevision)throw Error('PLUGIN_INSTALL_CONFLICT');
-      if(!item.instanceId||!item.bundle)throw Error('PLUGIN_INACTIVE');
-      const disabled=preferences(item.bundle.catalogInfo,item.disabled,change);
-      db.transaction(()=>records.saveDisabled(id,disabled));
-      item.disabled=disabled;
-      announceChange();
-      return describe(item);
-    }),
     inspect:candidates.inspect,cancel:candidates.cancel,uninstall,
     async confirm(id:string,request:AbortSignal){
       const signal=AbortSignal.any([closing.signal,request]);
@@ -337,12 +323,12 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     asset(id:string,path:string){const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.asset(path);},
     enabled:(id:string,enabled:boolean)=>serial(id,async()=>{
       const item=requireItem(id);
-      if(item.enabled!==enabled)await load({id,version:item.version,source:item.source,enabled,disabled:item.disabled,install:item.install},true);
+      if(item.enabled!==enabled)await load({id,version:item.version,source:item.source,enabled,install:item.install},true);
       return describe(requireItem(id));
     }),
     retry:(id:string)=>serial(id,async()=>{
-      const {enabled,disabled,version,source,install}=requireItem(id);
-      await load({id,version,enabled,disabled,source,install});
+      const {enabled,version,source,install}=requireItem(id);
+      await load({id,version,enabled,source,install});
       return describe(requireItem(id));
     }),
   };

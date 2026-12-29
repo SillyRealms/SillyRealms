@@ -15,7 +15,7 @@ it('installs and executes a single-provider package through QuickJS on an existi
   expect(()=>plugins.setting(id)).toThrow('PLUGIN_INACTIVE');
   expect(()=>presets.resolve('demo/test#story')).toThrow('PLUGIN_INACTIVE');
   await plugins.enabled(id,true);
-  await plugins.capability(id,{installationRevision:installed.installationRevision,kind:'tools',name:'other',enabled:false});
+  expect(installed).not.toHaveProperty('capabilities');
   expect(plugins.list()[0]?.manifest?.runtime?.hooks).toEqual(['Stop']);
   expect(plugins.setting(id).items).toHaveLength(2);
   expect(presets.resolve('plugin:demo/test#story').plugins).toEqual([id]);
@@ -27,7 +27,7 @@ it('installs and executes a single-provider package through QuickJS on an existi
   steps.push('note_demo_test');
   const result=await rt.run(input,observer);
   expect(result.stopReason).toBeNull();
-  expect(requests[0]!.tools.map(t=>t.name)).toEqual(['note_demo_test']);
+  expect(requests[0]!.tools.map(t=>t.name)).toEqual(['note_demo_test','other_demo_test']);
   expect(requests[0]!.messages[0]?.content).toBe('test-0');
   expect(requests[0]!.messages.at(-2)?.content).toBe('data-test');
   const rows=thread.history(target).reader.page({view:'full'}).items;
@@ -471,27 +471,39 @@ it('accepts the former engine ID only as an ordinary removable local plugin',asy
   expect(()=>db.prepare('UPDATE plugins SET enabled=1 WHERE id=?').run(former)).toThrow();
 });
 
-it('restores disabled capability keys after restart, dropping deleted names before they return',async()=>{
-  const {plugins,attach,services}=await mounted();
-  const first=await installAndEnable(plugins,await pack());
-  const patch={kind:'tools',name:'other',enabled:false,installationRevision:first.installationRevision};
-  await expect(plugins.capability(id,{...patch,name:'unknown'})).rejects.toThrow('INVALID_REQUEST');
-  await expect(plugins.capability(id,{...patch,kind:'variables'})).rejects.toThrow();
-  const switched=await plugins.capability(id,patch);
+it('ignores the V9 reserved column across restart, activation and replacement',async()=>{
+  const {plugins,attach,services,db,requests,notices}=await mounted();
+  const runtimeHooks={...manifest.runtime,hooks:['Stop']};
+  const code=script.replace('Stop(input,ctx){','async Stop(input,ctx){await ctx.events.emit({event:"tested",data:{}});');
+  const archive=()=>pack({...manifest,runtime:runtimeHooks},code,{
+    'skills/report/SKILL.md':'---\ndescription: Report results\n---\nMake a report.',
+  });
+  await installAndEnable(plugins,await archive());
   await plugins.close();
+  const legacy=JSON.stringify([{kind:'variables'},{kind:'dynamicContext'},{kind:'tools',name:'other'},
+    {kind:'hooks',name:'Stop'},{kind:'skills',name:'report'},{unrecognized:true}]);
+  db.prepare('UPDATE plugins SET disabled_capabilities=? WHERE id=?').run(legacy,id);
   const runtime=createSessionRuntime(services),restart=attach(runtime);
   try{
+    services.pluginStatus=restart.status;
     await restart.start();
-    expect(restart.list()[0]?.capabilities).toEqual(switched.capabilities);
-    const reduced=await restart.install(await pack({...manifest,version:'1.0.1',runtime:{
-      ...manifest.runtime,tools:manifest.runtime.tools.slice(0,1)}},script.replace(",\n      other(){throw Error('not selected')}","")));
-    expect(reduced.capabilities).not.toContainEqual(expect.objectContaining({name:'other'}));
-    const restored=await restart.install(await pack({...manifest,version:'1.0.2'}));
-    expect(restored.capabilities).toContainEqual({kind:'tools',name:'other',enabled:true});
-    await restart.capability(id,{...patch,installationRevision:restored.installationRevision});
-    await restart.uninstall(id,restored.installationRevision,false);
-    const fresh=await restart.install(await pack());
-    expect(fresh.enabled).toBe(false);
-    expect(fresh.capabilities).toEqual(first.capabilities);
+    expect(restart.list()[0]).not.toHaveProperty('capabilities');
+    const rt=runtime.getSessionRuntime('s');
+    const run=async()=>{
+      const index=requests.length;
+      expect((await rt.run(input,observer)).status).toBe('completed');
+      const request=requests[index]!;
+      expect(request.tools.map(t=>t.name).sort()).toEqual(['note_demo_test','other_demo_test','read_skill']);
+      expect(request.messages[0]?.content).toMatch(/^test-/);
+      expect(request.messages.at(-2)?.content).toBe('data-test');
+      await expect.poll(()=>notices.length).toBe(index+1);
+    };
+    await run();
+    await restart.enabled(id,false);
+    expect((await rt.directory()).ui).toEqual([]);
+    await restart.enabled(id,true);
+    await restart.install(await archive());
+    await run();
+    expect(db.prepare('SELECT disabled_capabilities AS value FROM plugins WHERE id=?').get(id)?.value).toBe(legacy);
   }finally{await runtime.close();await restart.close();}
-});
+},20000);

@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {PluginUninstall} from './PluginUninstall.js';
 import {PluginInstall} from './PluginInstall.js';
-import type {CapabilityPatch} from '@sillyrealms/contracts/plugin';
 import {watchPlugins} from '../../client/plugins.js';
 import {errorMessage} from '../../../ui/i18n/errors.js';
 import { CircleArrowUp, Copy, Trash2 } from 'lucide-react';
@@ -17,10 +16,9 @@ import { Badge } from '../../../ui/components/ui/Field.js';
 import { Switch } from '../../../ui/components/ui/Switch.js';
 import { useLibraryWorkspace, WorkspaceItem } from '../../../ui/components/ui/WorkspaceItem.js';
 import { ErrorNotice, Loading } from '../../../ui/app/ui.js';
-import { PluginSourceBadge } from '../../controls/management/ManagementData.js';
+import { PluginCapabilityBadges, PluginSourceBadge } from '../../controls/management/ManagementData.js';
 import { useResource } from '../../controls/management/data.js';
 import { api } from '../../client/request.js';
-import { CapabilitySettings } from './PluginCapabilities.js';
 import { pluginDisplayText, type PluginItem } from './catalog.js';
 import { currentLocale } from '../../../ui/i18n/instance.js';
 
@@ -34,34 +32,27 @@ function PluginStatus({ plugin }: { plugin: PluginItem }) {
   </Badge>;
 }
 
-function PluginDetailSections({plugin,children,busy,patch}:{plugin:PluginItem;children:ReactNode;busy:boolean;patch:(change:CapabilityPatch)=>void}) {
+function PluginDetailSections({plugin,children}:{plugin:PluginItem;children:ReactNode}) {
   const { t } = useTranslation('common');
-  const [active, setActive] = useState<'settings'|'management'|'capabilities'>('management');
+  const [active, setActive] = useState<'settings'|'management'>('management');
   const surface=useSurface();
   const hasSettings = plugin.enabled && !!plugin.manifest?.settings && !plugin.error;
   const showSettings = hasSettings && active === 'settings';
-  const showCapabilities=active==='capabilities';
-  const tabs=useTabIndicator(showSettings?'settings':showCapabilities?'capabilities':'management');
+  const tabs=useTabIndicator(showSettings?'settings':'management');
 
   return <>
     <nav ref={tabs} className={styles.tabs} aria-label={plugin.name || plugin.id}>
-      <Button variant="tab" aria-current={!showSettings&&!showCapabilities ? 'page' : undefined} onClick={() => setActive('management')}>
+      <Button variant="tab" aria-current={!showSettings ? 'page' : undefined} onClick={() => setActive('management')}>
         {t('pluginManagement')}
-      </Button>
-      <Button variant="tab" aria-current={showCapabilities?'page':undefined} onClick={()=>setActive('capabilities')}>
-        {t('pluginCapabilities')}
       </Button>
       {hasSettings && <Button variant="tab" aria-current={showSettings ? 'page' : undefined} onClick={() => setActive('settings')}>
         {t('pluginSettings')}
       </Button>}
     </nav>
-    {showCapabilities&&<section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginCapabilities')}>
-      <CapabilitySettings plugin={plugin} busy={busy} patch={patch}/>
-    </section>}
     {showSettings && <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginSettings')}>
       <PackageView {...surface} id={plugin.id}/>
     </section>}
-    <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginManagement')} hidden={showSettings||showCapabilities}>
+    <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginManagement')} hidden={showSettings}>
       {children}
     </section>
   </>;
@@ -117,7 +108,7 @@ export function PluginsPage() {
   const updateVersion=selected?.upgrade?.version;
   const updateLabel = updateVersion && t('pluginUpdateTo',{version:updateVersion});
 
-  async function change(path: string, method: string, body?: {enabled:boolean}|CapabilityPatch) {
+  async function change(path: 'enabled'|'retry', method: 'PATCH'|'POST', body?: {enabled:boolean}) {
     if (!selected || busy || target!==undefined) return;
     setBusy(true);
     try {
@@ -127,7 +118,6 @@ export function PluginsPage() {
       catalog.replace(await api<{ items: PluginItem[] }>('/plugins'));
     } catch (error) {
       notify({ error });
-      if(path==='capabilities')catalog.reload();
     } finally {
       setBusy(false);
     }
@@ -175,13 +165,20 @@ export function PluginsPage() {
             </Button>}
             <PluginStatus plugin={selected}/>
           </header>
-          <PluginDetailSections plugin={selected} busy={busy} patch={body=>void change('capabilities','PATCH',body)}>
+          <PluginDetailSections plugin={selected}>
             <dl className={styles.facts}>
               <dt>{t('pluginPublisher')}</dt>
               <dd className={styles.identifier}><code>{selected.id}</code>{typeof navigator.clipboard?.writeText === 'function' && <IconButton size="compact" aria-label={t('pluginCopyId')} onClick={() => void copyId(selected.id)}><Copy size={14}/></IconButton>}</dd>
               {selected.version && <><dt>{t('pluginVersion')}</dt><dd>{selected.version}</dd></>}
               {github&&<><dt>{t('pluginGithub')}</dt><dd>{github.repository} · {github.commit.slice(0,8)}</dd></>}
               {selected.description && <><dt>{t('pluginIntro')}</dt><dd>{selected.description}</dd></>}
+              <dt className={styles.capabilityLabel}>{t('pluginCapabilities')}</dt>
+              <dd className={styles.capabilities}><PluginCapabilityBadges plugin={selected}/></dd>
+              {!!selected.agents?.length && <>
+                <dt className={styles.capabilityLabel}>{t('pluginAgents')}</dt>
+                <dd>{selected.agents.map(agent=><div key={agent.id}>{agent.name} · <code>{agent.agentId}</code></div>)}</dd>
+              </>}
+              {selected.manifest?.runtime?.hooks?.includes('run.deleted')&&<><dt>run.deleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
               {!selected.error && <>
                   <dt><label htmlFor="plugin-enabled">{t('pluginEnable')}</label></dt>
                   <dd><Switch id="plugin-enabled" checked={selected.enabled} disabled={busy} label={t('pluginEnable')}

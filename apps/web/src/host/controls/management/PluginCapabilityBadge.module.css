@@ -10,4 +10,4 @@
 .badge[data-kind=tool] { --tone: var(--success); }
 .badge:is([data-kind=skill],[data-kind=hook]) { --tone: var(--warning); }
 .badge:is([data-kind=component],[data-kind=messageRule]) { --tone: color-mix(in srgb, var(--focus), var(--accent)); }
-.badge:is([data-kind=agent],[data-kind=settings]) { --tone: var(--text-secondary); }
+.badge[data-kind=agent] { --tone: var(--text-secondary); }

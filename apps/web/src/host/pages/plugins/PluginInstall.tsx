@@ -7,8 +7,7 @@ import {Field,Input} from '../../../ui/components/ui/Field.js';
 import {errorMessage} from '../../../ui/i18n/errors.js';
 import {api,json} from '../../client/request.js';
 import {inspectGitHub,type PluginManifest,type PluginProgress,type PluginSource} from '../../client/plugins.js';
-import {PluginSourceBadge} from '../../controls/management/ManagementData.js';
-import {PluginCapabilities} from './PluginCapabilities.js';
+import {PluginCapabilityBadges,PluginSourceBadge} from '../../controls/management/ManagementData.js';
 import type {PluginItem} from './catalog.js';
 import styles from './Plugins.module.css';
 
@@ -41,7 +40,8 @@ function Review({item}:{item:Preview}){
     <dl className={styles.facts}>
       {previous&&<><dt>{t('pluginCurrentVersion')}</dt><dd>v{previous.version}</dd></>}
       <dt>{t('pluginVersion')}</dt><dd>v{manifest.version}</dd>
-      <PluginCapabilities manifest={manifest} skills={item.skills.length}/>
+      <dt>{t('pluginCapabilities')}</dt>
+      <dd className={styles.capabilities}><PluginCapabilityBadges manifest={manifest} skills={item.skills.length}/></dd>
       {manifest.runtime?.hooks?.includes('run.deleted')&&<><dt>run.deleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
       {item.source==='github'&&<><dt>{t('pluginReviewNotes')}</dt><dd className={styles.notes}>{item.notes||t('pluginNoNotes')}</dd></>}
       {!!agentChanges.length&&<><dt>{t('pluginInstallAgent')}</dt><dd>

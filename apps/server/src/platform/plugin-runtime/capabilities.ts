@@ -3,7 +3,7 @@ import type {Script} from '../../infra/script/index.js';
 import type {PluginDataAPI,ToolDeclaration} from '@sillyrealms/contracts/plugin';
 import type {Target} from '@sillyrealms/contracts/session';
 import type {JsonObject} from '@sillyrealms/contracts/stage';
-import type {Host,Package} from '../plugins/index.js';
+import type {Package} from '../plugins/index.js';
 import type {Scope,CapabilityProvider,ToolCandidate,ToolResult,ContextContribution} from '../agent/capabilities.js';
 import type {Source,CompletedHook} from '../session-runtime/extension.js';
 import {ports,runDataPorts,hookPorts} from './ports.js';
@@ -18,8 +18,7 @@ function parameters(tool:ToolDeclaration){
 }
 const object=z.record(z.string(),z.json());
 const refs=z.array(z.strictObject({refId:z.string().min(1).refine(v=>v.trim()===v)}));
-export function pluginProvider(bundle:Package,script:Script|undefined,pluginData:PluginDataAPI,resourceVersion:string,
-  snapshot:Parameters<Host['prepareAttachment']>[3]):Source {
+export function pluginProvider(bundle:Package,script:Script|undefined,pluginData:PluginDataAPI,resourceVersion:string):Source {
   const {id,name,runtime,version,ui}=bundle.manifest;
   const ref={providerType:'plugin',providerId:id} as const;
   const tools=runtime?.tools??[];
@@ -75,7 +74,9 @@ export function pluginProvider(bundle:Package,script:Script|undefined,pluginData
       ...completed&&binding.need.completion&&binding.mode==='run'&&{hooks:{'run.completed':finish}}};
   };
   return {id,title:name,variableNames:runtime?.variables??[],completion:!!completed,tools,runDataNamespace:'plugin/'+id,
-    snapshot:()=>({...snapshot(),ui:!!ui}),...(ui&&{
+    variables:!!runtime?.variables,dynamicContext:!!runtime?.dynamicContext,
+    skills:bundle.skills.filter(skill=>!skill.disableModelInvocation).map(skill=>skill.name),
+    ...(ui&&{
     readUI:()=>({ui:{...ref,name,version:resourceVersion,components:ui.components??[],slots:ui.slots??[],messageRules:ui.messageRules??[]}}),
     components,resourceVersion:()=>resourceVersion}),...((runtime||bundle.skills.length)&&{bind})};
 }

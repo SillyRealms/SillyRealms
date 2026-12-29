@@ -14,7 +14,7 @@ import { PageHeader } from '../../../ui/components/ui/PageHeader.js';
 import {AgentPlugins} from './AgentPlugins.js';
 import { Modal } from '../../../ui/components/ui/Modal.js';
 import { useNotify } from '../../../ui/components/ui/Notifications.js';
-import { usePagedResource, useResource } from '../../controls/management/data.js';
+import { usePagedResource } from '../../controls/management/data.js';
 import {
   base,
   itemPath,
@@ -23,7 +23,6 @@ import {
   saveDefinition,
   type Definition,
   type Detail,
-  type Extensions,
   type Summary,
 } from '../../client/agent-editor.js';
 import { InstructionList } from './InstructionList.js';
@@ -48,7 +47,6 @@ export function AgentLibraryPage() {
   const notify = useNotify();
   const [revision, refresh] = useState(0);
   const list = usePagedResource<Summary>(base + '?limit=50', revision);
-  const extensions = useResource<Extensions>('/plugins');
   const [detail, setDetail] = useState<Detail>(),
     [draft, setDraft] = useState<Definition>();
   const [busy, setBusy] = useState(false),
@@ -182,12 +180,6 @@ export function AgentLibraryPage() {
       setShow(true);
     });
   }
-  const [options,remember]=useState<Extensions>();
-  useEffect(()=>{if(extensions.value)remember(extensions.value);},[extensions.value]);
-  useEffect(()=>{
-    window.addEventListener('focus',extensions.reload);
-    return ()=>window.removeEventListener('focus',extensions.reload);
-  },[extensions.reload]);
   const selected = detail?.definition.id;
   return (
     <section className={styles.page} data-detail={show} data-agent-workspace>
@@ -370,8 +362,7 @@ export function AgentLibraryPage() {
                       />
                     </Field>
                   </section>
-                  {extensions.error && <ErrorNotice message={extensions.error} onRetry={extensions.reload} />}
-                  <AgentPlugins d={draft} catalog={options?.items??[]} change={setDraft}/>
+                  <AgentPlugins d={draft} change={setDraft}/>
                 </fieldset>
               </div>
             )

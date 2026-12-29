@@ -20,7 +20,7 @@ export function createPluginRuntime(registry:Registry,installPreset:Host['instal
       await inspectScript(bundle,signal);
       if(!owned.has(id)&&registry.hasExtension(id))throw Error('PLUGIN_ID_CONFLICT');
     },
-    prepareAttachment(bundle,data,instance,snapshot){
+    prepareAttachment(bundle,data,instance){
       const {id,runtime,name}=bundle.manifest;
       const notifications=runtime?.hooks?.filter(key=>key!=='run.completed'&&key!=='run.deleted');
       const deleted=runtime?.hooks?.includes('run.deleted');
@@ -38,7 +38,7 @@ export function createPluginRuntime(registry:Registry,installPreset:Host['instal
         ...deleted&&{deleted:(input,signal)=>observer!.call({path:['hooks','run.deleted'],args:[input],signal,
           context:{sessionId:input.sessionId},strictPortArgs:true,ports:ports(data,undefined,true,signal)})},
         ...notifications?.length&&{hooks},...(observer||completed)&&{participant:{providerType:'plugin',providerId:id,name,version:bundle.manifest.version}},
-        source:pluginProvider(bundle,worker,data,instance,snapshot)
+        source:pluginProvider(bundle,worker,data,instance)
       },owned.has(id));
       return ()=>{
         const off=register();

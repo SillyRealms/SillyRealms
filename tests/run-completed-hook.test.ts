@@ -32,16 +32,12 @@ it('dispatches only subscribed completed sources once, independently of clients 
   await installAndEnable(plugins,await completedPack(peer,notify+"throw Error('after commit')"));
   const rt=open();
   await rt.execute(input);
-  const toggle=(plugin:string,enabled:boolean)=>plugins.capability(plugin,{
-    installationRevision:plugins.list().find(item=>item.id===plugin)!.installationRevision,
-    kind:'hooks',name:'run.completed',enabled,
-  });
-  await toggle(quest,false);
-  await toggle(peer,false);
+  await plugins.enabled(quest,false);
+  await plugins.enabled(peer,false);
   await rt.run(input,observer);
-  await toggle(quest,true);
+  await plugins.enabled(quest,true);
   const a=await rt.run(input,observer);
-  await toggle(peer,true);
+  await plugins.enabled(peer,true);
   const b=await rt.run({agentId:'story',input:'second'},observer);
   expect(thread.active(target)).toBeNull();
   await expect.poll(()=>notices.length).toBe(3);

@@ -97,13 +97,12 @@ export async function bind(plan:ReturnType<typeof selectExecution>,target:Target
     call.signal.throwIfAborted();
     const instance=plan.bound.get(id),source=instance?.source;
     if(!instance||!source?.bind)continue;
-    const flags=plan.settings.get(id)??source;
     const enabled=plan.dependencies.get(id)==='active';
-    const includeVariables=enabled&&requested.has(id)&&!!flags.variables;
-    const includeContext=enabled&&!!flags.dynamicContext;
-    const completion=call.mode==='run'&&!!flags.completion;
-    const toolNames=enabled?flags.tools.map(t=>t.name):[];
-    const skillNames=enabled?flags.skills??[]:[];
+    const includeVariables=enabled&&requested.has(id)&&!!source.variables;
+    const includeContext=enabled&&!!source.dynamicContext;
+    const completion=call.mode==='run'&&!!source.completion;
+    const toolNames=enabled?source.tools.map(t=>t.name):[];
+    const skillNames=enabled?source.skills??[]:[];
     if(!includeVariables&&!includeContext&&!completion&&!toolNames.length&&!skillNames.length)continue;
     const scope=(phase:Phase)=>(phase==='variables'?includeVariables:includeContext)&&source.runDataNamespace&&data?
       phaseData(data(source.runDataNamespace,id,phase),instance.abort.signal):undefined;

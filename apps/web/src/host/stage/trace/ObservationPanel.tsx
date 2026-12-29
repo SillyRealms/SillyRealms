@@ -150,7 +150,7 @@ function RecordRow({trace,item,expanded,toggle}:{trace:TraceClient;item:Summary;
   const {executionId,threadId,agentName,agentId,mode,usage,startedAt,endedAt,status}=item;
   const hitRate=usage?.complete?ratio(usage.cacheReadTokens,usage.inputTokens):null;
   const thread=threadId??t('无 Thread','No thread','スレッドなし');
-  const agent=agentName??agentId??t('无Agent','No agent','Agentなし');
+  const agent=agentName??agentId??t('无预设','No preset','プリセットなし');
   return <article className={css.record} data-expanded={expanded}>
     <RowButton className={css.summary} aria-expanded={expanded} onClick={toggle}>
       <span className={css.row}>

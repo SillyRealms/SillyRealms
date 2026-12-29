@@ -1,16 +1,19 @@
+import {open} from '../transport/sse.js';
+import {segment} from './index.js';
 import {api,ApiError,client,json} from './request.js';
-import type {PluginSource,PluginTranslations,CapabilitySwitch,ToolDeclaration} from '@sillyrealms/contracts/plugin';
+import type {PluginSource,PluginTranslations,PluginManifest,ToolDeclaration} from '@sillyrealms/contracts/plugin';
 export type InstalledPlugin={
   id:string;source:PluginSource;installationRevision:string;enabled:boolean;name?:string;
   error?:string;translations?:PluginTranslations;
   agents:{id:string;agentId:string;name:string;install:boolean}[];
-  capabilities:CapabilitySwitch[];variables:string[];dynamicContext:boolean;
+  manifest?:PluginManifest|null;variables:string[];dynamicContext:boolean;
   tools:ToolDeclaration[];hooks:string[];
   skills:{name:string;description:string;disableModelInvocation:boolean;revision:string}[];
 };
-import {open} from '../transport/sse.js';
+export function pluginName(plugin:InstalledPlugin,locale:keyof PluginTranslations){
+  return plugin.translations?.[locale]?.name || plugin.manifest?.name || plugin.name || plugin.id;
+}
 export type {PluginManifest,PluginSource,PluginTranslations} from '@sillyrealms/contracts/plugin';
-import {segment} from './index.js';
 export const pluginPath=(id:string)=>'/plugins/'+id.split('/').map(segment).join('/');
 
 export function uninstallPlugin(id:string,installationRevision:string,deleteData:boolean){

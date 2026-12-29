@@ -57,7 +57,7 @@
 | POST plugins/install、DELETE plugins/inspect/:installId | 发布只接收 `{installId}`，拒绝直接提交 ZIP。取消释放未领取凭证。凭证仅限本次服务，10 分钟内有效 |
 | GitHub 预检进度 | 上述两个预检入口传 JSON 并指定 `Accept: text/event-stream` 时，`progress` 事件中的 `phase` 依次为 `checking`、`downloading`、`verifying`。下载中可带累计接收的 `bytes`。以 `result` 返回预检结果，或以 `error` 返回错误。取消流会中止在途请求。默认 JSON 响应及本地 ZIP 流程保持不变 |
 | GET plugins/updates、GET plugins/{完整 ID}/update | 前者是管理端 SSE，事件 `updates` 包含 count 和可选变更 ID，首帧返回本地数量。后者读取本地缓存详情或 null。均不触发在线检查 |
-| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /setting、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表返回 `installationRevision`，仅对本进程内本次安装有效。来源限 local 与 github。首次安装默认关闭，PATCH 同路径 /capabilities 管理分项。停用后组件身份失效 |
+| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /setting、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表返回 `installationRevision`，仅对本进程内本次安装有效。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
 | POST sessions/:id/assets/get、sessions/:id/assets/read | 校验会话访问权和组件绑定。查询返回来源、文件页或单个文件，读取返回二进制响应，整读上限 100,000,000 字节 |
 | GET / HEAD assets/resolved/:ticket | 单文件只读凭证，复核会话、调用者、目标实例和打开的文件身份，支持 Range 和 ETag。文件覆盖、来源换版或重启后重新查询 |
 | POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。上传只接受绑定所有者，返回文件描述和 created。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |

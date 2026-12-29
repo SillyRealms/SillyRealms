@@ -69,7 +69,6 @@ it('publishes one source for UI and inference, serving two presets without mutat
   const rt=runtime.getSessionRuntime('old');
   expect(installed.enabled).toBe(true);
   expect(sessions.get('old')).toEqual(before);
-  await plugins.capability(owner,{kind:'tools',name:'second',installationRevision:installed.installationRevision,enabled:false});
   const view=await rt.directory();
   expect(view.ui[0]?.slots[0]?.component).toBe('Stage');
   expect(sessions.get('old')).toEqual(before);
@@ -79,7 +78,7 @@ it('publishes one source for UI and inference, serving two presets without mutat
     script.push('note_demo_test');
     const result=await rt.run({agentId,input:i?'stay':'visit'},observer);
     expect(result.status).toBe('completed');
-    expect(requests[2*i]!.tools.map(t=>t.name)).toEqual(['note_demo_test']);
+    expect(requests[2*i]!.tools.map(t=>t.name)).toEqual(['note_demo_test','second_demo_test']);
     expect(requests[2*i]!.messages[0]?.content).toBe('theatre');
     expect(JSON.stringify(requests[2*i+1]!.messages)).toContain('observed');
   }

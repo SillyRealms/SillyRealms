@@ -51,7 +51,8 @@ it('opens the GitHub review before publication, preserves the selected target, a
     await checkReview(dialog,'github',state.version,installed);
     await dialog.getByText('免责声明',{exact:true}).waitFor();
     await dialog.getByText(/SillyRealms .*损失承担责任/).waitFor();
-    expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['设置页']);
+    expect(await dialog.locator('dd [data-kind]').count()).toBe(0);
+    expect(await dialog.locator('dd').nth(installed?2:1).textContent()).toBe('暂无');
     expect(await dialog.getByText(state.sha.slice(0,8),{exact:false}).count()).toBe(0);
   };
   const shot=async(name:string)=>{
@@ -208,7 +209,7 @@ it('shows only the highlighted disclaimer for completion hooks',async()=>{
 
 it('shows only a header action for a compatible upgrade and waits for the user before fetching details',async()=>{
   const {page,webOrigin,errors,requests}=await browser([],resolve('apps/server/dist/bootstrap'));
-  const row={id:'demo/memory',name:'Memory',source:'github',enabled:true,version:'1.2.0',
+  const row={id:'demo/memory',name:'Memory',source:'github',enabled:true,version:'1.2.0',skills:[],agents:[],
     github:{repository:'demo/memory',commit:'a'.repeat(40)},upgrade:{version:'1.3.0'}};
   await page.route('**/api/v1/plugins/updates',route=>route.fulfill({contentType:'text/event-stream',
     body:'event: updates\ndata: {"count":1}\n\n'}));
@@ -220,7 +221,7 @@ it('shows only a header action for a compatible upgrade and waits for the user b
   expect(await page.getByText('v1.3.0',{exact:true}).count()).toBe(1);
   expect(await page.locator('[data-plugin-list]').innerText()).not.toContain('v1.3.0');
   expect(await page.getByLabel('1 个插件可更新').count()).toBe(0);
-  expect(await page.locator('dt').allTextContents()).toEqual(['发布者','版本','GitHub 仓库','启用插件']);
+  expect(await page.locator('dt').allTextContents()).toEqual(['发布者','版本','GitHub 仓库','插件能力','启用插件']);
   expect(await page.getByRole('dialog').count()).toBe(0);
   if(process.env.SR_INSTALL_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_INSTALL_SHOTS+'/update.png'});
   Reflect.deleteProperty(row,'upgrade');
@@ -241,7 +242,7 @@ it.each([
   await page.setViewportSize({width,height:800});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const id='owner/'+('a'.repeat(85));
-  const plugin={id,name:'Memory'.repeat(32),source:'github',enabled:false,version:'1.2.0',
+  const plugin={id,name:'Memory'.repeat(32),source:'github',enabled:false,version:'1.2.0',skills:[],agents:[],
     github:{repository:id,commit:'a'.repeat(40)},upgrade:{version:'1.3.0'}};
   await page.route('**/api/v1/plugins',route=>route.fulfill({json:{success:true,data:{items:[plugin]}}}));
   await page.goto(webOrigin+'/#/plugins');
@@ -289,7 +290,7 @@ it.each([
 it('keeps removal available for a GitHub installation without a valid repository binding',async()=>{
   const {page,webOrigin,errors,requests}=await browser([],resolve('apps/server/dist/bootstrap'));
   const plugin={id:'demo/legacy',source:'github',version:'1.0.0',enabled:true,installationRevision:'6ad10714-8454-4e7a-8009-c64e90a4ec26',
-    error:'GITHUB_PLUGIN_ID_MISMATCH',instanceId:null,manifest:null};
+    error:'GITHUB_PLUGIN_ID_MISMATCH',instanceId:null,manifest:null,skills:[],agents:[]};
   await page.route('**/api/v1/plugins',route=>route.fulfill({json:{success:true,data:{items:[plugin]}}}));
   await page.goto(webOrigin+'/#/plugins/'+plugin.id);
   await page.getByRole('alert').filter({hasText:'插件 ID 必须与 GitHub 仓库全名的小写形式一致。'}).waitFor();

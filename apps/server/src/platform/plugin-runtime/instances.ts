@@ -1,4 +1,4 @@
-import type {Attachment,Binding,CreateInstances,PluginInstance,Source} from '../session-runtime/extension.js';
+import type {Attachment,Binding,CreateInstances,PluginInstance} from '../session-runtime/extension.js';
 
 type Instance=PluginInstance & {users:number;idle?:()=>void};
 export const createPluginInstances:CreateInstances=drain=>{
@@ -58,18 +58,14 @@ export const createPluginInstances:CreateInstances=drain=>{
   function acquire(ids:readonly string[],mode?:Binding['mode']) {
     const bound=new Map<string,PluginInstance>();
     const subscribers=new Map<string,[string,PluginInstance][]>();
-    const settings=new Map<string,ReturnType<NonNullable<Source['snapshot']>>>();
     const requested=new Set(ids);
     const listeners=mode==='execute'?steps:notifications;
     const candidates=mode?new Set([...listeners,...requested]):requested;
     for(const id of candidates){
       const instance=entries.get(id);
       if(!instance)continue;
-      const flags=instance.source?.snapshot?.();
-      const hooks=Object.keys(instance.hooks??{}).filter(k=>
-        (!flags||flags.hooks.some(h=>h===k))&&(mode!=='execute'||/^(Pre|Post)/.test(k)));
-      if(!requested.has(id)&&!hooks.length&&!(mode==='run'&&(flags??instance.source)?.completion))continue;
-      if(flags)settings.set(id,flags);
+      const hooks=Object.keys(instance.hooks??{}).filter(k=>mode!=='execute'||/^(Pre|Post)/.test(k));
+      if(!requested.has(id)&&!hooks.length&&!(mode==='run'&&instance.source?.completion))continue;
       bound.set(id,instance);
       for(const key of hooks){
         const list=subscribers.get(key)??[];
@@ -77,9 +73,8 @@ export const createPluginInstances:CreateInstances=drain=>{
         subscribers.set(key,list);
       }
     }
-    // Only claim leases once all preference snapshots have succeeded.
     const releases=Array.from(bound.values(),instance=>instance.retain());
-    return {bound,settings,subscribers,release(){
+    return {bound,subscribers,release(){
       for(const done of releases.splice(0))done();
       subscribers.clear();
       bound.clear();

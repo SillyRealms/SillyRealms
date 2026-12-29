@@ -1,4 +1,4 @@
-import type {HookInputs,RunDeletedInput,RunCompletedContext,RunCompletedInput} from '@sillyrealms/contracts/hooks';
+import type {RunDeletedInput,RunCompletedContext,RunCompletedInput} from '@sillyrealms/contracts/hooks';
 import type {Span} from '@sillyrealms/contracts/observation';
 import type {RunDataReader,RunDataWriter} from '../threads/index.js';
 import type {Target} from '@sillyrealms/contracts/session';
@@ -30,7 +30,6 @@ export interface Source {
   readonly dynamicContext?:boolean
   readonly completion?:boolean
   readonly skills?:readonly string[]
-  snapshot?():Pick<Source,'variables'|'dynamicContext'|'completion'|'skills'|'tools'> & {hooks:readonly (keyof HookInputs)[];ui:boolean}
   readonly runDataNamespace?: string
   readonly tools: readonly { name: string, title: string, description: string }[]
   readUI?(target: Pick<Target,'sessionId'>, signal: AbortSignal): UIResult | Promise<UIResult>
@@ -60,7 +59,6 @@ export type PluginInstance=Attachment & {id:string;abort:AbortController;retain(
 export type InstanceLease={
   bound:Map<string,PluginInstance>;
   subscribers:Map<string,[string,PluginInstance][]>;
-  settings:Map<string,ReturnType<NonNullable<Source['snapshot']>>>;
   release():void;
 };
 export type Instances={

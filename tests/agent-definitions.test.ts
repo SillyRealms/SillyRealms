@@ -50,34 +50,25 @@ it('dispatches independent hooks while keeping enabled plugins out of existing d
 it('separates RunData and template inputs from context and hook participation',async()=>{
   const {create,plugins,presets,open,thread,target,requests,notices}=await setup();
   const rt=open();
-  const {installationRevision}=await installAndEnable(plugins,await completedPack(quest,notify,{
+  await installAndEnable(plugins,await completedPack(quest,notify,{
     variables:'async variables(_,ctx){await ctx.runData.set({key:"v",value:true});return {name:"exported"}}',
     dynamicContext:'async dynamicContext(_,ctx){await ctx.runData.set({key:"c",value:true});return [{key:"example",title:"Example",retention:"temporary",content:"injected"}]}',
   }));
   let callbacks=0;
-  for(const variables of [true,false])for(const context of [true,false]){
-    await plugins.capability(quest,{installationRevision,kind:'variables',enabled:variables});
-    await plugins.capability(quest,{installationRevision,kind:'dynamicContext',enabled:context});
-    const agentId=create([quest]);
-    presets.update(agentId,{...presets.details(agentId).definition,instructions:[{id:'intro',content:'start <%- variables["demo/quest"]?.name %>'}]},{expectedRevision:1});
+  for(const {selected,reference} of [{selected:true,reference:true},{selected:true,reference:false},{selected:false,reference:false}]){
+    const agentId=create(selected?[quest]:[]);
+    if(reference)presets.update(agentId,{...presets.details(agentId).definition,
+      instructions:[{id:'intro',content:'start <%- variables["demo/quest"]?.name %>'}]},{expectedRevision:1});
     const run=await rt.run({input:'probe',agentId},observer);
     expect(run.status).toBe('completed');
     const data=thread.runData(target,run.runId,'plugin/'+quest);
-    expect(!!data.get('v')).toBe(variables);
-    expect(!!data.get('c')).toBe(context);
+    expect(!!data.get('v')).toBe(reference);
+    expect(!!data.get('c')).toBe(selected);
     const messages=JSON.stringify(requests.at(-1)!.messages);
-    expect(messages.includes('exported')).toBe(variables);
-    expect(messages.includes('injected')).toBe(context);
+    expect(messages.includes('exported')).toBe(reference);
+    expect(messages.includes('injected')).toBe(selected);
     await expect.poll(()=>notices.length).toBe(++callbacks);
   }
-  for(const req of [{agentId:create()},{agentId:create([quest])}]){
-    const result=await rt.run({...req,input:'off'},observer);
-    expect(result.status).toBe('completed');
-    const data=thread.runData(target,result.runId,'plugin/'+quest);
-    expect(data.get('v')).toBeNull();
-    expect(data.get('c')).toBeNull();
-  }
-  await expect.poll(()=>notices.length).toBe(6);
 });
 
 it('routes two same-name tools by exact model key and carries the original names across a global change',async()=>{

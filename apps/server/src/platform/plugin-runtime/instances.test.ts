@@ -110,21 +110,25 @@ it('drains retained emitters across retirement and expires them on return, failu
   }finally{log.mockRestore();}
 });
 
-it('selects one lease per task and reads no preferences for unrelated plugins',()=>{
+it('leases only requested plugins and subscribers for the current execution mode',()=>{
   const reg=registry(createPluginInstances);
-  let reads=0;
-  const snapshot=()=>{reads++;return {hooks:['Stop'] as const,ui:false,tools:[]};};
+  const inUse=(id:string)=>reg.inUse(id,()=>false);
   for(let n=0;n<100;n++){
     const id='test/p'+n;
-    reg.register(id,{source:{id,title:id,snapshot,tools:[]},...n===0&&{hooks:{Stop(){}}}});
+    reg.register(id,{source:{id,title:id,tools:[]},...n===0&&{hooks:{Stop(){}}}});
   }
   const target={sessionId:'s',runtimeConfig:{agentId:'a',thinkingLevel:null,apiModelConfigId:null}};
   const lease=reg.acquire(['test/p0','test/p0','test/p1'],target,'run');
   expect([...lease.bound.keys()]).toEqual(['test/p0','test/p1']);
-  expect(reads).toBe(2);
+  expect(inUse('test/p0')).toBe(true);
+  expect(inUse('test/p2')).toBe(false);
   lease.release();
-  const other=reg.acquire([],target,'execute');
-  expect(reads).toBe(2);
-  other.release();
+  expect(inUse('test/p0')).toBe(false);
+  const formal=reg.acquire([],target,'run');
+  expect([...formal.bound.keys()]).toEqual(['test/p0']);
+  formal.release();
+  const temporary=reg.acquire([],target,'execute');
+  expect(temporary.bound.size).toBe(0);
+  temporary.release();
   reg.close();
 });

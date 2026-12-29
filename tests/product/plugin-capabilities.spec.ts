@@ -5,11 +5,11 @@ import {installZip,completedPack,manifest,pack} from '../fixtures/plugins/index.
 
 it.each([
   {width:1280,theme:'warm-white',locale:'zh-CN',label:'插件能力',intro:'简介',
-    tags:['模板变量','动态上下文','工具','Hook','组件','消息规则','Agent 配置','设置页']},
+    tags:['模板变量','动态上下文','工具','Hook','组件','消息规则','预设']},
   {width:390,theme:'neutral-gray',locale:'en',label:'Capabilities',intro:'Description',
-    tags:['Template variables','Dynamic context','Tools','Hooks','Components','Message rules','Agent definitions','Settings page']},
+    tags:['Template variables','Dynamic context','Tools','Hooks','Components','Message rules','Presets']},
   {width:340,theme:'neutral-gray',locale:'ja',label:'プラグイン機能',intro:'説明',
-    tags:['テンプレート変数','動的コンテキスト','ツール','フック','コンポーネント','メッセージルール','Agent 設定','設定画面']},
+    tags:['テンプレート変数','動的コンテキスト','ツール','フック','コンポーネント','メッセージルール','プリセット']},
 ])('shows only manifest capability types, including while disabled, at $width px',async({width,theme,locale,label,intro,tags})=>{
   const {page,webOrigin,call,errors,requests}=await browser([],resolve('apps/server/dist/bootstrap'));
   await call('/app-settings','PATCH',{locale});
@@ -22,27 +22,20 @@ it.each([
   await page.locator('#plugin-enabled').waitFor();
   expect(await page.locator('dt').allTextContents()).toContain(intro);
   expect(await page.locator('dd').getByText('Personal memory',{exact:true}).count()).toBe(1);
-  const tabs=page.locator('nav').filter({has:page.getByRole('button',{name:label,exact:true})});
-  const capabilities=page.getByRole('button',{name:label,exact:true});
+  expect(await page.locator('dt').allTextContents()).toContain(label);
+  expect(await page.getByRole('button',{name:label,exact:true}).count()).toBe(0);
   const badges=page.locator('dd [data-kind]');
-  expect(await badges.count()).toBe(0);
-  await capabilities.click();
   expect(await badges.allTextContents()).toEqual(tags);
   expect(await page.locator('dd [data-kind]:is([title],[tabindex],button,a)').count()).toBe(0);
   expect(await page.locator('dl:visible').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
-  const switches=page.getByRole('switch');
-  expect(await switches.count()).toBe(5);
-  await switches.nth(2).click();
-  await expect.poll(()=>switches.nth(2).isChecked()).toBe(false);
-  expect(await badges.allTextContents()).toEqual(tags);
+  expect(await page.getByRole('switch').count()).toBe(1);
   await page.getByText('demo/test#story',{exact:true}).waitFor();
   if(process.env.SR_PRESET_SHOTS)await page.screenshot({path:process.env.SR_PRESET_SHOTS+'/capabilities-'+locale+'.png'});
-  await tabs.getByRole('button').first().click();
   await page.locator('#plugin-enabled').click();
   await expect.poll(()=>page.locator('#plugin-enabled').isChecked()).toBe(false);
-  await capabilities.click();
   expect(await badges.allTextContents()).toEqual(tags);
-  expect(await switches.first().isDisabled()).toBe(true);
+  expect(await page.getByRole('switch').count()).toBe(1);
+  expect(requests.some(r=>r.path.endsWith('/capabilities'))).toBe(false);
   expect(requests.some(r=>r.path.includes('/setting')||r.path.endsWith('/components')||r.path.endsWith('/extensions'))).toBe(false);
   expect(await page.locator('[data-plugin-list] a').filter({hasText:'sillyrealms/world'}).count()).toBe(0);
   expect(errors).toEqual([]);
@@ -56,13 +49,29 @@ it('shows one tag each for a skill-only and a hook-only plugin',async()=>{
   }));
   await page.goto(webOrigin+'/#/plugins/demo/events');
   const badges=page.locator('dd [data-kind]');
-  await page.getByRole('button',{name:'插件能力'}).click();
   await badges.first().waitFor();
   expect(await badges.allTextContents()).toEqual(['Hook']);
   await page.goto(webOrigin+'/#/plugins/demo/skills');
-  await page.getByRole('button',{name:'插件能力'}).click();
-  expect(await badges.allTextContents()).toEqual(['技能']);
-  await page.getByRole('switch',{name:'sample'}).waitFor();
+  await expect.poll(()=>badges.allTextContents()).toEqual(['技能']);
+  expect(await page.getByRole('switch').count()).toBe(1);
+  expect(errors).toEqual([]);
+},20000);
+
+it('opens a settings-only plugin independently of its empty capability row',async()=>{
+  const {page,webOrigin,call,frame,errors}=await browser([]);
+  const settings={id:'demo/settings',name:'Settings only',specVersion:'0.2',version:'1.0.0',settings:manifest.settings};
+  await installZip(call,await pack(settings,'',{'components/Setting.tsx':'export default ()=> <button>配置示例</button>;'}));
+  await page.goto(webOrigin+'/#/plugins/'+settings.id);
+  await page.locator('#plugin-enabled').waitFor();
+  expect(await page.locator('dd [data-kind]').count()).toBe(0);
+  await page.locator('dd').getByText('暂无',{exact:true}).waitFor();
+  const settingsTab=page.getByRole('button',{name:'插件设置',exact:true});
+  await settingsTab.click();
+  await frame.getByRole('button',{name:'配置示例'}).waitFor();
+  await page.getByRole('button',{name:'插件管理',exact:true}).click();
+  await page.locator('#plugin-enabled').click();
+  await settingsTab.waitFor({state:'detached'});
+  expect(await page.locator('dd [data-kind]').count()).toBe(0);
   expect(errors).toEqual([]);
 },20000);
 
@@ -81,8 +90,7 @@ it('discloses global deletion metadata before installation and in plugin details
   await dialog.getByText(scope).waitFor();
   await dialog.getByRole('button',{name:'确认安装'}).click();
   await dialog.waitFor({state:'hidden'});
-  await page.goto(webOrigin+'/#/plugins/'+id);
-  await page.getByRole('button',{name:'插件能力'}).click();
+  await page.waitForURL(webOrigin+'/#/plugins/'+id);
   await page.getByText(scope).waitFor();
   expect(await page.locator('dd [data-kind]').allTextContents()).toEqual(['Hook']);
 },20000);

@@ -17,7 +17,7 @@ export async function collectUI(reg:Registry,target:Pick<Target,'sessionId'>,sig
       if(item)ui.push(uiSchema.parse(item));
     }catch{uiErrors.push({...ref,kind:'source',code:'UI_SOURCE_FAILED'});}
   }
-  const sources=reg.sources().filter(r=>r.readUI&&r.snapshot?.().ui!==false);
+  const sources=reg.sources().filter(r=>r.readUI);
   if(s.displayOrder)sources.sort((a,b)=>s.displayOrder!(a.id,b.id));
   const ids=new Set(sources.map(r=>r.id));
   for(const source of sources){
@@ -54,8 +54,7 @@ export async function components(reg:Registry,target:Pick<Target,'sessionId'>,re
     if(providerType==='world'){
       if(!world||world.binding(target.sessionId)?.worldId!==providerId||String(world.revision(providerId))!==version)
         throw Error('STALE_COMPONENT');
-    }else if(!source?.components||reg.lookup(providerId)?.source!==source||source.resourceVersion?.(target)!==version||
-      source.snapshot?.().ui===false)throw Error('STALE_COMPONENT');
+    }else if(!source?.components||reg.lookup(providerId)?.source!==source||source.resourceVersion?.(target)!==version)throw Error('STALE_COMPONENT');
   }
   try{
     verify();

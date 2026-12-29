@@ -18,7 +18,7 @@ const remove=(call:Call,installationRevision:string,deleteData=false,plugin=id)=
   call('/plugins/'+plugin+'/uninstall','POST',{installationRevision,deleteData});
 
 it('uninstalls without sweeping sessions, retains sparse preferences on read and preserves presets and private data across restart',async()=>{
-  const {call,setup,server,options}=await service();
+  const {call,setup,server,options,request}=await service();
   const {session}=await setup();
   const rule={id:'demo',name:'Rule',description:'Text',pattern:'hi',roles:['assistant'],replacement:{type:'markdown',text:'Hi'}};
   const zip=await pack({...manifest,ui:{...manifest.ui,messageRules:[rule]}});
@@ -33,13 +33,15 @@ it('uninstalls without sweeping sessions, retains sparse preferences on read and
   const headers={'X-SR-Binding':file.binding.token};
   await expect(call(path+'/uninstall','POST',{installationRevision,deleteData:true},headers)).rejects.toThrow('SESSION_FORBIDDEN');
   await expect(call(path+'/enabled','PATCH',{enabled:false},headers)).rejects.toThrow('SESSION_FORBIDDEN');
-  await expect(call(path+'/capabilities','PATCH',{installationRevision,kind:'variables',enabled:false},headers)).rejects.toThrow('SESSION_FORBIDDEN');
   await expect(call(path+'/retry','POST',{},headers)).rejects.toThrow('SESSION_FORBIDDEN');
   await expect(call('/plugins/inspect','POST',zip,headers)).rejects.toThrow('SESSION_FORBIDDEN');
   await expect(call('/plugins/install','POST',{installId:randomUUID()},headers)).rejects.toThrow('SESSION_FORBIDDEN');
-  const changed=await call(path+'/capabilities','PATCH',{installationRevision,kind:'variables',enabled:false});
-  expect(changed.capabilities).toContainEqual({kind:'variables',enabled:false});
-  expect(changed.instanceId).toBe((await get(call)).instanceId);
+  const installed=await get(call);
+  expect(installed).not.toHaveProperty('capabilities');
+  const change={installationRevision,kind:'variables',enabled:false};
+  for(const auth of [headers,{}])expect((await request(path+'/capabilities','PATCH',change,auth)).status).toBe(404);
+  await expect(call(path+'/enabled','PATCH',change)).rejects.toThrow('INVALID_REQUEST');
+  expect(await get(call)).toEqual(installed);
   await call(path+'/data/set','POST',{...key,value:'private theme'});
   await call(session,'PATCH',{ui:{op:'slot.enabled',target:{providerType:'plugin',providerId:id,id:'demo'},enabled:false}});
   await call(session,'PATCH',{ui:{op:'messageRule.enabled',target:{providerType:'plugin',providerId:id,id:'demo'},enabled:false}});

@@ -216,8 +216,11 @@ it('updates preset dependencies from a five-tool catalog and resets a renamed st
   }
   await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
   await page.locator('input[data-definition]').fill('故事');
-  expect(await page.getByRole('switch',{name:'使用世界能力'}).isChecked()).toBe(true);
-  for(const id of ['demo/p1','demo/p3'])await page.locator('[data-plugin="'+id+'"]').getByRole('switch').click();
+  await page.getByRole('button',{name:'更多配置'}).click();
+  expect(await page.getByRole('switch',{name:'世界资料'}).isChecked()).toBe(true);
+  await page.getByRole('button',{name:'添加插件'}).click();
+  for(const id of ['demo/p1','demo/p3'])await page.locator('[data-plugin="'+id+'"]').getByRole('checkbox').check();
+  await page.getByRole('dialog').getByRole('button',{name:'添加',exact:true}).click();
   expect(await page.locator('[data-plugin]').getByRole('checkbox').count()).toBe(0);
   await page.getByText('添加指令').click();
   await page.getByLabel('指令名称').fill('片段');
@@ -240,6 +243,7 @@ it('updates preset dependencies from a five-tool catalog and resets a renamed st
   expect(saved.definition.instructions[0].enabled).toBe(false);
   await call('/plugins/demo/p3/enabled','PATCH',{enabled:false});
   await page.reload();
+  await page.getByRole('button',{name:'更多配置'}).click();
   await page.locator('[data-plugin="demo/p3"]').getByText('已全局停用').waitFor();
   await page.getByLabel('更多操作',{exact:true}).click();
   await page.getByRole('menuitem',{name:'恢复默认',exact:true}).click();await page.getByText('确认恢复').click();
@@ -327,13 +331,14 @@ it('preserves a stale editor and applies the selected tools only to the intended
   await page.getByText('保存',{exact:true}).click();
   await page.getByText('放弃修改并重新加载').waitFor();
   expect(await title.inputValue()).toBe('我的草稿');
-  await page.getByRole('switch',{name:'使用世界能力'}).click();
+  await page.getByRole('button',{name:'更多配置'}).click();
+  await page.getByRole('switch',{name:'世界资料'}).click();
   await page.getByLabel('更多操作',{exact:true}).click();
   await page.getByRole('menuitem',{name:'另存为',exact:true}).click();
   await expect.poll(()=>title.inputValue()).toContain('副本');
   const id=(await title.getAttribute('data-definition'))!;
   await page.locator('#sr-sidebar').getByText('设置',{exact:true}).click();
-  await choose(page,'默认Agent',id);
+  await choose(page,'默认预设',id);
   await expect.poll(async()=>(await call('/app-settings')).defaultAgentId).toBe(id);
   await page.getByRole('navigation').getByText('世界库',{exact:true}).click();
   await page.getByText('小饭馆',{exact:true}).click();
