@@ -4,7 +4,14 @@
 
 当前为设计稿，产品尚未实施。配套 [实施任务与验收矩阵](tasks.md)。
 
-**本轮评估**　保留一个配置入口，在创建弹窗新增「自定义服务商」标签页。Models 按完整连接解析身份和能力。Agent 只理解能力已知或未知，负责计算可执行的预算，不接收接入方式、协议或站点配置。首次实施需要调整通用能力契约，后续扩展协议只改适配器、登记和管理表单。
+**2026-12-29 复核 · `1b8f2c32`**　需要更新执行契约和数据库基线。产品继续使用同一创建弹窗中的「内置服务商」和「自定义服务商」两个标签页。四协议、单连接单型号、自动发现和可选高级设置保持不变。
+
+| 当前实现 | 对本方案的约束 |
+| --- | --- |
+| [Agent Definition 1.1](../../apps/server/src/platform/agent/definition.ts) 与[会话装配](../../apps/server/src/platform/session-runtime/bind.ts) | 定义按 `agentId` 解析，`useWorld` 与有序 `plugins` 决定推理能力。模型连接单独绑定，新增协议无需改定义、World 或插件登记 |
+| [调用契约](../../packages/contracts/src/agent-ui.ts) 与[预算实现](../../apps/server/src/platform/agent/inference/budget.ts) | 区分正式、临时、直接及完成回调。保持受理前去重和受理后预算的顺序，补齐未知上限、压缩和诊断语义 |
+| [插件能力投影](../../apps/server/src/platform/plugin-runtime/capabilities.ts) 与[事件信封](../../packages/contracts/src/session-events.ts) | 模型服务商、能力来源和 Pi 内部身份各自独立。可空能力沿现有 Scope 传递 |
+| [数据库清单](../../apps/server/src/main/migrations.ts) 和[发行边界](../../docs/release/cutover.md#存储与身份) | 当前已为 V9。按 Beta 策略拟直接建立 V10，旧库拒绝打开，更新清单只匹配同版库 |
 
 ## 1. 已确认的版本与架构决策
 
@@ -14,7 +21,7 @@
 
 - 内置文本模型只认固定版本的目录与能力声明。自定义模型只认当前连接契约与协议适配器。不维护历史目录、旧型号别名或替代映射。
 - 创建、编辑、绑定、执行统一按当前契约校验。删除已废弃的配置解析、能力补丁和执行分支。遇到不符合契约的输入直接报告错误，不按数据来源或创建时间放宽规则，不降级、不兜底。
-- 数据库只通过现有机制完成必要的结构迁移。迁移后的所有记录走同一套业务逻辑。测试以当前契约和迁移完整性为准，不为废弃行为保留兼容测试。
+- Beta 只支持当前完整建表定义。结构变化沿用统一版本检查与初始化机制，不做旧库升级、旧数据转换、历史配置兼容或自动清库。测试仅验证新契约和拒绝边界。
 
 ### 1.1 验证证据与限制
 
@@ -27,7 +34,7 @@
 | Gemini 兼容选项 | 部分逻辑由型号推断 | 可显式提供 `thinkingConfig`、`requiresToolCallId`、`supportsStrictMode` | 按连接声明，兼容服务商自定义别名，见 [Pi AI 变更记录](https://github.com/earendil-works/pi/blob/v1.12.0/packages/ai/CHANGELOG.md) |
 | 认证与回退 | SDK 参与构造请求 | 仍需防止环境头透传、参数推断、内部再次发送 | SR 负责最后一次校验、重建头、单次发送和响应清理，见第 6 节 |
 
-本次在独立临时目录安装 1.12.0，禁用安装脚本。使用 Node 22.23.2、虚构域名、假凭据、连接级 provider 和内存 fetch 模拟 SSE，未访问真实模型。对 1.12.0 禁用探针内的默认网络入口，逐个导入独立适配器。以下是适配器序列化到 fetch 时的结果。
+前期在独立临时目录安装 1.12.0，禁用安装脚本。使用 Node 22.23.2、虚构域名、假凭据、连接级 provider 和内存 fetch 模拟 SSE，未访问真实模型。对 1.12.0 禁用探针内的默认网络入口，逐个导入独立适配器。以下是适配器序列化到 fetch 时的结果。
 
 | Pi API | 基础流，输出上限 64 | 声明支持思考，指定 low，输出上限 4096 | 普通 400 / 429，maxRetries 为 0 |
 | --- | --- | --- | --- |
@@ -38,8 +45,8 @@
 
 - 四路均保留部署路径前缀和上述输出上限。设置冲突的假环境凭据后，本组请求使用显式传入的假 Key，但两个 OpenAI 请求还带上了环境中的组织、项目头。不能以显式传 Key 代替最终头校验。
 - 1.5.0 对照组前三路通过，Gemini 使用独立 fetch 时发送次数为零，报 `Custom fetch is not supported by the Google Generative AI adapter`。仅在隔离探针里模拟全局 fetch 时能读到 OK。生产禁止采用该方式。
-- 用 TypeScript 在内存中将服务端两个包的类型解析分别指向原版和新版，均为 0 条诊断。尚未替换仓库依赖、构建发行包或运行完整 Agent。升级需单独回归内置模型、工具循环、历史、媒体、代理和三端打包。
-- 上轮 1.5.0 Chat 回环探针验证过同型号并发、流式用量、取消、分片工具调用及 narrative 回传。严格 direct 回传曾因 SR 的 `toolResult` 与上游的 `tool` 角色不同而失败。新版短流测试未证明该问题已解决，也未证明真实站点、TLS、代理、发现或数据升级可用。
+- 2026-12-29 用 TypeScript 6.0.3 在 `1b8f2c32` 复查。服务端 `tsc --noEmit` 通过。按同一 tsconfig 在内存中仅替换服务端源码对两个 Pi 包的解析，当前 1.5.0 与隔离安装的 1.12.0 均为 0 条诊断。该结果只覆盖现有调用点。尚未替换仓库依赖、构建发行包或运行完整 Agent。升级需单独回归内置模型、工具循环、历史、媒体、代理和三端打包。
+- 上轮 1.5.0 Chat 回环探针验证过同型号并发、流式用量、取消、分片工具调用及 narrative 回传。严格 direct 回传曾因 SR 的 `toolResult` 与上游的 `tool` 角色不同而失败。新版短流测试未证明该问题已解决，也未证明真实站点、TLS、代理、发现或新版建库可用。
 
 ### 1.2 当前目录与历史逻辑清理
 
@@ -52,7 +59,7 @@
 | [管理表单](../../apps/web/src/host/pages/models/catalog.ts) | `keepsSavedSelection` 对目录外型号的保存豁免及关联提示 | 内置选择必须通过当前目录校验。自定义按独立协议契约校验，允许手填 |
 | [测试夹具](../../tests/fixtures/model-credentials.ts) | 对已移除 Groq 型号的依赖、只为废弃分支设置的断言 | 按 1.12.0 选择满足测试所需能力的型号。未知型号通过通用无效输入验证，不保存退役型号清单或专用样例 |
 
-数据库迁移不删除连接或改写其型号、凭据和引用。型号可用性只由当前契约决定。
+同一基线内，内置型号可用性由当前目录决定。自定义连接不依赖目录。对其他版本的数据库按第 7 节拒绝打开。
 
 ## 2. 一个配置入口，两种接入方式
 
@@ -88,14 +95,14 @@
 
 ### 3.1 两列与身份边界
 
-在 [api_model_configs](../../apps/server/src/platform/models/store.ts) 末尾依次追加以下两列，保留现有索引。**接入方式唯一依据是 `is_custom`**。任何层都不得根据 `provider_id`、型号、配置是否为空或目录命中结果推测来源。
+在 [api_model_configs](../../apps/server/src/platform/models/store.ts) 的完整 CREATE TABLE 定义中加入以下两列，保留 STRICT 和现有索引。**接入方式唯一依据是 `is_custom`**。任何层都不得根据 `provider_id`、型号、配置是否为空或目录命中结果推测来源。
 
 | SQLite | 管理 API | 约束 |
 | --- | --- | --- |
-| `is_custom INTEGER NOT NULL DEFAULT 0` | `isCustom: boolean` | CHECK 限定 0 或 1。新建 API 显式声明，编辑不可变 |
+| `is_custom INTEGER NOT NULL CHECK (is_custom IN (0, 1))` | `isCustom: boolean` | CHECK 限定 0 或 1。管理 API 和 INSERT 均须显式声明，编辑不可变 |
 | `config_json TEXT` | `config` | 内置为 SQL NULL，写入 API 省略 config。自定义必须是有效 JSON 对象，包含 version、apiProtocol、baseUrl，选填 contextWindow、thinkingLevels、options |
 
-将跨列 CHECK 放在第二列，新建库和迁移库共用以下约束语义。
+表级 CHECK 同时校验来源与配置形态，缺失来源不能隐式写成内置连接。
 
 ```sql
 CHECK (CASE
@@ -106,7 +113,9 @@ CHECK (CASE
 END)
 ```
 
-已使用当前表定义在内存 SQLite 上依次增列，旧行得到 0 与 NULL，10 组标志和 JSON 组合符合预期。该验证仅覆盖 SQL 约束，完整启动迁移、失败恢复及重启回读仍待验收。Models 对写入和回读做严格的版本与协议校验。新增协议仅扩展其 schema 和适配器，不增加列。
+Models 的 INSERT、UPDATE、列表、详情和选项查询共用同一判别契约。读取和写入都严格校验版本、协议和标签。内置记录必须具有当前目录可解析的有效标签，自定义记录只能拥有文本生成标签。删除 [store.ts](../../apps/server/src/platform/models/store.ts) 和 [index.ts](../../apps/server/src/platform/models/index.ts) 对空标签的补查逻辑，同步移除 [supportsTextBinding](../../apps/web/src/host/client/model-types.ts) 对空标签的放行，禁止按同名内置目录补能力。新增协议只扩展配置校验和适配器，无需增加列。
+
+本轮将上述两列和 CHECK 合入当前建表语句，用内存 SQLite 3.49.1 验证了 12 组来源与 JSON 组合，包括同名多行。SQL 只约束对象形态，空对象仍须由 Models 拒绝。应用首装、重启和发行校验待实施后验证。
 
 | 身份 | 作用与不变量 |
 | --- | --- |
@@ -164,7 +173,7 @@ END)
 
 ### 3.2 管理接口与模型发现
 
-沿用 [preferences.ts](../../apps/server/src/api/routes/preferences.ts) 相对路由。管理操作通过 `management(c)` 和宿主权限校验。列表、详情、选择器、SDK 按用途显式投影，禁止直接展开存储记录。
+沿用 [preferences.ts](../../apps/server/src/api/routes/preferences.ts) 相对路由。当前仅引用预览和删除显式调用 `management(c)`。实施时对发现、创建、编辑、短测和包含站点配置的详情也显式校验宿主管理权限。保留 SDK 的只读分页列表，禁止把整组路由设为管理专用。当前 `list` 与 `details` 共用 `describe` 并展开存储对象，必须拆开两种投影，避免新增的 `config` 随列表下发。列表、详情、选择器、SDK 按用途显式投影，禁止直接展开存储记录。
 
 | 操作 | 契约 |
 | --- | --- |
@@ -237,11 +246,14 @@ Gemini 保存后允许改型号。适配器以固定 Base URL 及当前规范化
 
 ### 5.1 绑定身份与公开投影
 
+[正式 run](../../apps/server/src/platform/session-runtime/run.ts) 和[临时 execute](../../apps/server/src/platform/session-runtime/invoke.ts) 只按显式 `agentId` 解析一次系统、用户或包内定义。`selectExecution → bind` 继续负责 World、插件实例、技能与 Hook。`modelChoice` 另按请求 `modelConfigId` 优先、会话 `apiModelConfigId` 次之选连接，无选择报 `MODEL_REQUIRED`。只对同一连接继承会话思考等级。切换模型不改定义或重选能力来源。连接、协议适配器均不注册为 `CapabilityProvider`，不新增插件依赖、会话字段或定义版本。
+
 1. Models 用 `resolveConnection(connection)` 统一处理创建、编辑、详情、选项、selection、requireText、bindText 和发送前复核。仅 `isCustom=false` 查询 [内置目录](../../apps/server/src/platform/models/catalog.ts)。自定义始终从完整连接构造模型，不查 Pi 内置型号，不按服务商与型号组合缓存。与内置同名同型号也不能获得图片或语音能力。
 2. [绑定](../../apps/server/src/platform/models/index.ts) 内部快照包含连接 ID、接入方式、内置目录标识或自定义协议与根地址、型号、规范化能力和请求选项。自定义服务商名称与连接名称只参与展示。每次请求在 `secrets.serial(id)` 内重读复核。型号、有效能力、协议参数等语义变化返回 `MODEL_CHANGED`，不把旧请求投往新型号。读取本次凭据和代理后释放队列再联网。名称变化不打断执行，在途请求保持目标、凭据和代理快照。
-3. BoundModel 的公开 provider 使用内置标识或用户填写的名称。[会话事件](../../apps/server/src/platform/session-runtime/run.ts) 使用本轮绑定时的公开名称，改名从下一次绑定生效。[SDK models.list](../../apps/web/src/host/client/sdk.ts) 保持连接 ID、名称、公开 providerId、型号及标签投影。插件作用域顶层 providerId 仍标识插件来源，不能挪作模型服务商名称。
+3. BoundModel 的公开 provider 使用内置标识或用户填写的名称。[平台 Run 事件](../../packages/contracts/src/session-events.ts) 的信封 `provider` 保持 null，`data.provider` 使用本轮绑定时的公开名称，`data.model` 为型号，改名从下一次绑定生效。[SDK models.list](../../apps/web/src/host/client/sdk.ts) 保持连接 ID、名称、公开 providerId、型号及标签投影。插件作用域顶层 providerId 仍标识插件来源。World、插件和媒体事件、上下文判重及工具引用继续使用各自的 ProviderRef，不以模型服务商名称构造来源。
 4. [requestPi](../../apps/server/src/platform/models/providers/pi.ts) 将 Pi 私有 provider 限制在协议适配层，消息回存用稳定连接引用标记来源，回放时由 Models 在副本上还原 Pi 身份。检查增量、最终结果、历史投影、观测与插件读取，均不透出 Pi 私有标识。改名不重写历史。跨连接或型号不透传私有签名、加密推理块、远端响应引用或上下文句柄。同源保留必需签名，保留可见消息与工具配对，禁止重跑历史中的工具。
-5. 严格 direct 要求逐协议证明角色、顺序、工具名、调用 ID 和结果等价。无法无损表达时拒绝，禁止静默改用 narrative。正常 Agent 工具往返必须成功。未上报用量显示未知。
+5. [当前压缩逻辑](../../apps/server/src/platform/agent/inference/budget.ts) 会把历史序列化到 user 文本里，发送时已无法按块过滤。摘要估算和实际构造必须共用同一份通用内容投影，只保留必要的角色、可见文本、工具名、配对 ID、参数和结果文本。省略内部来源、签名、思考块、远端引用和工具私有 details。对普通回放由 Models 按来源处理，对[插件历史](../../apps/server/src/platform/threads/history/transcript.ts)维持现有公开投影。Agent 不解析协议私有字段。
+6. 公开 `complete` 只接受 system、user、assistant 字面文本。严格 direct 验证角色和顺序，无法表达时拒绝。结构化工具配对在 Agent 的 initial、continuation 和完成回调的 narrative 前缀验证。内部 direct 若传结构化消息需按协议角色映射检查等价，禁止静默改变序列化方式。未上报用量显示未知。
 
 ### 5.2 能力与预算分离
 
@@ -254,26 +266,31 @@ Gemini 保存后允许改型号。适配器以固定 Base URL 及当前规范化
 | `maxTokens: number \| null` | 模型确实声明的输出上限。不能从预设、请求、短测或历史用量反推 |
 | `reasoning: boolean \| null` | 当前可控的思考能力。未声明为 null，仅 off 为 false，含任一非 off 等级为 true。未知不等同于服务商一定不思考 |
 | `thinkingLevels: Level[] \| null` | Models 的选择视图和校验输入，见第 5.4 节。Agent 不根据 reasoning 反推等级 |
-| `input、output、threshold` | 每次有预设的执行计算出的正整数，供历史选择、工具、压缩和诊断复用。发给模型的 maxOutputTokens 始终是明确的正安全整数 |
+| `input、output、threshold` | 每次基于 Agent 定义的执行计算出的正整数，供历史选择、工具、压缩和诊断复用。发给模型的 maxOutputTokens 始终是明确的正安全整数 |
 
-[execute.ts](../../apps/server/src/platform/agent/execute.ts) 向 Scope 传递只读真实能力，[插件运行时](../../apps/server/src/platform/plugin-runtime/provider.ts) 和 SDK 同步区分 null、false 与正数，插件使用前须判空。实际预算单独传给执行计划和 `latestContext`，其 maxContextTokens、maxOutputTokens 记录本次有效输入和输出预算，不能再次用模型字段推算。插件 SDK 类型变化是公开契约变更，需同步文档和类型测试。会话、预设与插件不识别协议或接入方式。
+[execute.ts](../../apps/server/src/platform/agent/execute.ts) 从 BoundModel 显式取 `id` 和上表四个可空能力，冻结为 [Scope.model](../../apps/server/src/platform/agent/capabilities.ts)。[插件运行时](../../apps/server/src/platform/plugin-runtime/capabilities.ts) 现已透传 model，复用现有投影，不新增转换层。`variables`、`dynamicContext` 和工具只读这一份能力。同步 [ScriptScope](../../packages/sr-plugin-sdk/src/runtime.ts) 与[类型测试](../../packages/sr-plugin-sdk/src/runtime.types.ts)，插件须区分 null、false 与正数。Scope 不含 request、协议、接入方式、凭据或 Pi 占位值。
+
+实际执行预算由 Agent 持有。`budget()` 将本次 `limits` 交给驱动和进度记录，移除 `execute.ts` 内重复的 `Math.min`。沿用 [requester](../../apps/server/src/platform/agent/inference/request.ts) 的采用条件，`latestContext.maxContextTokens` 记实际输入预算 B，`maxOutputTokens` 记实际输出 O。只由符合条件的初始或续轮回执更新，单次用量缺失记 null。压缩计入 Run 累计用量，不覆盖快照。临时、直接和后台追加调用不回写主轮快照。
 
 ### 5.3 预算、历史选择与压缩
 
-[预算模块](../../apps/server/src/platform/agent/inference/budget.ts) 统一计算，以下 min 仅纳入已知项。W 为总窗口，I 为独立输入上限，M 为服务商输出上限，P、Q 为预设输入与输出预算，R 为本次请求输出预算。
+[预算模块](../../apps/server/src/platform/agent/inference/budget.ts) 的 `limits` 仍由 [Agent 公共入口](../../apps/server/src/platform/agent/index.ts) 导出为 `modelLimits`。P、Q 分别来自 `definition.context.maxContextTokens` 和 `maxOutputTokens`。W、I、M 分别是总窗口、独立输入上限和模型输出上限，R 是本次请求输出预算。取最小值时跳过未知项，只有 W 已知才计算 W 减输出。B、O 必须是正安全整数，否则报 `INVALID_MODEL_BUDGET`。
 
-| 场景 | 执行规则 |
+| 入口 | 预算与行为 |
 | --- | --- |
-| 正式、临时 Agent 和工具续轮 | 输出 O = min(Q, R, M)。已知 W 时输入 B = min(P, I, W − O)，未知 W 时 B = min(P, I)。预设输入预算本身不再扣一次 O。若 B 或 O 不是正安全整数则报 INVALID_MODEL_BUDGET |
-| 历史与工具 | 阈值为 ceil(0.9 × B)。指令、固定上下文、当前输入、工具声明与最近工具批次计入 B。admit、assemble、fits 复用同一预算，固定内容已超限则明确失败，不截断必要信息 |
-| 压缩 | 单次摘要输入上限取 min(P, I, W − 1)，未知 W 时省略该项。按完整消息组缩小批次，计入摘要提示、上次摘要和序列化开销。摘要输出取 O、已知 W 减摘要输入估算、可回填空间及保证压缩后净缩短的上限之最小值。没有可压缩组或无正输出空间报 SUMMARY_NO_PROGRESS |
-| 无预设直接推理 | [completeMessages](../../apps/server/src/platform/agent/complete.ts) 取 min(R ?? 4096, M)。4096 Token 是本方案建议的默认请求预算，显式 R 可超过它。用实际消息与工具估算输入，若超过 I 或与输出之和超过已知 W，发送前报上下文超限。无历史选择或自动压缩 |
-| 主轮完成后的追加推理 | [captureNarrative](../../apps/server/src/platform/session-runtime/analysis.ts) 沿用原轮有效输入限制及已确定的输出预算，追加指令后重新计算输入成本，不套用直接调用默认值 |
-| 连接短测 | 适配器按默认实际等级给出协议最小输出、必要思考预留和短答余量。建议以 128 Token 为短答目标，取协议最小值和「必要思考预留 + 短答目标」较大者，再受 M、已知窗口剩余量限制。低于协议或思考所需最低量时提前报错。测试前展示预算与计费提示，不统一限制为 64 |
+| `run`、`execute` 与工具续轮 | [公开接口](../../packages/contracts/src/agent-ui.ts) 的 options 只收温度与思考等级。O = min(Q, M)。内部 GenerationOptions 显式给出 R 时再取 min(O, R)。B = min(P, I, W − O)，未知 W 时 B = min(P, I)。不再从 P 扣 O。保持现有公开请求结构 |
+| `complete` | [直接推理](../../apps/server/src/platform/agent/complete.ts) 无定义和历史，允许显式 R。O = min(R ?? 4096, M)。4096 是建议的默认请求预算，显式 R 可超过它。按 `inputCost` 检查 I 和 W − O，均未知时不虚构输入上限。不自动压缩 |
+| `run.completed` 追加调用 | [captureNarrative](../../apps/server/src/platform/session-runtime/analysis.ts) 仅捕获原轮最后一次正常结束的 initial 或 continuation，复用绑定、消息、工具、实际 options 和同一 `modelLimits` 算出的 B。每个独立订阅的回调至多一次 `agent.complete({instruction})`。追加指令后重算输入，超过 B 则拒绝。不采用 4096 默认值，不重选模型。绑定语义变化报 MODEL_CHANGED，不影响主轮结算 |
+| 连接短测 | 以 128 Token 为建议短答目标，取协议最小值和「必要思考预留 + 短答目标」较大者，再受 M、已知窗口剩余量限制，单独校验 I。无法满足协议或思考最低量时提前报错。测试前展示预算与计费提示，不统一限制为 64 |
 
-例如 P=6000、Q=2000、R 未指定，能力全未知时 B=6000、O=2000，达到 5400 触发历史压缩判断。若 W=7000，B=5000、O=2000。再得知 M=800 时，B=6000、O=800。直接推理无 R、M 时用 4096，指定 R=6000 时用 6000。
+**上下文与压缩顺序**沿用现有受理边界。
 
-[现有预算代码](../../apps/server/src/platform/agent/inference/budget.ts) 在可选上下文准入、摘要分批、摘要剩余量和工具结果是否放得下的判断中直接使用 model.contextWindow。这些位置都要使用上表的有限预算。压缩仍要求摘要可落回 B、净缩短且不破坏原始历史。预算不足、服务商实际限制更低或流中报错时返回明确原因，不修改连接、不降低思考、不改参数重发。
+1. [prepare](../../apps/server/src/platform/agent/context/prepare.ts) 先准备指令与动态贡献，`admit` 只对受理前冻结的 Thread 有效历史执行[去重](../../apps/server/src/platform/agent/context/dedup.ts)。不在这里读取模型上限或裁剪贡献。正式 run 由 Threads.accept 一次提交持久贡献、输入和相应 RunData。临时 execute 只读历史。
+2. 受理后 `assemble` 按 B 计入指令、去重后的全部固定贡献、输入、工具声明和最新工具批次。超过 B 报 `CONTEXT_WINDOW_EXCEEDED`，已受理的轮次按现有停止流程结算。达到 `ceil(0.9 × B)` 且存在可压缩的[完整消息组](../../apps/server/src/platform/agent/context/history.ts)时触发压缩。上下文与输入、工具调用与结果均不得拆组。不重调 World 或插件。
+3. 摘要输入限制 S = min(P, I, W − 1)，未知 W 时 S = min(P, I)。按整组缩批。摘要提示、前一摘要和序列化历史的总成本 C 必须满足 C ≤ S。摘要输出取 O、已知 W − C、可回填空间及确保净缩短的上限之最小值。无法放下一组或无正输出空间报 `SUMMARY_NO_PROGRESS`。校验摘要确实缩短并复查 B，保留原历史。临时压缩不持久化。
+4. `fits` 复用 B 和 S，同时检查本轮回填及后续摘要成本。保留[驱动](../../apps/server/src/platform/agent/inference/driver.ts)的并行工具批次预留、`compact`、`beforeCommit` 与按调用顺序提交规则。普通工具结果不得被任意截断。服务商限制更低或流中报错时直接报告，不改参数重发。
+
+例如 P=6000、Q=2000，模型能力全未知时 B=6000、O=2000，压缩阈值 5400。若 W=7000，B=5000、O=2000。再得知 M=800 时，B=6000、O=800。直接推理无 R、M 时用 4096，指定 R=6000 时用 6000。
 
 ### 5.4 思考等级与失效恢复
 
@@ -287,7 +304,7 @@ Gemini 保存后允许改型号。适配器以固定 Base URL 及当前规范化
 | `["low","medium","high"]` | 显示三档，无关闭选项 | 默认 low，必须开启 |
 | `["high"]` | 隐藏 | 固定 high |
 
-- 显式请求等级优先，其次是同一连接的会话选择，都未指定才用表中规则。显式值不在支持集合内或能力未知时拒绝指定等级，禁止就近替换。未知时正常的无等级请求必须可用。切换连接沿用会话选择重置规则。
+- 显式请求等级优先，其次是同一连接的会话选择，都未指定才用表中规则。显式值不在支持集合内或能力未知时拒绝指定等级，禁止就近替换。未知时正常的无等级请求必须可用。切换连接沿用会话选择重置规则。`invoke.ts` 和 `selection.ts` 的 `requireText` 返回对象中 `thinkingLevels` 为等级集合或 null。清除选择允许传 null，其他值必须在已知集合内，不能对 null 调用 includes。将 `modelChoice` 选出的等级随 `bindText` 交给 Models，在同一份绑定快照上校验。等级失效时正式轮在 accept 前失败，临时和直接调用在发送前失败。实际调用仍复核绑定，避免编辑竞态。
 - [ModelControls](../../apps/web/src/host/stage/ModelControls.tsx) 区分加载中、读取失败、能力未知和已知集合。能力更新使会话已有非空等级失效时，显示独立的「思考等级已失效」恢复入口，即使等级面板隐藏也可访问。多档可重新选择，单档可采用固定值，未知可「清除选择，使用服务商默认」。操作经 [selection.ts](../../apps/server/src/platform/session-runtime/selection.ts) 带 expectedModelConfigId 提交合法等级或 null，冲突时刷新。恢复前不按无效值发出请求，不静默清空或重发。
 - [参数校验](../../apps/server/src/platform/models/providers/options.ts) 使用已解析的能力，不对未知值调用 Pi 的默认等级推导。未知时省略 reasoning、thinking、effort 及其等效字段，校验最终请求体，仍接收上游主动返回的合法思考内容。明确 off 仅在协议有可靠关闭语义时可选。温度、思考预算与工具组合冲突时明确失败。
 
@@ -297,7 +314,7 @@ Pi 1.12.0 有两个需要隔离的边界。[Agent 驱动](../../apps/server/src/
 
 自定义优先直接调用四个独立模块的 `stream`，由适配器显式映射请求。避免 `streamSimple` 在简化选项时额外裁剪预算或推导关闭。未知时临时 Pi 模型关闭思考参数映射并省略控制选项。仅 off 时同样需要启用 Pi 的控制映射，再明确传禁用语义。不得直接将公开 reasoning 布尔值复制为发送指令。Responses 不能把小于 16 的预算抬高发送，Messages 的预算式思考必须在 O 内同时容纳思考和正文。检查最终载荷与有效预算、等级的对应关系。
 
-本轮在隔离的 1.12.0 包上以目录外型号、窗口 0、本次输出 2048、模拟 fetch 截取了以下 12 组实际序列化结果。每次在捕获后返回模拟 400，未连接第三方。表中为选定格式下的请求字段，不代表所有上游型号均支持相同等级。
+前期在隔离的 1.12.0 包上以目录外型号、窗口 0、本次输出 2048、模拟 fetch 截取了以下 12 组实际序列化结果。每次在捕获后返回模拟 400，未连接第三方。表中为选定格式下的请求字段，不代表所有上游型号均支持相同等级。
 
 | 协议 | 未知 | 明确 off | 固定 high |
 | --- | --- | --- | --- |
@@ -318,23 +335,24 @@ Pi 1.12.0 有两个需要隔离的边界。[Agent 驱动](../../apps/server/src/
 4. **最终认证。** 实际 Key 缺失时提前失败。向 SDK 显式提供满足 API Key 模式的非敏感占位值，禁用环境认证、OAuth、联邦身份与额外凭据请求。统一处理 Request 和 init，丢弃原始头，从白名单重建内容协商、固定协议头及唯一认证头，最后注入本连接的真实 Key。不得透传 SDK 或环境中的 Authorization、各类 API Key、组织、项目、Cookie、代理或会话头。禁止修改全局环境变量或 fetch。
 5. **一次发送。** 每次发现或每个独立模型调用独享一次发送机会。Pi 和 SDK 重试设为零，首个实际发送前原子占用，再次进入传输直接拒绝并保留原始安全错误分类。Pi 1.12.0 的 Messages 仍含严格工具被拒后重建请求的路径，需禁用可降级模式并用真实发送计数验证。正常工具续轮与压缩分别是新请求，不能把失败重发记作续轮。
 6. **响应先检查再分发。** 在 Models 边界统一处理发现、成功响应、流事件、错误和观测。限长解码，检查本次密钥、认证值、常见编码和解析后的字符串。流式文本和思考增量跨包、跨事件保留可能匹配的尾部，检查后才发布安全增量，避免 Pi 的累计 partial 旁路。工具参数完整校验后才能执行。发现项、工具参数、签名或结构化字段命中时丢弃并中止，禁止修改后继续执行。最终消息、历史、用量、SDK 事件均从安全结果生成。
-7. **诊断最小化。** 自定义分支替换现有原始 request、response 观测写入，只记录允许的阶段、协议、状态、耗时、用量和错误码。上游正文、响应头、异常 cause、URL、原始工具数据和 SDK 调试输出不得进入日志、观测、UI 或插件。区分地址、代理、凭据、认证、配额、能力、超时、取消、流格式和敏感回显。无法安全解析时终止，禁止返回原文。
+7. **观测覆盖整条调用链。** 除 `requestPi`，还要核对 [requester](../../apps/server/src/platform/agent/inference/request.ts)、[直接请求](../../apps/server/src/platform/agent/complete.ts)、预算与压缩节点写入的 input、result、error。禁止先写原对象再在舞台隐藏。对结构化消息复用通用安全投影，异常只交付安全错误码。验证已有会话切换连接前后的观测详情和导出。
+8. **诊断最小化。** 自定义分支替换现有原始 request、response 观测写入，只记录允许的阶段、协议、状态、耗时、用量和错误码。上游正文、响应头、异常 cause、URL、原始工具数据和 SDK 调试输出不得进入日志、观测、UI 或插件。区分地址、代理、凭据、认证、配额、能力、超时、取消、流格式和敏感回显。无法安全解析时终止，禁止返回原文。
 
-## 7. 升级、兼容与恢复
+## 7. Beta 基线、发行与恢复
 
 | 维度 | 判断 | 范围 |
 | --- | --- | --- |
-| 数据库 | 涉及 | v8 → v9，原表追加 is_custom 和 config_json |
-| 架构 | 涉及 | 完整连接解析、协议适配器、统一出站与支持未知能力的通用 Agent 预算 |
-| 接口 | 涉及 | 管理端 isCustom、config 与发现，选择视图可空等级、事件公开身份、插件 ScriptScope.model 可空能力 |
+| 数据库 | 涉及 | Models 完整建表定义增加 is_custom 和 config_json，基线与目标同时设为 V10 |
+| 架构 | 涉及 | 完整连接解析、协议适配器、统一出站、通用可空能力和执行预算。保留 Agent 定义及能力装配边界 |
+| 接口 | 涉及 | 管理端 isCustom、config 与发现，选择视图可空等级、插件 ScriptScope.model 可空能力。保留 Agent 调用、事件信封和 SDK 列表形状 |
 | 依赖 | 涉及 | 两项 Pi 依赖同步精确锁定为 1.12.0，核对锁文件、传递 SDK、授权声明和发行包 |
-| 安全 | 涉及 | 最终认证、逐次建连、代理、回显和单次发送 |
-| 兼容策略 | 涉及 | 数据库与发行范围按统一机制升级，管理调用方及插件类型同步采用新契约。旧型号、旧配置格式和旧执行逻辑不提供兼容路径 |
+| 安全 | 涉及 | 最终认证、逐次建连、代理、回显、历史隔离和单次发送 |
+| 兼容策略 | 涉及 | Beta 仅支持同版同结构数据库。不迁移旧库，不维护旧型号、配置或执行路径。跨模型回放只验证本版新建的会话 |
 
-- [迁移清单](../../apps/server/src/main/migrations.ts) 当前 baseline 和 current 均为 8。保持 baseline=8、application_id=`0x53525633`，current 改为 9，仅登记同步 8→9 步骤。Models 公开该步骤，先添加 is_custom，再添加带跨列 CHECK 的 config_json。已有记录自然得到 0 和 SQL NULL，保留服务商、连接 ID、凭据定位、默认值与会话引用。服务商名称无唯一性或保留值检查。不查询模型目录、不按型号转换或修补数据、不引入按库版本分流的业务逻辑。禁止迁移时改写凭据、访问外部服务、改版本或自行提交事务。无独立离线脚本。
-- [统一执行器](../../apps/server/src/infra/sqlite/migrate.ts) 持锁启动时检查源库，制作并校验 `.migration-backup.sqlite`，在事务中执行步骤、写入版本并核对完整性、外键及新旧布局。新库直接建 v9，v9 重开不迁移。v7、未来版本和身份错误仍写前拒绝。布局比对不能代替对 CHECK 行为的正反例测试。
-- 备份失败不执行迁移，步骤或提交前校验失败回滚到 v8 并阻止启动，保留现场与已生成的备份。修复原因后再启动。成功提交后若业务初始化失败，按[恢复说明](../../docs/recovery.md)停服并成对恢复原程序、升级前数据根，保持原绝对路径并单独核对系统凭据。迁移副本只含 SQLite，不能恢复文件和系统凭据，也不能用手改版本号降级。
-- [发行清单](../../tools/release/update-manifest.mjs) 的兼容范围随之改为 `minSchema=8、maxSchema=9`，清单自身 schema 与最低应用版本不因本次变更调整。该范围描述可升级的数据库版本。验证生成、签名内容、更新候选筛选和恢复。编写迁移、执行真实环境升级和对外发布分别授权。
+1. [版本清单](../../apps/server/src/main/migrations.ts) 当前为 `baseline=9`、`current=9`、`steps=[]`。两列会改变同版布局，沿用 9 将使两个不兼容的构建共用更新范围。本方案假设 10 为下一个空闲版本，实施前复核，若已占用则同步顺延数据库、清单和测试。保持 `application_id=0x53525633`，设置 `baseline=10`、`current=10`、`steps=[]`。不添加增量步骤、旧版快照、离线脚本或兼容分支。
+2. [统一初始化入口](../../apps/server/src/infra/sqlite/application.ts) 在独立空数据根直接建 V10。同版重开检查身份、完整性、外键及布局。缺表报 `DATABASE_INCOMPLETE`，列、索引或约束漂移报 `DATABASE_SCHEMA_MISMATCH`。V9 及更早版本、未来版本、错误身份均报 `DATABASE_IDENTITY`。保留原文件，不生成迁移备份，不自动擦除、转换或修复旧库。已有通用迁移基础设施保持原状。
+3. [发行清单](../../tools/release/update-manifest.mjs) 设 `minSchema=maxSchema=10`，清单格式版本和最低应用版本不随数据库编号变化。[组合根](../../apps/server/src/main/compose.ts) 继续把 `migrations.current` 传给[候选筛选](../../apps/server/src/platform/app-update/github.ts)。V9 客户端不得获得只适配 V10 的更新，V10 客户端同样排除只适配 V9 的包。核对生成内容、签名和筛选结果。
+4. 新版须使用独立空目录，原数据根和匹配程序保持原状。初始化中断按[现有流程](../../docs/release/cutover.md#存储与身份)验证。需要回退时停服，按[恢复说明](../../docs/recovery.md)启用匹配的原程序和原绝对路径数据根，独立核对系统凭据。不得手改版本、用旧程序打开新库或覆盖用户目录。实际安装、发布与真实付费调用不在本次方案更新范围。
 
 ## 8. 计划文件树
 
@@ -343,13 +361,13 @@ Pi 1.12.0 有两个需要隔离的边界。[Agent 驱动](../../apps/server/src/
 ```text
 apps/server/
   package.json                                  修改，两个 Pi 包精确固定为 1.12.0
-  src/main/migrations.ts                        修改，登记 8→9
+  src/main/migrations.ts                        修改，V10 完整基线，steps 为空
   src/platform/models/
-    store.ts、index.ts                           修改，统一解析、删除跳过校验的分支、公开迁移
-    migrate-v9.ts                               新增，按顺序追加两列和约束
+    store.ts、index.ts                           修改，完整建表、显式读写两列、删除空标签补查与编辑豁免
     credentials.ts                              修改，固定自定义凭据命名空间，隔离展示名
     resolve.ts                                  新增，完整连接解析、能力来源合并、公开与内部身份
     discovery.ts                                新增，校验发现请求与选中型号的能力快照
+    tags.ts                                     修改，存储标签非空，自定义只允许文本生成
     catalog.ts、errors.ts                        修改，删除旧版能力补丁，统一错误归类
     providers/
       pi.ts、options.ts、transport.ts             修改，临时 Pi 描述、未知与 off、有效参数和受控传输
@@ -362,21 +380,27 @@ apps/server/
       protocols.test.ts、outbound.test.ts        新增，协议与传输契约验证
   src/platform/agent/
     model.ts                                    修改，可空能力、消息来源与有效请求预算
-    inference/budget.ts                         修改，准入、历史选择、工具、摘要与压缩的统一预算
+    capabilities.ts、context/dedup.ts            核对，Scope 透传 ModelInfo，受理前只去重
+    inference/budget.ts                         修改，有限预算、摘要安全投影、工具 fits 与压缩
+    inference/request.ts                        修改，观测安全投影及单次回执与累计用量边界
     inference/driver.ts                         修改，Pi Agent Core 内部类型与实际能力隔离
     execute.ts、complete.ts                       修改，Scope、诊断及直接请求默认预算
     execute.test.ts、testing/fixture.ts           修改，未知能力、工具续轮与压缩边界
   src/platform/session-runtime/
-    run.ts                                      修改，事件仅使用公开服务商名称
+    run.ts                                      修改，受理前校验所选等级，事件使用公开名称
+    bind.ts                                     核对，能力装配与模型选择相互独立
     invoke.ts、selection.ts                       修改，可空等级、显式选择与失效恢复
     analysis.ts                                 核对，追加调用复用原轮实际预算
-  src/platform/plugin-runtime/provider.ts        修改，按新能力契约投影插件作用域
+  src/platform/plugin-runtime/capabilities.ts    核对，已有投影直接透传 Scope.model
+  src/platform/threads/history/transcript.ts     核对，区分模型历史与插件公开历史
   src/api/routes/preferences.ts                 修改，宿主管理权限和发现接口
 packages/
   sr-plugin-sdk/src/runtime.ts                  修改，ScriptScope.model 的可空类型和语义
-  sr-sdk/src/types.ts、contracts/src/session-events.ts  核对，公开名称与实际预算字段
+  sr-plugin-sdk/src/runtime.types.ts            修改，类型断言覆盖可空能力与权限
+  sr-sdk/src/types.ts、contracts/src/agent-ui.ts 核对，保留三个入口现有参数边界
+  contracts/src/session-events.ts               核对，事件来源、公开名称与实际预算
 apps/web/src/
-  host/client/model-types.ts                    修改，接入方式、配置、能力与候选类型
+  host/client/model-types.ts                    修改，接入方式、配置、能力与候选类型，移除空标签放行
   host/client/sdk.ts、host/client/sdk.test.ts   核对公开投影并补充同名服务商测试
   host/stage/ModelControls.tsx                  修改，区分未加载、未知与等级失效
   host/stage/ComposerThinkingPopover.tsx        修改，服务商展示、等级选择与恢复入口
@@ -385,25 +409,34 @@ apps/web/src/
     CustomModelFields.tsx、discovery.ts          新增，告知、组合输入框、防抖与取消
     ModelConnectionTest.tsx                    修改，短测预算和费用提示
     ModelsPage.module.css                       修改，表单布局
-  ui/i18n/locales/management.ts、sessions.ts、errors.ts       修改，文案与错误提示
+  ui/i18n/locales/
+    management.ts、sessions.ts、errors.ts        修改，文案与错误提示
 pnpm-lock.yaml                                  修改，锁定依赖树
-tools/release/update-manifest.mjs、update-manifest.test.mjs  修改，兼容范围及签名输入
+tools/release/
+  update-manifest.mjs、update-manifest.test.mjs  修改，兼容范围及签名输入
 tests/
-  fixtures/schema-v8.sql                        新增，冻结升级前基线
-  fixtures/columns.json、model-server.ts         修改，最新列快照、四协议模拟服务
+  fixtures/columns.json、fixtures/model-server.ts         修改，最新列快照、四协议模拟服务
   fixtures/model-credentials.ts、server-flow.test.ts、native/skill-probe.mjs
                                                 修改，使用固定版本的有效型号和能力断言
+  agent-threads.test.ts、product/thread-usage.spec.ts 核对，压缩与实际预算快照
+  model-agent.test.ts、default-choices.test.ts   修改，真实绑定、内置校验与默认值
   custom-model-agent.test.ts                    新增，真实执行、跨连接与历史矩阵
   model-lifecycle.test.ts、product/pages.spec.ts 修改，凭据隔离、双标签页、自动发现与编辑
   session-events.test.ts、plugin-runtime.test.ts 修改，公开身份与未知能力
+  plugin-agents.test.ts、world-capabilities.test.ts 核对，定义依赖、来源与工具装配
+  run-completed-hook.test.ts、trace.test.ts      修改，追加调用、预算、跨站摘要与观测
   stage/custom-models.spec.ts                   新增，舞台切换、等级失效与恢复
-  database-migrations.test.ts、distribution.test.ts 修改，升级、失败与版本边界
-  app-update.test.ts、release/restore.test.ts    修改，候选与恢复
+  database-migrations.test.ts、distribution.test.ts 修改，空根建库、重开、拒绝与版本边界
+  app-update.test.ts                           修改，双向排除不匹配的清单
+  initialization.test.ts、release/restore.test.ts 核对，首装中断及同版恢复
 docs/
-  runtime/models-and-presets.md、product.md      修改，单入口、发现、能力与凭据
+  runtime/models-and-agents.md、product.md      修改，单入口、发现、能力与凭据
   runtime/server.md、runtime/session-runtime.md、runtime/plugins.md
                                                 修改，管理接口、预算、事件和 SDK
   image-models/README.md、image-models/openrouter.md  修改，核实升级后的内置媒体目录
-  release/cutover.md、recovery.md                修改，版本范围、迁移与恢复
-AGENTS.md、apps/server/AGENTS.md                 核对，长期架构原则变化时同步修改
+  runtime/trace.md                             修改，模型观测字段与敏感信息边界
+  release/cutover.md、release/web.md、recovery.md 修改，单版本范围、独立数据根与恢复
+  release/limitations.md、release/matrix.md      修改，新增 V10 验收，不沿用旧版结论
+apps/server/AGENTS.md                            修改，数据库基线和完整连接绑定规则
+AGENTS.md                                       核对，仅长期架构原则变化时修改
 ```
