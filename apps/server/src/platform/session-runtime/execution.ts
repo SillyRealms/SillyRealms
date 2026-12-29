@@ -36,7 +36,8 @@ export function entry(capture?:Capture,parent?:Parent){
       return result;
     }catch(error){
       const cancelled=signal.aborted||error instanceof Error&&(['AbortError','TimeoutError'].includes(error.name)||error.message==='RUN_STOPPED');
-      const reason=error instanceof Error&&/^[A-Z_0-9]+$/.test(error.message)?error.message:cancelled?'CANCELLED':'EXECUTION_FAILED';
+      const code=error instanceof Error&&'code' in error&&typeof error.code==='string'?error.code:error instanceof Error?error.message:'';
+      const reason=/^[A-Z_0-9]+$/.test(code)?code:cancelled?'CANCELLED':'EXECUTION_FAILED';
       observer.finish(cancelled?'cancelled':'failed',reason,error);
       throw error;
     }

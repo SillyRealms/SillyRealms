@@ -7,7 +7,7 @@ import {analysis,reason,type Narrative} from './analysis.js';
 import type {CompletionSource} from './bind.js';
 import type {Services} from './invoke.js';
 import {observeHook} from './hooks.js';
-import {bindHookEvents} from './provider-events.js';
+import {bindHookEvents} from './plugin-events.js';
 
 type CompletionServices=Pick<Services,'capture'|'publishProvider'> & {
   threads:Pick<Services['threads'],'runData'>;

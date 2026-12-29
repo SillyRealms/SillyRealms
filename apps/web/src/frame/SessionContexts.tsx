@@ -1,3 +1,4 @@
+import {providerKey,sameProvider,type ProviderRef} from '@sillyrealms/contracts/plugin';
 import {type ReactNode,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {ChevronDown,ChevronLeft,FileText,Layers3,X} from 'lucide-react';
@@ -7,15 +8,15 @@ import css from './SessionContexts.module.css';
 
 type Props={runtime:Runtime;sessionId:string;close:()=>void};
 type Page={items:ThreadRef[];nextCursor:string|null};
-type Group={provider:string|null;items:Map<string,ContextItem[]>;count:number};
+type Group={provider:ProviderRef;items:Map<string,ContextItem[]>;count:number};
 
 function bySource(items:ContextItem[]){
   const sources=new Map<string|null,Group>();
   for(const item of items){
-    const {providerId,key,entryId}=item;
+    const {provider,key,entryId}=item,providerId=providerKey(provider);
     let group=sources.get(providerId);
     if(!group){
-      group={provider:providerId,items:new Map(),count:0};
+      group={provider,items:new Map(),count:0};
       sources.set(providerId,group);
     }
     const rows=group.items.get(key??entryId)??[];
@@ -47,7 +48,7 @@ function Entry({runtime,threadId,item}:{runtime:Runtime;threadId:string;item:Con
     <h3>{item.title??t('ctxOld')}</h3>
     <div className={css.meta}>
       <time>{new Date(item.timestamp).toLocaleString(runtime.locale)}</time>
-      {item.providerId&&<span>{item.providerId}</span>}
+      {item.provider.providerId&&<span>{item.provider.providerId}</span>}
     </div>
     {(item.key||result?.detail)&&<dl>
       {item.key&&<><dt>{t('ctxKey')}</dt><dd>{item.key}</dd></>}
@@ -68,7 +69,7 @@ function Source({group,name,selected,choose,locale}:{
     <FileText size={15}/><span>{caption}</span>
   </button>;
   return <section>
-    <button className={css.source} title={group.provider??undefined} type="button" aria-expanded={expanded} onClick={()=>toggle(!expanded)}>
+    <button className={css.source} title={group.provider.providerId} type="button" aria-expanded={expanded} onClick={()=>toggle(!expanded)}>
       <ChevronDown size={16}/><strong>{name}</strong><span>{group.count}</span>
     </button>
     {expanded&&[...group.items].map(([key,rows])=>{
@@ -99,7 +100,7 @@ function ThreadContents({runtime,sessionId,threadId,children}:{runtime:Runtime;s
   useEffect(()=>{
     let timer:ReturnType<typeof setTimeout>|undefined;
     const off=runtime.subscribe(e=>{
-      if(e.provider!=='platform'||!('sessionId' in e.data)||e.data.sessionId!==sessionId||!('threadId' in e.data)||e.data.threadId!==threadId)return;
+      if(e.provider!==null||!('sessionId' in e.data)||e.data.sessionId!==sessionId||!('threadId' in e.data)||e.data.threadId!==threadId)return;
       if(!['run.created','run.summarized','run.completed','run.stopped','run.deleted'].includes(e.event))return;
       timer??=setTimeout(()=>{timer=undefined;refresh(n=>n+1);},45);
     });
@@ -120,7 +121,7 @@ function ThreadContents({runtime,sessionId,threadId,children}:{runtime:Runtime;s
   return <>{toolbar}<div ref={body} className={css.body} data-reading={reading}>
     <nav className={css.list} aria-label={t('ctxEntries')} data-sr-local-scroll="">
       {groups.map(group=><Source key={JSON.stringify(group.provider)} group={group}
-        name={group.provider===null?t('ctxUnknown'):list.providerNames?.[group.provider]??group.provider}
+        name={list.providerNames.find(d=>sameProvider(d,group.provider))?.name??group.provider.providerId}
         locale={runtime.locale} selected={selected} choose={id=>{select(id);read(true);}}/>)}
     </nav>
     <div className={css.reader}>
@@ -147,7 +148,7 @@ export function SessionContexts({runtime,sessionId,close}:Props){
     return ()=>{visualViewport?.removeEventListener('resize',measure);dialog.close();};
   },[]);
   useEffect(()=>runtime.subscribe(e=>{
-    if(e.provider!=='platform'||!('sessionId' in e.data)||e.data.sessionId!==sessionId||
+    if(e.provider!==null||!('sessionId' in e.data)||e.data.sessionId!==sessionId||
       (e.event!=='thread.created'&&e.event!=='thread.deleted'))return;
     if(e.event==='thread.deleted'&&e.data.threadId===thread){select('main');notify(true);}
     refresh(n=>n+1);

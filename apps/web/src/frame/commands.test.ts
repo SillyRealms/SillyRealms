@@ -20,7 +20,7 @@ it.each([
 
 it('keeps an explicitly picked extension distinct from a system command after unmount',()=>{
   const registry=commands(()=>{});
-  const owner={ownerKind:'plugin',providerId:'demo/test',ownerId:'demo/test',scope:'instance'} as const;
+  const owner={providerType:'plugin',providerId:'demo/test',scope:'instance'} as const;
   const off=registry.register(owner,{id:'usage',title:'用量',execute(){}},async()=>{});
   const entries=systemCommands(id=>id==='usage'?'用量':'会话状态');
   const token=registry.read()[0]!.token;
@@ -38,7 +38,7 @@ it('keeps an explicitly picked extension distinct from a system command after un
 
 function registerProbe(execute:(args:string,signal:AbortSignal)=>Promise<void>){
   const registry=commands(()=>{});
-  const owner={ownerKind:'world',providerId:'world',ownerId:'demo',scope:'instance'} as const;
+  const owner={providerType:'world',providerId:'demo',scope:'instance'} as const;
   const off=registry.register(owner,{id:'probe',title:'测试',execute(){}},execute);
   return {command:registry.read()[0]!,off};
 }
@@ -79,7 +79,7 @@ it('skips queued work and ignores late failures after command removal',async()=>
 it('scopes IDs to providers and keeps an explicit selection through re-registration',()=>{
   const registry=commands(()=>{});
   function add(providerId:string,id='draw',title='插图'){
-    return registry.register({ownerKind:providerId==='world'?'world':'plugin',ownerId:providerId,providerId,scope:'slot'},
+    return registry.register({providerType:providerId==='world'?'world':'plugin',providerId,scope:'slot'},
       {id,title,execute(){}},async()=>{});
   }
   function read(text:string,token?:CommandToken){
@@ -92,13 +92,13 @@ it('scopes IDs to providers and keeps an explicit selection through re-registrat
   expect(()=>add('demo/a','draw','另一条')).toThrow('INVALID_COMMAND');
   expect(read('/draw 参数')).toBeUndefined();
   expect(read('/插图 参数')).toBeUndefined();
-  expect(read('/draw 参数',token)?.ownerId).toBe('demo/b');
+  expect(read('/draw 参数',token)?.providerId).toBe('demo/b');
   off();
   expect(read('/draw 参数',token)).toBeUndefined();
-  expect(read('/draw 参数')?.ownerId).toBe('demo/a');
+  expect(read('/draw 参数')?.providerId).toBe('demo/a');
   add('demo/b');
   add('world','draw','draw 参数');
   expect(read('/draw 参数')?.group).toBe('world');
-  expect(read('/draw 参数',token)?.ownerId).toBe('demo/b');
+  expect(read('/draw 参数',token)?.providerId).toBe('demo/b');
   expect(parseCommand('/draw 参数',registry.read(),'zh-CN','',token).args).toBe('参数');
 });

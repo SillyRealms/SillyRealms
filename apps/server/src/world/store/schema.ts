@@ -37,6 +37,8 @@ CREATE INDEX world_tags_by_tag ON world_tags(tag_id,world_id);
 CREATE TABLE world_sessions (
   session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
+  user_character_id TEXT NOT NULL CHECK(length(user_character_id)>0 AND user_character_id=trim(user_character_id)),
+  opening_id TEXT NOT NULL CHECK(length(opening_id)>0 AND opening_id=trim(opening_id)),
   state TEXT NOT NULL CHECK(json_valid(state) AND json_type(state)='object')
 ) STRICT;
 CREATE INDEX world_sessions_by_world ON world_sessions(world_id,session_id);

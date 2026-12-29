@@ -6,16 +6,28 @@
 | --- | --- | --- |
 | `builtin/themes/` | 中性灰、暖白、奶油。主题可带阅读样式 | 每次启动补缺、修复和整包同步，保留用户选择 |
 | `builtin/templates/` | 只读的 `narrative-template.json` | 供新建、补齐系统预设和主动恢复使用。已有预设保留修改 |
-| `preinstall/worlds/driving/` | 《教妹妹开车》及素材许可 | 新工作区安装一次，之后由用户管理 |
-| `preinstall/plugins/` | 行动建议 GitHub 快照 ZIP | 首装离线安装，允许后续停用、卸载或手动更新 |
+| `preinstall/worlds/driving/` | 《教妹妹开车》1.2.2 及素材许可 | 新工作区安装一次，之后由用户管理 |
+| `preinstall/plugins/` | 行动建议 0.0.5 GitHub 快照 ZIP | 首装离线安装，默认关闭。玩家可启用、停用、卸载或手动更新 |
 
-资源使用 `version` 表示版本。世界和预设格式为 `specVersion: "1.0"`。世界卡版本取自作品的 `publication.release.version`。打包去除代码文件的 `.txt` 后缀。只处理清单选中的原件。小饭馆仅用于外部专项验收，详见[测试样本](../tests/scenarios.md)。
+资源使用 `version` 表示版本。世界和 Agent Definition 使用 `specVersion: "1.1"`，插件使用 `specVersion: "0.2"`。标准叙事模板版本为 `1.1.0`，默认 `useWorld: true`、`plugins: []`。世界卡版本取自作品的 `publication.release.version`。打包去除代码文件的 `.txt` 后缀。只处理清单选中的原件。小饭馆仅用于外部专项验收，详见[测试样本](../tests/scenarios.md)。
 
 ## 插件来源
 
-世界引擎由宿主注册。行动建议由独立仓库发布，`preinstall.plugins` 锁定仓库身份、版本、提交、原始归档和摘要。用户看到的安装来源为 GitHub，平台升级不会覆盖已装插件或恢复已卸载的插件。
+World 由平台直接提供。构建后的 bootstrap 索引使用 `schemaVersion: 2`，只包含版本字段、`template`、`themes`、`worlds` 和 `preinstalledPlugins`。首次初始化的 `initialization.json` 仍使用 `schemaVersion: 1`，其中 `pending.plugins` 和 `pending.worlds` 只记录待完成项。
 
-维护快照时先执行 `pnpm build`，再运行 `node tools/release/prepare-preinstalled.mjs owner/repository`。此维护命令需要联网，读取最新正式 Release 并校验来源。复核清单和 ZIP 后一起交付。正常构建仅校验本地文件。更新后运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`。
+[行动建议](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.5)由独立仓库交付，`preinstall.plugins` 锁定仓库身份、版本、提交、原始归档和摘要。安装来源为 GitHub。预装只决定首次安装时机，平台升级不会覆盖已有安装或恢复已卸载插件。用户启用后，组件按包内 ID 调用 `sillyrealms/action-suggestions#suggestions`。这份定义使用 `useWorld: false`、`plugins: []`，不写入用户库，也不改变叙事预设的依赖。
+
+### 维护快照
+
+如果插件协议和原件同时更新，先编译校验器，再取独立插件正式 Release。完整构建会校验已有归档，不能用它来引导尚未完成的协议切换。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter '@sillyrealms/server...' build
+node tools/release/prepare-preinstalled.mjs SillyRealms/action-suggestions
+```
+
+只有维护命令需要联网。命令选择最新正式 Release，复核版本、仓库 ID、提交、原件字节、清单、SDK 及授权后再提交发行输入。禁止手改 ZIP、从相邻仓库复制开发包或跳过检查。普通构建只校验已锁定的本地文件。更新后从独立检出运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`。
 
 ## 再发行授权
 

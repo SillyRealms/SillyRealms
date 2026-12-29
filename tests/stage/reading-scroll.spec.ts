@@ -14,7 +14,7 @@ async function liveReader(){
   let push!:(value:string)=>void,finish!:()=>void,ready!:()=>void;
   const readyToWrite=new Promise<void>(r=>{ready=r;});
   const end=new Promise<void>(r=>{finish=r;});
-  const env=await browser([emit=>{push=emit;ready();return end;}],true,resolve('apps/server/dist/bootstrap'));
+  const env=await browser([emit=>{push=emit;ready();return end;}],resolve('apps/server/dist/bootstrap'));
   onTestFinished(finish);
   const {page,frame}=env;
   const {sessionId}=await env.setup();
@@ -206,7 +206,7 @@ it('cancels a moving target, keeps the selected passage anchored and honors redu
 },25000);
 
 it.each([false,true])('starts at the latest message and holds the visible turn while paging back (aside=%s)',async aside=>{
-  const {setup,call,enter,frame,page,errors}=await browser(Array(7).fill('ok'),true,resolve('apps/server/dist/bootstrap'));
+  const {setup,call,enter,frame,page,errors}=await browser(Array(7).fill('ok'),resolve('apps/server/dist/bootstrap'));
   const {runs,sessionId}=await setup();
   if(aside)await installZip(call,await author('demo/scroll',undefined,'',{
     'components/Info.tsx':'export default function Info(){return <div style={{height:1800}}>History</div>}'

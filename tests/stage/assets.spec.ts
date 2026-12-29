@@ -11,10 +11,10 @@ import {useState} from 'react'
 export default function Scene(){
   const assets=useSRAssets(),[result,set]=useState('')
   async function run(){
-    const uri='assets/config.json',source='demo/test'
+    const uri='assets/config.json',source={providerType:'plugin',providerId:'demo/test'}
     const sources=await assets.get()
-    const world=await assets.get({source:'world',uri})
-    const page=await assets.get({source})
+    const world=await assets.get({providerType:'world',providerId:'demo',uri})
+    const page=await assets.get(source)
     const file=page.items.find(f=>f.uri==='sr-asset://'+uri)
     const upload=await assets.write(uri,new Blob(['123']))
     const restored=await assets.get({uri:upload.uri})
@@ -23,8 +23,8 @@ export default function Scene(){
       if(!(data instanceof Blob)||data.size!==asset.size||data.type!==asset.mimeType||!asset.url.startsWith('http'))throw Error('invalid file')
       return data.text()
     }))
-    const direct=await assets.read(uri,source)
-    set([sources.world.id,sources.plugins.some(p=>p.id===source),...values,await direct.text()].join(' '))
+    const direct=await assets.read(uri,{providerType:'world',providerId:'demo'})
+    set([sources.find(p=>p.providerType==='world').providerId,sources.some(p=>p.providerType==='plugin'&&p.providerId===source.providerId),...values,await direct.text()].join(' '))
   }
   return <button onClick={()=>run().catch(error=>set(error.message))}>{result||'Read assets'}</button>
 }
@@ -42,7 +42,7 @@ it('delivers exact files and blobs across the stage bridge without reading threa
   await enter(sessionId);
   const button=frame.getByRole('button',{name:'Read assets'});
   await button.click();
-  await expect.poll(()=>frame.getByRole('button',{name:'demo true 42 99 123 123 99'}).count()).toBe(1);
+  await expect.poll(()=>frame.locator('[data-sr-contribution] button').first().textContent()).toBe('demo true 42 99 123 123 42');
   expect(requests.filter(r=>r.path.endsWith('/assets/get'))).toHaveLength(4);
   expect(requests.some(r=>r.path.includes('/contexts'))).toBe(false);
   expect(errors).toEqual([]);

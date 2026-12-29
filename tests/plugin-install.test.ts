@@ -45,6 +45,8 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   const path='/plugins/'+state.id;
   const get=async()=>(await call('/plugins')).items.find((v:{id:string})=>v.id===state.id);
   expect(await get()).toMatchObject({version:'1.0.0',github:{commit:pinned}});
+  expect((await get()).enabled).toBe(false);
+  await call(path+'/enabled','PATCH',{enabled:true});
   const key={scope:'settings',scopeId:'',key:'theme'};
   await call(path+'/data/set','POST',{...key,value:'night'});
   await call(path+'/enabled','PATCH',{enabled:false});
@@ -52,7 +54,7 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   expect(next.operation).toBe('upgrade');
   await call(install,'POST',{installId:next.installId});
   expect(await get()).toMatchObject({enabled:false,version:'2.0.0',source:'github'});
-  expect(await call(path+'/update')).toBeNull();
+  expect((await get()).upgrade).toBeUndefined();
   state.repositoryId++;
   await expect(call(path+'/inspect','POST',{})).rejects.toThrow('PLUGIN_ORIGIN_CONFLICT');
   state.repositoryId--;
@@ -78,7 +80,7 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   expect(await get()).toMatchObject({enabled:false,source:'github',github:{repository:state.repo}});
   await call(path+'/enabled','PATCH',{enabled:true});
   expect(await call(path+'/data/get','POST',key)).toMatchObject({value:'night'});
-  expect(await call(path+'/update')).toBeNull();
+  expect((await get()).upgrade).toBeUndefined();
 });
 
 it('expires, cancels and invalidates stale previews without changing the published package or a shared preset',async()=>{
@@ -96,7 +98,7 @@ it('expires, cancels and invalidates stale previews without changing the publish
   await confirm(a.installId);
   await expect(confirm(b.installId)).rejects.toThrow('PLUGIN_INSTALL_CONFLICT');
   const c=await preview();
-  expect(c).toMatchObject({operation:'reinstall',preset:{revision:1}});
+  expect(c).toMatchObject({operation:'reinstall',agentChanges:[{revision:1}]});
   const path='/agent-definitions/items/'+encodeURIComponent('plugin:'+manifest.id+'#story');
   const current=await call(path);
   await call(path,'PUT',{definition:{...current.definition,name:'Edited'},expectedRevision:current.revision});
@@ -105,7 +107,7 @@ it('expires, cancels and invalidates stale previews without changing the publish
   expect((await readdir(join(options.dataRoot,'plugins'))).filter(n=>n.startsWith('.install-'))).toEqual([]);
 });
 
-it('checks once on readiness, persists only the result, and uses the 24 hour cache even for disabled plugins',async()=>{
+it('checks once on readiness and exposes only in-memory upgrades, including for disabled plugins',async()=>{
   const {state,requests,url}=releases();
   const options=await launch();
   let app:Running=await start(options);
@@ -132,27 +134,21 @@ it('checks once on readiness, persists only the result, and uses the 24 hour cac
   app.ready();app.ready();
   expect(await notices.until('updates')).toEqual({id:state.id,count:1});
   await notices.cancel();
-  await expect.poll(async()=>(await target()).github.status).toBe('available');
-  const next=await call(path+'/update');
-  expect(next).toMatchObject({notes:state.notes,version:state.version,commit:state.sha});
+  const next={notes:state.notes,version:state.version};
+  await expect.poll(async()=>(await target()).upgrade).toEqual(next);
   expect(requests).toHaveLength(4);
   expect(requests.some(r=>r.includes('zipball')||r.includes('codeload.github.com'))).toBe(false);
   await call(path+'/enabled','PATCH',{enabled:true});
-  expect(await call(path+'/update')).toEqual(next);
+  expect((await target()).upgrade).toEqual(next);
   await app.close();
   requests.length=0;
-  app=await start(options);app.ready();
-  expect((await target()).github.status).toBe('available');
-  expect(await call(path+'/update')).toEqual(next);
-  await app.close();
-  expect(requests).toHaveLength(0);
-  const clock=vi.spyOn(Date,'now').mockReturnValue(next.checkedAt+86_400_000);
-  try{
-    state.code=429;
-    app=await start(options);app.ready();
-    await expect.poll(async()=>(await target()).github.issue).toBe('GITHUB_RATE_LIMIT');
-    expect(await call(path+'/update')).toEqual(next);
-  }finally{clock.mockRestore();}
+  state.code=429;
+  app=await start(options);
+  expect((await target()).upgrade).toBeUndefined();
+  app.ready();
+  await expect.poll(()=>requests.length).toBe(2);
+  expect((await target()).github).toEqual({repository:state.repo,commit:'1'.repeat(40)});
+  expect((await target()).upgrade).toBeUndefined();
 });
 
 it('reports actual download progress and releases a cancelled inspection without publishing the package',async()=>{
@@ -186,9 +182,9 @@ it('rechecks the repository and tag, reuses the verified manifest only for its c
   await first.call('/plugins/install','POST',{installId});
   await first.server.close();
   state.annotated=false;state.sha='d'.repeat(40);state.version='1.1.0';
-  const {call}=await service(undefined,true,undefined,undefined,first.options);
+  const {call}=await service(undefined,undefined,undefined,first.options);
   const path='/plugins/'+state.id;
-  await expect.poll(()=>call(path+'/update')).toMatchObject({commit:state.sha});
+  await expect.poll(async()=>(await call('/plugins')).items.find((i:{id:string})=>i.id===state.id)?.upgrade).toMatchObject({version:state.version});
   requests.length=0;
   const next=await call(path+'/inspect','POST',{});
   expect(next).toMatchObject({operation:'upgrade',commit:state.sha});
@@ -221,11 +217,11 @@ it('discards delayed update results after a local replacement',async()=>{
   const gate=new Promise<void>(resolve=>release=resolve);
   requests.length=0;
   state.delay=()=>gate;
-  const second=await service(undefined,true,undefined,undefined,options);
+  const second=await service(undefined,undefined,undefined,options);
   await installZip(second.call,await pack({...manifest,id:state.id}));
   release();
   await expect.poll(()=>requests.at(-1)).toContain('/contents/manifest.json');
-  expect(await second.call('/plugins/'+state.id+'/update')).toBeNull();
+  expect((await second.call('/plugins')).items[0]?.upgrade).toBeUndefined();
   expect((await second.call('/plugins')).items.some((v:{source:string})=>v.source==='github')).toBe(false);
 });
 
@@ -261,14 +257,14 @@ it('cancels the online check on close and frees unclaimed packages',async()=>{
     started=true;
     signal.addEventListener('abort',()=>{cancelled=true;reject(signal.reason);},{once:true});
   });
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   await expect.poll(()=>started).toBe(true);
   await expect(next.call('/plugins/install','POST',{installId:stale.installId})).rejects.toThrow('PLUGIN_CONFIRMATION_EXPIRED');
   await next.server.close();
   expect(cancelled).toBe(true);
 });
 
-it('reports incompatible releases for damaged installations and checks them without running or downloading code',async()=>{
+it('ignores incompatible releases for damaged installations and checks them without running or downloading code',async()=>{
   const {state,url,requests}=releases();
   const {call,options,server}=await service();
   const {installId}=await call('/plugins/inspect','POST',{url});
@@ -276,20 +272,21 @@ it('reports incompatible releases for damaged installations and checks them with
   await server.close();
   const dir=join(options.dataRoot,'plugins',state.id,state.version);
   await writeFile(join(dir,'manifest.json'),'broken');
-  state.specVersion='0.2';state.version='1.1.0';state.sha='d'.repeat(40);
+  state.specVersion='0.3';state.version='1.1.0';state.sha='d'.repeat(40);
   requests.length=0;
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   const row=async()=>(await next.call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
-  await expect.poll(async()=>(await row()).github.status).toBe('incompatible');
+  await expect.poll(()=>requests.length).toBe(5);
+  expect((await row()).upgrade).toBeUndefined();
   expect(await row()).toMatchObject({source:'github',error:'PLUGIN_LOAD_FAILED',instanceId:null});
   expect(requests).toHaveLength(5);
   await expect(next.call('/plugins/'+state.id+'/inspect','POST',{})).rejects.toThrow('PLUGIN_INCOMPATIBLE');
   expect(requests.some(r=>r.includes('zipball')||r.includes('codeload.github.com'))).toBe(false);
   await next.server.close();
   requests.length=0;
-  const offline=await service(undefined,true,undefined,undefined,options);
-  expect(await offline.call('/plugins/'+state.id+'/update')).toMatchObject({version:state.version,specVersion:'0.2'});
-  expect(requests).toHaveLength(0);
+  const offline=await service(undefined,undefined,undefined,options);
+  expect((await offline.call('/plugins')).items[0]?.upgrade).toBeUndefined();
+  await expect.poll(()=>requests.length).toBe(5);
 });
 
 it('restores the published files and keeps the private data when a staged directory disappears during reinstallation',async()=>{
@@ -308,11 +305,11 @@ it('restores the published files and keeps the private data when a staged direct
   expect(await call('/plugins')).toEqual(before);
   expect(await call(target+'/data/get','POST',addr)).toMatchObject({value:42});
   await server.close();
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   expect(await next.call(target+'/data/get','POST',addr)).toMatchObject({value:42});
 });
 
-it('accepts a pending preview across a same-commit cache write but rejects an intervening enable change',async()=>{
+it('accepts a pending preview across a same-commit check but rejects an intervening enable change',async()=>{
   const {state,url,requests}=releases();
   const {call,server,options}=await service();
   const {installId}=await call('/plugins/inspect','POST',{url});
@@ -322,23 +319,25 @@ it('accepts a pending preview across a same-commit cache write but rejects an in
   let release!:()=>void;
   const gate=new Promise<void>(resolve=>release=resolve);
   state.delay=()=>gate;
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   await expect.poll(()=>requests.length).toBe(2);
   state.delay=undefined;
   const path='/plugins/'+state.id;
   const row=async()=>(await next.call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
+  await next.call(path+'/enabled','PATCH',{enabled:true});
   const instance=(await row()).instanceId;
   const pending=await next.call(path+'/inspect','POST',{});
   expect(pending.operation).toBe('reinstall');
   expect(requests).toHaveLength(8);
   expect(requests.at(-1)).toBe('https://codeload.github.com/'+state.repo+'/legacy.zip/'+state.sha);
   release();
-  await expect.poll(async()=>(await row()).github.status).toBe('current');
+  await expect.poll(()=>requests.length).toBe(11);
+  expect((await row()).upgrade).toBeUndefined();
   expect((await row()).instanceId).toBe(instance);
   expect(requests).toHaveLength(11);
   const accepted=await next.call('/plugins/install','POST',{installId:pending.installId});
   expect(accepted.item.instanceId).not.toBe(instance);
-  expect(await next.call(path+'/update')).toBeNull();
+  expect((await row()).upgrade).toBeUndefined();
   expect(requests).toHaveLength(11);
   const stale=await next.call(path+'/inspect','POST',{});
   await next.call(path+'/enabled','PATCH',{enabled:false});
@@ -351,7 +350,6 @@ it.each([
   ['alice/vn','sillyrealms/vn','GITHUB_PLUGIN_ID_MISMATCH'],
   ['alice/vn','Alice/VN','GITHUB_PLUGIN_ID_MISMATCH'],
   ['alice/night.mode','alice/night.mode','GITHUB_PLUGIN_ID_MISMATCH'],
-  ['sillyrealms/world','sillyrealms/world','BUILTIN_PLUGIN_PROTECTED'],
 ])('rejects %s claiming %s before requesting an archive',async(repo,id,code)=>{
   const {state,url,requests}=releases(repo);
   state.id=id;
@@ -372,9 +370,9 @@ it('uses the canonical API name and treats independent releases under the platfo
   const path='/plugins/'+state.id;
   await call(path+'/enabled','PATCH',{enabled:false});
   await server.close();
-  const app=await service(undefined,true,undefined,undefined,options);
+  const app=await service(undefined,undefined,undefined,options);
   const row=async()=>(await app.call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
-  await expect.poll(async()=>(await row()).github.status).toBe('current');
+  expect((await row()).upgrade).toBeUndefined();
   expect(await row()).toMatchObject({source:'github',enabled:false,github:{repository:state.fullName}});
   state.fullName=state.repo;
   const next=await app.call(path+'/inspect','POST',{});
@@ -402,11 +400,12 @@ it.each([
   requests.length=0;
   const id=state.id,path='/plugins/'+id;
   Object.assign(state,change,{version:'1.1.0',sha:'2'.repeat(40)});
-  const app=await service(undefined,true,undefined,undefined,options);
+  const app=await service(undefined,undefined,undefined,options);
   const row=async()=>(await app.call('/plugins')).items.find((item:{id:string})=>item.id===id);
-  await expect.poll(async()=>(await row()).github.issue).toBe(code);
+  await expect.poll(()=>requests.length).toBeGreaterThanOrEqual(2);
+  expect((await row()).upgrade).toBeUndefined();
   await expect(app.call(path+'/inspect','POST',{})).rejects.toThrow(code);
-  expect(await row()).toMatchObject({source:'github',enabled:true,version:'1.0.0',error:null,github:{repository:id}});
-  expect(await app.call(path+'/update')).toBeNull();
+  expect(await row()).toMatchObject({source:'github',enabled:false,version:'1.0.0',error:null,github:{repository:id}});
+  expect((await row()).upgrade).toBeUndefined();
   expect(requests.some(r=>r.includes('/zipball/')||r.includes('codeload.github.com'))).toBe(false);
 });

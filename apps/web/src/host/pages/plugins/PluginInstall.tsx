@@ -17,7 +17,8 @@ type Preview={
   source:PluginSource;
   previous:{version:string}|null;
   notes?:string;
-  preset:{name:string;revision:number|null;referenceCount:number}|null;
+  skills:string[];
+  agentChanges:{agentId:string;name:string;revision:number|null;references:number}[];
 };
 const labels={install:'pluginConfirmInstall',upgrade:'pluginConfirmUpgrade',downgrade:'pluginConfirmDowngrade',
   replace:'pluginConfirmReplace',reinstall:'pluginConfirmReinstall'} as const;
@@ -31,7 +32,7 @@ function PluginHeading({name,source}:{name:string;source:PluginSource}){
 
 function Review({item}:{item:Preview}){
   const {t}=useTranslation('common');
-  const {manifest,previous,preset}=item;
+  const {manifest,previous,agentChanges}=item;
   return <div className={styles.preview}>
     <div>
       <PluginHeading name={manifest.name} source={item.source}/>
@@ -40,10 +41,13 @@ function Review({item}:{item:Preview}){
     <dl className={styles.facts}>
       {previous&&<><dt>{t('pluginCurrentVersion')}</dt><dd>v{previous.version}</dd></>}
       <dt>{t('pluginVersion')}</dt><dd>v{manifest.version}</dd>
-      <PluginCapabilities manifest={manifest}/>
+      <PluginCapabilities manifest={manifest} skills={item.skills.length}/>
+      {manifest.runtime?.hooks?.includes('run.deleted')&&<><dt>run.deleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
       {item.source==='github'&&<><dt>{t('pluginReviewNotes')}</dt><dd className={styles.notes}>{item.notes||t('pluginNoNotes')}</dd></>}
-      {preset&&<><dt>{t('pluginInstallPreset')}</dt><dd>{preset.name} · {preset.revision===null?t('pluginNewPreset'):
-        t('pluginPresetImpact',{total:preset.referenceCount})}</dd></>}
+      {!!agentChanges.length&&<><dt>{t('pluginInstallAgent')}</dt><dd>
+        {agentChanges.map(change=><p key={change.agentId}>{change.name} · {change.agentId} · {change.revision===null?t('pluginNewAgent'):
+          t('pluginAgentImpact',{total:change.references})}</p>)}
+      </dd></>}
     </dl>
     <section className={styles.disclaimer}>
       <b><TriangleAlert size={16} aria-hidden="true"/>{t('pluginDisclaimer')}</b>

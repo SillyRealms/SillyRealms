@@ -4,7 +4,7 @@ import {browser,shippedGithub} from '../fixtures/browser.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 function plugin(id:string,name:string,title:string,description:string){
-  return pack({specVersion:'0.1',id,name,version:'1.0.0',ui:{
+  return pack({specVersion:'0.2',id,name,version:'1.0.0',ui:{
     components:[{id:'Entry',path:'components/Entry.tsx'}],
     slots:[{id:'command',name:title,slot:'header',component:'Entry'}],
   }},'',{'components/Entry.tsx':`import {useState} from 'react'
@@ -19,7 +19,7 @@ function plugin(id:string,name:string,title:string,description:string){
 }
 
 for(const theme of ['warm-white','neutral-gray'])it('labels plugin commands and disambiguates IDs in '+theme,async()=>{
-  const {frame,page,call,setup,enter,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {frame,page,call,setup,enter,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
   const {sessionId}=await setup();
   await installZip(call,await plugin('demo/story','剧情插画','叙事插图','从当前剧情中提取镜头并绘制插画。'.repeat(12)));

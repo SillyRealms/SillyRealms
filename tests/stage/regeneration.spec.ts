@@ -4,7 +4,7 @@ import {browser} from '../fixtures/browser.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 it('replaces only the latest reply using literal text, keeps drafts and records one new formal trace',async()=>{
-  const {page,frame,setup,enter,call,model,requests,errors}=await browser(['ok','unicode','hold'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,setup,enter,call,model,requests,errors}=await browser(['ok','unicode','hold'],resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs,session}=await setup();
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   await enter(sessionId);
@@ -66,7 +66,7 @@ it('replaces only the latest reply using literal text, keeps drafts and records 
 },35000);
 
 it('regenerates after cancel with no text, provider failure and interrupted output on a narrow stage',async()=>{
-  const {page,frame,setup,enter,call,model}=await browser(['delay','failed','partial','ok'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,setup,enter,call,model}=await browser(['delay','failed','partial','ok'],resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await page.setViewportSize({width:390,height:760});
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'neutral-gray'})));
@@ -127,9 +127,9 @@ it('confirms regeneration for a turn with tools, uses the selected preset and ke
 },30000);
 
 it('protects an existing draft after admission failure and restores slash input literally across reload',async()=>{
-  const {page,frame,setup,enter,call,model}=await browser(['ok'],false);
+  const {page,frame,setup,enter,call,model}=await browser(['ok']);
   const {sessionId,runs}=await setup();
-  await call(runs,'POST',{input:'/not-a-command'});
+  await call(runs,'POST',{agentId:'narrative',input:'/not-a-command'});
   await enter(sessionId);
   const draft=frame.getByLabel('输入消息');
   await draft.fill('仍在编辑');
@@ -154,9 +154,9 @@ it('protects an existing draft after admission failure and restores slash input 
 },25000);
 
 it('keeps recovery pending when the response is lost, without automatically sending again',async()=>{
-  const {page,frame,setup,enter,call,model}=await browser(['ok','unicode'],false);
+  const {page,frame,setup,enter,call,model}=await browser(['ok','unicode']);
   const {sessionId,runs}=await setup();
-  await call(runs,'POST',{input:'不能丢失的输入'});
+  await call(runs,'POST',{agentId:'narrative',input:'不能丢失的输入'});
   await enter(sessionId);
   await page.route('**'+runs,async route=>{
     await route.fetch();
@@ -173,9 +173,9 @@ it('keeps recovery pending when the response is lost, without automatically send
 },25000);
 
 it('does not delete without a saved copy, handles a busy thread and refills an empty composer on rejection',async()=>{
-  const {page,frame,setup,enter,call,model,requests}=await browser(['ok'],false);
+  const {page,frame,setup,enter,call,model,requests}=await browser(['ok']);
   const {sessionId,runs}=await setup();
-  const {runId}=await call(runs,'POST',{input:'/原文'});
+  const {runId}=await call(runs,'POST',{agentId:'narrative',input:'/原文'});
   await page.addInitScript(()=>{
     const original=Storage.prototype.setItem;
     let once=true;

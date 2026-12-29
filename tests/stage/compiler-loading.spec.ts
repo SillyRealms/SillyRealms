@@ -4,7 +4,7 @@ import {author} from '../fixtures/extensions/index.js';
 import {installZip} from '../fixtures/plugins/index.js';
 
 it('skips compiler assets without components and shares them across concurrent mounts',async()=>{
-  const {page,stageOrigin,setup,enter,call,frame,errors}=await browser([],false);
+  const {page,stageOrigin,setup,enter,call,frame,errors}=await browser([]);
   const {sessionId}=await setup();
   const compiler:string[]=[],wasm:string[]=[];
   page.on('request',request=>{

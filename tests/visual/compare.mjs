@@ -56,7 +56,7 @@ async function compare(origin,name,profile){
      await stage.getByRole('button',{name:'角色',exact:true}).first().click();await shot('sidebar-characters');
      await stage.getByRole('button',{name:'堂口',exact:true}).first().click();
      if(mobile)await stage.locator(old?'.stage-sheet-close':'.world-close:not([hidden])').click();
-     await page.getByRole('button',{name:/^预设 ·/}).click();await shot('session-presets');
+     if(old)await page.getByRole('button',{name:/^预设 ·/}).click();else await click('[data-agent]');await shot('session-presets');
      await page.keyboard.press('Escape');await page.waitForTimeout(350);
 
      await page.getByRole('button',{name:old?'会话设置':'会话面板',exact:true}).click();if(!old)await page.locator('#tab-settings').click();await shot('session-settings');
@@ -82,7 +82,7 @@ async function compare(origin,name,profile){
    await page.frameLocator('iframe').first().locator('.lesson-cover').waitFor();await shot('driving',1600);
  });
  for(const key of ['models','presets','plugins','settings'])await test(async()=>{
-   await go(key);await shot(key);
+   await go(!old&&key==='presets'?'agent-definitions':key);await shot(key);
    if(key==='models'){await click('main button[data-variant=primary]');await shot('add-model');await page.getByLabel('服务商',{exact:true}).first().click();await shot('provider-list');}
    if(key==='plugins'){
      if(!old){
@@ -103,10 +103,13 @@ async function compare(origin,name,profile){
      await page.getByText('main',{exact:true}).first().click();await shot('instruction',610);
      if(!old){
        await page.keyboard.press('Escape');await page.waitForTimeout(400);
-       await click('h3 button[aria-expanded]');await shot('capabilities');
-       await click('[data-provider="sillyrealms/world"] button[aria-expanded][aria-label="世界引擎"]');await shot('capability-plugins');
-       await page.getByRole('button',{name:'查看模板变量的说明'}).first().click();await shot('capability-selection');
-       await click('[data-provider="sillyrealms/world"] button[aria-expanded][aria-label="世界引擎"]');await shot('capability-summary');
+       const world=page.getByRole('switch',{name:'使用世界能力'});
+       await world.scrollIntoViewIfNeeded();await shot('capabilities');
+       await world.click();await shot('capability-selection');
+       await world.click();
+       const plugin=page.locator('[data-plugin] button[role=switch]:enabled').first();
+       await plugin.scrollIntoViewIfNeeded();await shot('capability-plugins');
+       await plugin.click();await shot('capability-summary');
      }
    }
    if(key==='settings'){await click('#settings-theme');await shot('theme');await page.keyboard.press('Escape');await page.waitForTimeout(300);

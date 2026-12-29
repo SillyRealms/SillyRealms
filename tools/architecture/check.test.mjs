@@ -165,10 +165,10 @@ test('SQL belongs to the owning store, never to another module or its callers',t
   }
 });
 
-test('models, preferences and presets remain independent',t=>{
+test('models, preferences and agent-definitions remain independent',t=>{
   const {run,write}=fixture(t,{});
   const base='apps/server/src/platform/';
-  for(const [a,b] of [['models','presets/index'],['agent','models/providers/pi'],['settings','models/index'],['presets','settings/index']]){
+  for(const [a,b] of [['models','agent-definitions/index'],['agent','models/providers/pi'],['settings','models/index'],['agent-definitions','settings/index']]){
     write(base+b+'.ts');
     write(base+a+'/read.ts',"\nexport type {X} from '../"+b+".js'");
     rejects(run(),base+a+'/read.ts','boundary',base+b+'.ts');
@@ -204,15 +204,15 @@ test('world owns its four tables exclusively and extension data is only read via
 test('world provider may consume read and extension types only, core cannot depend on this source',t=>{
   const {run,write}=fixture(t,{});
   const base='apps/server/src/';
-  for(const path of ['world/store/index','world/sessions/index','platform/settings/index','platform/sessions/index']){
+  for(const path of ['world/library/index','world/sessions/index','platform/settings/index','platform/sessions/index']){
     write(base+path+'.ts');
-    write(base+'world-provider/read.ts',"\nexport type {X} from '../"+path+".js'");
-    rejects(run(),base+'world-provider/read.ts','boundary',base+path+'.ts');
+    write(base+'world/capabilities/read.ts',"\nexport type {X} from '../../"+path+".js'");
+    rejects(run(),base+'world/capabilities/read.ts','boundary',base+path+'.ts');
   }
-  write(base+'world-provider/index.ts');
+  write(base+'world/capabilities/index.ts');
   for(const a of ['threads','agent','session-runtime']) {
-    write(base+'platform/'+a+'/read.ts',"\nimport '../../world-provider/index.js'");
-    rejects(run(),base+'platform/'+a+'/read.ts','boundary',base+'world-provider/index.ts');
+    write(base+'platform/'+a+'/read.ts',"\nimport '../../world/capabilities/index.js'");
+    rejects(run(),base+'platform/'+a+'/read.ts','boundary',base+'world/capabilities/index.ts');
   }
 });
 
@@ -251,7 +251,7 @@ test('static UI validation belongs to contracts, world and plugin adapters remai
 test('HTTP and startup cannot bypass public data or execute an agent directly',t=>{
   const {run,write}=fixture(t,{});
   const base='apps/server/src/';
-  for(const path of ['world/store/index','platform/threads/store/index','platform/agent/index','world-provider/index']){
+  for(const path of ['world/store/index','platform/threads/store/index','platform/agent/index','world/capabilities/index']){
     write(base+path+'.ts');
     write(base+'api/sample.ts',"\nimport '../"+path+".js'");
     rejects(run(),base+'api/sample.ts','boundary',base+path+'.ts');
@@ -324,8 +324,8 @@ test('skill discovery and execution use the public platform/skills entry point',
   const base='apps/server/src/platform/';
   write(base+'skills/index.ts');
   write(base+'skills/tools.ts');
-  write(base+'agent/provider.ts');
-  write(base+'skills/adapter.ts',"import type {CapabilityProvider} from '../agent/provider.js'");
+  write(base+'agent/capabilities.ts');
+  write(base+'skills/adapter.ts',"import type {CapabilityProvider} from '../agent/capabilities.js'");
   for(const owner of ['plugins','session-runtime'])
     write(base+owner+'/index.ts',"import '../skills/index.js'");
   assert.deepEqual(check(root,modules),[]);
@@ -357,13 +357,13 @@ test('publishers and SDK use the shared event contract while HTTP transports typ
 
 test('world sessions may use the pure run state rules, with storage and execution kept separate',t=>{
   const base='apps/server/src/';
-  const {run,write}=fixture(t,{[base+'world/state/run.ts']:'',
-    [base+'world/sessions/run-state.ts']:"import '../state/run.js'"});
+  const {run,write}=fixture(t,{[base+'world/state/schema/run.ts']:'',
+    [base+'world/sessions/run-state.ts']:"import '../state/schema/run.js'"});
   assert.deepEqual(run(),[]);
   for(const [from,to,path] of [
-    ['world-provider','world/store/index','../world/store/index'],
+    ['world/capabilities','world/store/index','../../world/store/index'],
     ['world/state','platform/threads/index','../../platform/threads/index'],
-    ['platform/agent','world/state/run','../../world/state/run'],
+    ['platform/agent','world/state/schema/run','../../world/state/schema/run'],
   ]){
     write(base+to+'.ts');
     write(base+from+'/forbidden.ts',"\nimport '"+path+".js'");
@@ -373,7 +373,7 @@ test('world sessions may use the pure run state rules, with storage and executio
 
 test('source metadata and provider identities use the public plugin contract only',t=>{
   const client='apps/web/src/host/client/plugins.ts';
-  const readers=['world-provider','world/sessions','platform/presets'].map(p=>'apps/server/src/'+p+'/index.ts');
+  const readers=['world/capabilities','world/sessions','platform/agent-definitions'].map(p=>'apps/server/src/'+p+'/index.ts');
   const {root,write}=fixture(t,{
     'package.json':{type:'module'},
     'apps/server/package.json':{name:'server',dependencies:{contracts:'workspace:*'}},
@@ -386,10 +386,10 @@ test('source metadata and provider identities use the public plugin contract onl
   symlinkSync(join(root,'packages/contracts'),join(root,'node_modules/contracts'));
   for(const path of readers)write(path,"import {identity} from 'contracts/plugin'");
   assert.deepEqual(check(root,modules),[]);
-  write(client,"\nimport {identity} from 'contracts/plugin'");
+  write(client,"\nimport {identity} from 'contracts/private'");
   for(const path of readers)write(path,"\nimport {identity} from 'contracts/private'");
   const errors=check(root,modules);
-  rejects(errors,client,'boundary','packages/contracts/src/plugin.ts');
+  rejects(errors,client,'boundary','packages/contracts/src/private.ts');
   for(const path of readers)rejects(errors,path,'boundary','packages/contracts/src/private.ts');
 });
 
@@ -439,4 +439,16 @@ test('asset selection stays separate from SQL and Agent internals',t=>{
   const errors=check(root,modules);
   rejects(errors,service,'boundary',store);
   rejects(errors,agent,'boundary',directory);
+});
+
+test('only plugin runtime tests compose hook dispatch with plugin instance leases',t=>{
+  const base='apps/server/src/platform/';
+  const {run,write}=fixture(t,{[base+'session-runtime/hooks.ts']:'',[base+'plugin-runtime/index.ts']:''});
+  const code="import {registry} from '../session-runtime/hooks.js'";
+  write(base+'plugin-runtime/instances.test.ts',code);
+  assert.deepEqual(run(),[]);
+  write(base+'plugin-runtime/instances.ts',code);
+  rejects(run(),base+'plugin-runtime/instances.ts','boundary',base+'session-runtime/hooks.ts',1);
+  write(base+'session-runtime/index.ts',"import '../plugin-runtime/index.js'");
+  rejects(run(),base+'session-runtime/index.ts','boundary',base+'plugin-runtime/index.ts',1);
 });

@@ -1,4 +1,4 @@
-import {preinstalledPlugin,verifySnapshot} from '@sillyrealms/server/preinstall';
+import {preinstalledPlugin,verifySnapshot,verifyActionSuggestions} from '@sillyrealms/server/preinstall';
 import {resourceIndex,narrativeTemplate,checkThemePackage} from '@sillyrealms/server/resources';
 import {readFile,readdir,mkdir,writeFile,rename,rm,mkdtemp,lstat} from 'node:fs/promises';
 import {join,relative,sep,dirname,resolve} from 'node:path';
@@ -64,20 +64,19 @@ export async function emitResources(root,dest){
     const path=await source('preinstall/worlds',entry);
     const {bytes}=await archive(path);
     const info=await json(join(path,'world.json'));
-    assert.ok(info.specVersion==='1.0'&&!Object.hasOwn(info,'spec_version'));
+    assert.ok(info.specVersion==='1.1'&&!Object.hasOwn(info,'spec_version'));
     const {id,name,publication}=info.data;
     worlds.push({id,name,version:publication.release.version,...await emit('preinstall/worlds',id+'.zip',bytes)});
   }
   for(const entry of manifest.preinstall.plugins){
     const {source:file,...lock}=entry;
     const item=preinstalledPlugin.parse({...lock,file});
-    assert.notEqual(item.id,'sillyrealms/world');
     const bytes=await readFile(await source('preinstall/plugins',entry));
-    await verifySnapshot(item,bytes);
+    await (item.id==='sillyrealms/action-suggestions'?verifyActionSuggestions:verifySnapshot)(item,bytes);
     await emit('preinstall/plugins',file,bytes);
     preinstalledPlugins.push(item);
   }
-  const index=resourceIndex.parse({schemaVersion:1,template,themes,worlds,preinstalledPlugins});
+  const index=resourceIndex.parse({schemaVersion:2,template,themes,worlds,preinstalledPlugins});
   await writeFile(join(dest,'index.json'),text(index));
   const app=(await json('apps/server/package.json')).version;
   assert.equal(app,(await json('apps/web/package.json')).version);

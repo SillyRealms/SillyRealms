@@ -1,13 +1,13 @@
 import {it,expect,vi} from 'vitest';
-import {mounted,pack,quest,peer} from './fixtures/plugins/index.js';
+import {mounted,installAndEnable,pack,quest,peer} from './fixtures/plugins/index.js';
 import {observer,input} from './fixtures/session-sources.js';
 
 async function setup(){
   const env=await mounted();
-  Object.assign(env.definition,{providers:[],tools:[],instructions:[]});
+  Object.assign(env.definition,{plugins:[],instructions:[]});
   return env;
 }
-const bundle=(id:string,body:string,extra=false,version='1.0.0')=>pack({id,name:id,specVersion:'0.1',version,
+const bundle=(id:string,body:string,extra=false,version='1.0.0')=>pack({id,name:id,specVersion:'0.2',version,
   runtime:{entry:'quickjs',path:'runtime/main.js',hooks:extra?['Stop','run.deleted']:['run.deleted']}},
   '({hooks:{'+(extra?'Stop(){},':'')+'async "run.deleted"(input,ctx){'+body+'}}})');
 const record=`
@@ -19,15 +19,15 @@ const record=`
 `;
 it('delivers globally to enabled instances with only private data, independently of preset selection and thread',async()=>{
   const {plugins,runtime,open,requests,events,services}=await setup();
-  await expect(plugins.install(await pack({id:quest,name:quest,specVersion:'0.1',version:'1.0.0',
+  await expect(plugins.install(await pack({id:quest,name:quest,specVersion:'0.2',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.deleted']}},'({hooks:{Stop(){}}})'))).rejects.toThrow();
-  await plugins.install(await bundle(quest,record));
-  await plugins.install(await bundle(peer,'throw Error("private")',true));
+  await installAndEnable(plugins,await bundle(quest,record));
+  await installAndEnable(plugins,await bundle(peer,'throw Error("private")',true));
   expect(plugins.extension(quest)?.hooks).toEqual(['run.deleted']);
-  expect(plugins.extensions().map(p=>[p.id,p.hooks])).toEqual([[peer,['Stop']]]);
+  expect(plugins.list().map(p=>[p.id,p.hooks])).toEqual([[peer,['Stop','run.deleted']],[quest,['run.deleted']]]);
   const threadId='private/test';
   runtime.createThread('s',threadId);
-  const {runId}=await open().run({...input,threadId,providers:[]},observer);
+  const {runId}=await open().run({...input,threadId},observer);
   const index={scope:'index',scopeId:'s',key:runId},notice={...index,scope:'events'};
   for(const id of [quest,peer])await plugins.data(id).set({...index,value:'private'});
   const keep={...index,key:'another'};
@@ -47,7 +47,7 @@ it('delivers globally to enabled instances with only private data, independently
 });
 it('keeps private data when disabled, never backfills and protects pending work on replacement',async()=>{
   const {plugins,runtime,open,thread,target}=await setup();
-  const first=await plugins.install(await bundle(quest,record));
+  const first=await installAndEnable(plugins,await bundle(quest,record));
   const {runId}=await open().run(input,observer);
   const addr={scope:'index',scopeId:'s',key:runId};
   const old=await plugins.data(quest).set({...addr,value:'index'});
@@ -62,7 +62,7 @@ it('keeps private data when disabled, never backfills and protects pending work 
   expect(await plugins.data(quest).get(addr)).toEqual(old);
   const receipt=runtime.deleteTail('s','main',next.runId);
   await expect(plugins.uninstall(quest,first.installationRevision!,true)).rejects.toThrow('PLUGIN_IN_USE');
-  await plugins.install(await bundle(quest,'throw Error()',false,'1.0.1'));
+  await installAndEnable(plugins,await bundle(quest,'throw Error()',false,'1.0.1'));
   await expect.poll(()=>runtime.busy()).toBe(false);
   expect(await plugins.data(quest).get({scope:'events',scopeId:'s',key:next.runId})).toMatchObject({value:receipt,version:1});
   expect(await plugins.data(quest).get({...addr,scope:'events'})).toBeNull();
@@ -121,7 +121,7 @@ it('isolates saturation and errors and releases the pending set at the deadline'
 
 it('prevents late completion writes from reviving deleted run data or a conditionally updated private row',async()=>{
   const {runtime,open,definition,plugins,services}=await setup();
-  definition.providers=[quest];
+  definition.plugins=[quest];
   let resume!:()=>void,waiting=false;
   const gate=new Promise<void>(resolve=>{resume=resolve;});
   const bind=services.bindText;
@@ -132,7 +132,7 @@ it('prevents late completion writes from reviving deleted run data or a conditio
       return model.request(req);
     }};
   };
-  await plugins.install(await pack({id:quest,name:quest,specVersion:'0.1',version:'1.0.0',
+  await installAndEnable(plugins,await pack({id:quest,name:quest,specVersion:'0.2',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.completed','run.deleted']}},
     `({hooks:{
       async 'run.completed'(input,ctx){
@@ -157,4 +157,27 @@ it('prevents late completion writes from reviving deleted run data or a conditio
   await expect.poll(()=>runtime.busy()).toBe(false);
   expect(await plugins.data(quest).get({...key,scope:'result'})).toMatchObject({value:2});
   expect(await plugins.data(quest).get(key)).toBeNull();
+});
+
+it('uses the current delete subscription only, persisting the choice across reactivation and upgrades',async()=>{
+  const {plugins,runtime,open}=await setup();
+  const first=await installAndEnable(plugins,await bundle(quest,record,true));
+  const change={kind:'hooks',name:'run.deleted',enabled:false,installationRevision:first.installationRevision};
+  const disabled=await plugins.capability(quest,change);
+  expect(disabled.instanceId).toBe(first.instanceId);
+  expect(disabled.capabilities).toEqual([{kind:'hooks',name:'Stop',enabled:true},{kind:'hooks',name:'run.deleted',enabled:false}]);
+  await plugins.enabled(quest,false);
+  expect((await plugins.enabled(quest,true)).capabilities).toEqual(disabled.capabilities);
+  const next=await plugins.install(await bundle(quest,record,true,'1.0.1'));
+  expect(next.capabilities).toEqual(disabled.capabilities);
+  await expect(plugins.capability(quest,change)).rejects.toThrow('PLUGIN_INSTALL_CONFLICT');
+  const {runId}=await open().run(input,observer);
+  runtime.deleteTail('s','main',runId);
+  await expect.poll(()=>runtime.busy()).toBe(false);
+  expect(await plugins.data(quest).get({scope:'events',scopeId:'s',key:runId})).toBeNull();
+  const again=await open().run(input,observer);
+  await plugins.capability(quest,{...change,installationRevision:next.installationRevision,enabled:true});
+  runtime.deleteTail('s','main',again.runId);
+  await expect.poll(()=>runtime.busy()).toBe(false);
+  expect(await plugins.data(quest).get({scope:'events',scopeId:'s',key:again.runId})).toMatchObject({version:1});
 });

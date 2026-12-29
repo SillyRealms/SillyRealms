@@ -39,7 +39,9 @@ export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:
     finally{update({busy:false,waiting:false});}
   }
   async function run(input:string,onAccepted:()=>void,threadId?:string){
-    await r.invoke('platform','agent.run',{input,...threadId&&{threadId}},{progress(event,data){
+    const view=r.read().view;
+    if(!view?.effectiveAgentId)throw Error('AGENT_REQUIRED');
+    await r.invoke('platform','agent.run',{input,agentId:view.effectiveAgentId,threadId:threadId??view.threadId},{progress(event,data){
       if(event==='accepted')onAccepted();
       else if(event==='run.delta'||event==='run.tool'||event==='run.usage')progress(event,data);
     }});
@@ -64,7 +66,7 @@ export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:
   }
   function regenerate(turn:RunView){
     const input=turn.messages.find(m=>m.role==='user')?.content;
-    if(!input||!current(turn))return;
+    if(!input||!current(turn)||!r.read().view?.effectiveAgentId)return;
     return exclusive(async()=>{
       const item={id:crypto.randomUUID(),text:input};
       try{await r.invoke('platform','recovery.save',item);}

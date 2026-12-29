@@ -47,10 +47,14 @@ const file=(dir:string,ext:string)=>path.refine(s=>s.startsWith(dir+'/')&&s.ends
 export const component=file('components','.tsx');
 const tool=z.strictObject({name:key,title:text,description:text,arguments:z.record(key,z.enum(['string','number','boolean'])).optional()});
 const runtime=z.strictObject({
-  entry:z.literal('quickjs'),path:file('runtime','.js'),hooks:z.array(z.enum(hookNames)).refine(unique).optional(),
-  provider:z.strictObject({variables:z.array(key).refine(unique).optional(),context:z.boolean().optional(),
-    tools:z.array(tool).refine(v=>unique(v.map(t=>t.name))).optional()}).optional(),
-});
+  entry:z.literal('quickjs'),path:file('runtime','.js'),
+  hooks:z.array(z.enum(hookNames)).nonempty().refine(unique).optional(),
+  variables:z.array(key).nonempty().refine(unique).optional(),
+  dynamicContext:z.literal(true).optional(),
+  tools:z.array(tool).nonempty().refine(v=>unique(v.map(t=>t.name))).optional(),
+}).refine(v=>!!(v.variables||v.dynamicContext||v.tools||v.hooks),'EMPTY_PLUGIN_RUNTIME');
+const agent=z.strictObject({id:z.string().min(1).refine(v=>v===v.trim()&&!v.includes('#')),
+  path:file('agents','.json'),install:z.boolean().optional()});
 const manifest=identity.extend({specVersion:z.literal(pluginSpec),name:text,description:z.string().optional(),author:text.optional(),
   license:text.optional(),icon:path.optional(),minHostVersion:version.optional(),homepage:z.url().optional(),
   locales:z.partialRecord(z.enum(['zh-CN','en','ja']),path).optional(),
@@ -61,7 +65,7 @@ const manifest=identity.extend({specVersion:z.literal(pluginSpec),name:text,desc
     if(!ui.slots?.length&&!ui.messageRules?.length)ctx.addIssue({code:'custom',message:'EMPTY_PLUGIN_UI'});
     references(ui.components??[],ui.slots??[],ui.messageRules??[],ctx);
   }).optional(),
-  settings:component.optional(),runtime:runtime.optional(),agent:z.strictObject({id:text.refine(v=>!v.includes('#')),path:file('agents','.json')}).optional(),
+  settings:component.optional(),runtime:runtime.optional(),agents:z.array(agent).nonempty().refine(v=>unique(v.map(a=>a.id))).optional(),
 });
 export function parseManifest(raw:unknown):PluginManifest{
   const result=manifest.safeParse(raw);

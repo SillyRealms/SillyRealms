@@ -1,10 +1,12 @@
+import {sameProvider} from '@sillyrealms/contracts/plugin';
+import type {HostView} from '../client/session.js';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {useRuleDrag} from './useRuleDrag.js';
 import {layoutMotion} from '../../ui/components/ui/usePresence.js';
 import {useTranslation} from 'react-i18next';
 import {BookOpen,GripVertical,Puzzle} from 'lucide-react';
 import {slots,keyOf,localize,orderedRules,applicable,ruleLimit,type BoundRule,type StageSlot} from '@sillyrealms/contracts/stage';
-import type {Prepared,UIChange} from '@sillyrealms/contracts/session';
+import type {UIChange} from '@sillyrealms/contracts/session';
 import type {Feedback} from '@sillyrealms/contracts/frame';
 import {Button} from '../../ui/components/ui/Button.js';
 import {Panel} from '../../ui/components/ui/Field.js';
@@ -38,14 +40,14 @@ export type Management={
   locate:(key:string|null)=>void;
   retry:(id?:string)=>void;
 };
-type Props=Management&{view:Prepared;panel:ReturnType<typeof useSessionPanel>;write:(change:object)=>Promise<unknown>};
+type Props=Management&{view:HostView;panel:ReturnType<typeof useSessionPanel>;write:(change:object)=>Promise<unknown>};
 export function ComponentPanel({panel,view,write,busy,errors,located,locate,retry}:Props){
   const {t,i18n}=useTranslation('stage');
-  const {ui,runtimeConfig}=view,{tab,highlightKey}=panel;
+  const {ui,effectiveUI}=view,{tab,highlightKey}=panel;
   const [pinned,pin]=useState(false);
   const [preview,setPreview]=useState<BoundRule[]>();
-  const enabled=new Map(runtimeConfig.ui.components.map(row=>[keyOf(row),row.enabled]));
-  const rows=preview??orderedRules(ui,runtimeConfig.ui.messageRules);
+  const enabled=new Map(effectiveUI.slots.map(row=>[keyOf(row),row.enabled]));
+  const rows=preview??orderedRules(ui,effectiveUI.messageRules);
   const list=useRef<HTMLDivElement>(null);
   const positions=useRef(new Map<HTMLElement,number>());
   const order=JSON.stringify(rows.map(keyOf));
@@ -66,40 +68,38 @@ export function ComponentPanel({panel,view,write,busy,errors,located,locate,retr
   useEffect(()=>{if(!highlightKey)pin(false);},[highlightKey]);
   function move(from:number,to:number,pointer=false){
     if(busy||from<0||to<0||from>=rows.length||to>=rows.length||from===to)return;
-    const visible=new Set(rows.map(keyOf)),next=[...rows];
+    const next=[...rows];
     next.splice(to,0,...next.splice(from,1));
-    let index=0;
-    const order=runtimeConfig.ui.messageRules.map(row=>{
-      const {providerId,id}=visible.has(keyOf(row))?next[index++]!:row;
-      return {providerId,id};
-    });
+    const order=next.map(({providerType,providerId,id})=>({providerType,providerId,id}));
     if(pointer)setPreview(next);
-    void action({op:'rules.order',order}).finally(()=>{if(pointer)setPreview(undefined);});
+    void action({op:'messageRules.order',order}).finally(()=>{if(pointer)setPreview(undefined);});
   }
   function issues(key:string,kind:'slot'|'rule'){
     return errors.filter(e=>e.target.kind===kind&&keyOf(e.target)===key).map(e=>
       <div role="alert" key={e.instance}>{t('ui.'+e.phase)} <Button disabled={busy} onClick={()=>retry(e.phase==='stale'?undefined:e.instance)}>{t('common.retry')}</Button></div>);
   }
-  function ruleRow({rule,providerId,id,enabled}:BoundRule,index:number){
-    const name=localize(rule.name,i18n.language),source=ui[providerId]!,target={providerId,id};
+  function ruleRow({rule,providerType,providerId,id,enabled}:BoundRule,index:number){
+    const name=localize(rule.name,i18n.language),target={providerType,providerId,id},source=ui.find(d=>sameProvider(d,target))!;
     return <div className={styles.row} key={keyOf(target)} tabIndex={0} data-rule={index}
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" aria-label={name} role="listitem"
       data-sortable={rows.length>1&&!busy} onPointerDown={drag}
       onKeyDown={e=>{if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();move(index,index+(e.key==='ArrowUp'?-1:1));}}}>
       <span className={styles.grip} data-rule-grip="" aria-hidden title={t('ui.reorder')}><GripVertical size={16}/></span>
       <div className={styles.name} title={localize(rule.description,i18n.language)}>{name}
-        <small>{t('ui.'+source.kind)} · {source.name}</small>
+        <small>{t('ui.'+source.providerType)} · {source.name}</small>
         <small>{rule.roles.map(r=>t('ui.'+r)).join(' / ')} · {rule.replacement.type==='component'?t('ui.component'):rule.replacement.type==='html'?'HTML':'Markdown'}</small>
       </div>
-      <Switch label={name} checked={enabled} disabled={busy} onChange={enabled=>void action({op:'rule.enabled',target,enabled})}/>
+      <Switch label={name} checked={enabled} disabled={busy} onChange={enabled=>void action({op:'messageRule.enabled',target,enabled})}/>
       {issues(keyOf(target),'rule')}
     </div>;
   }
   const reveal=(key:string|null)=>{if(!pinned)locate(key);};
   return <div key={tab} className={styles.list+' sr-tab-panel'} id={'panel-'+tab} role="tabpanel" aria-labelledby={'tab-'+tab}>
-    {view.uiErrors.map(e=><div role="alert" key={e.providerId}>{e.providerId} · {t('ui.'+e.kind)} <Button disabled={busy} onClick={()=>retry()}>{t('common.retry')}</Button></div>)}
+    {view.uiErrors.map(e=><div role="alert" key={JSON.stringify(e)}>{e.providerId} · {t('ui.'+e.kind)} <Button disabled={busy} onClick={()=>retry()}>{t('common.retry')}</Button></div>)}
     {tab==='rules'?<>
       <p>{t('ui.order')}</p>
+      {view.runtimeConfig.ui.messageRuleOrder.length>0&&
+        <Button disabled={busy} onClick={()=>void action({op:'messageRules.order',order:[]})}>{t('ui.resetOrder')}</Button>}
       {(['user','assistant'] as const).map(role=>{
         const count=applicable(rows,role).length;
         return count>ruleLimit&&<p role="alert" key={role}>{t('ui.'+role)} · {count} / {ruleLimit} · {t('matcher.rulesLimit')}</p>;
@@ -107,24 +107,24 @@ export function ComponentPanel({panel,view,write,busy,errors,located,locate,retr
       <div className={styles.srOnly} aria-live="polite">{rows.map(({rule},i)=>(i+1)+' '+localize(rule.name,i18n.language)).join(', ')}</div>
       {rows.length?<div role="list" ref={list} className={styles.rules}>{rows.map(ruleRow)}</div>:<p>{t('ui.none')}</p>}
     </>:<>
-      {!Object.values(ui).some(s=>s?.slots.length)&&<p>{t('ui.none')}</p>}
+      {!ui.some(s=>s?.slots.length)&&<p>{t('ui.none')}</p>}
       {slots.map(slot=>{
         const heading='component-slot-'+slot;
-        const items=Object.entries(ui).flatMap(([providerId,d])=>d?.slots.filter(s=>s.slot===slot).map(s=>{
-          const target={providerId,id:s.id},key=keyOf(target),name=localize(s.name,i18n.language),checked=enabled.get(key);
+        const items=ui.flatMap(d=>d.slots.filter(s=>s.slot===slot).map(s=>{
+          const target={providerType:d.providerType,providerId:d.providerId,id:s.id},key=keyOf(target),name=localize(s.name,i18n.language),checked=enabled.get(key);
           const active=highlightKey===key;
           if(checked===undefined)return null;
-          const SourceIcon=d.kind==='world'?BookOpen:Puzzle;
+          const SourceIcon=d.providerType==='world'?BookOpen:Puzzle;
           const sourceId='component-source-'+encodeURIComponent(key);
           return <div key={key} className={styles.component} data-active={active} onMouseEnter={()=>reveal(key)}
             onMouseLeave={()=>reveal(null)}>
             <button className={styles.name} onFocus={()=>reveal(key)} onBlur={()=>reveal(null)}
               onClick={()=>{pin(true);locate(key);}} aria-pressed={active}>{name}
-              <small id={sourceId}><SourceIcon size={13} aria-hidden/>{t('ui.'+d.kind)} · {d.name}</small>
+              <small id={sourceId}><SourceIcon size={13} aria-hidden/>{t('ui.'+d.providerType)} · {d.name}</small>
             </button>
             <Switch label={name} describedBy={sourceId} disabled={busy} checked={checked} onChange={enabled=>{
               if(active)locate(null);
-              void action({op:'component.enabled',target,enabled});
+              void action({op:'slot.enabled',target,enabled});
             }}/>
             {active&&(located?.status==='closed'||located?.status==='narrow')&&keyOf(located.target)===key&&
               <small role="status">{t(located.status==='narrow'?'ui.asideNarrow':'ui.closed')}</small>}

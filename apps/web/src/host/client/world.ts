@@ -3,8 +3,8 @@ export type Group={worldId:string;worldName:string;sessions:{sessionId:string;ti
 export function world(client:Client){
   const call=client.call;
   return {
-    start:(worldId:string,userCharacterId:string,openingId:string,title:string)=>call<{sessionId:string}>('/world-sessions','POST',
-      {worldId,userCharacterId,openingId,...title.trim()&&{title}}),
+    start:(worldId:string,expectedRevision:number,userCharacterId:string,openingId:string,title:string)=>call<{sessionId:string}>('/world-sessions','POST',
+      {worldId,expectedRevision,userCharacterId,openingId,...title.trim()&&{title}}),
     rename:(id:string,title:string)=>call('/world-sessions/'+segment(id),'PATCH',{title}),
     delete:(id:string)=>call('/world-sessions/'+segment(id),'DELETE'),
   };

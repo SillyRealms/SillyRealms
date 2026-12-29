@@ -50,7 +50,7 @@ export type ImageStages = {
   stopped: {reason: ImageStopReason; code: string};
 };
 export type ImageEventData<K extends keyof ImageStages> = {
-  sessionId: string; invocationId: string; ownerKind: 'world' | 'plugin'; ownerId: string;
+  sessionId: string; invocationId: string;
   componentId: string; seq: number; timestamp: number;
 } & ImageStages[K];
 
@@ -82,6 +82,6 @@ export type TtsStages = {
   stopped: {reason: TtsStopReason; code: string};
 };
 export type TtsEventData<K extends keyof TtsStages> = {
-  sessionId: string; invocationId: string; ownerKind: 'world' | 'plugin'; ownerId: string;
+  sessionId: string; invocationId: string;
   componentId: string; seq: number; timestamp: number;
 } & TtsStages[K];

@@ -1,3 +1,4 @@
+import {indexDirectory} from '@sillyrealms/contracts/stage';
 import type {Runtime,Live} from '@sillyrealms/sdk/runtime';
 import {methods,type Boot,type StageUpdate,type Method,type Controls} from '@sillyrealms/contracts/frame';
 import {readSessionEvent,readPlatformEvent,type PlatformEvent,type SessionEvent,type RunPage,type RunDeletion,type RunView} from '@sillyrealms/contracts/session-events';
@@ -26,12 +27,13 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   let prediction:{text:string}|undefined;
   const local=new Map<string,unknown>();
   const details=toolDetails(channel.invoke);
-  const deleted=new Set<string>();
+  const deleted=new Set<string>(),otherDeleted=new Set<string>();
   const pending=new Map<string,Promise<void>>();
   const registry=commands(()=>composer.emit());
   let page:RunPage=boot.kind==='session'?boot.history:{items:[],hasMore:false,nextCursor:null,tipEntryId:null,activeRunId:null};
   let data:Live={view:null,status:'unknown',latestRunId:null};
   let surface=boot.kind==='session'?boot.stage:null;
+  const threadId=surface?.view.threadId??'main';
   let online=true,waiting=false;
   let latest=page.items[0]?.id??null;
   const report=(e:unknown)=>{
@@ -47,21 +49,21 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   function refresh(id:string){
     if(pending.has(id)||deleted.has(id))return;
     const buffered:PlatformEvent[]=[];
-    const off=events.subscribe(e=>{if(e.provider==='platform'&&'runId' in e.data&&e.data.runId===id)buffered.push(e);});
-    const task=channel.invoke<RunView>('platform','runs.get',{runId:id}).then(run=>{
+    const off=events.subscribe(e=>{if(e.provider===null&&'threadId' in e.data&&e.data.threadId===threadId&&'runId' in e.data&&e.data.runId===id)buffered.push(e);});
+    const task=channel.invoke<RunView>('platform','runs.get',{threadId,runId:id}).then(run=>{
       if(deleted.has(id))return;
       const existing=page.items.find(r=>r.id===id);
       if(existing?.finishedAt!=null&&run.finishedAt===null)return;
       page={...page,items:existing?page.items.map(r=>r===existing?run:r):[run,...page.items],
         activeRunId:run.finishedAt===null?id:page.activeRunId===id?null:page.activeRunId};
-      for(const e of buffered)page=reduce(page,e,run.agentId,()=>{});
+      for(const e of buffered)page=reduce(page,e,()=>{},threadId);
       latest=page.items[0]?.id??null;
       sync();history.emit();
     }).catch(e=>{if(!deleted.has(id))report(e);}).finally(()=>{pending.delete(id);off();});
     pending.set(id,task);
   }
   function removed(d:RunDeletion){
-    if(d.threadId!=='main')return;
+    if(d.threadId!==threadId)return;
     details.clear(d.deletedRunId);
     const before=page;
     page=removeRun(page,d);
@@ -78,11 +80,20 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   function notify(raw:unknown){
     if(!surface)return;
     const e=immutable(readSessionEvent(raw,surface.view.sessionId));
-    if(e.provider==='platform')applyPlatform(e,false);
+    if(e.provider===null)applyPlatform(e,false);
     else events.emit(e);
   }
   function applyPlatform(e:PlatformEvent,request:boolean){
     if(!surface)return;
+    if('threadId' in e.data&&e.data.threadId!==threadId){
+      if(e.event==='run.deleted'){
+        const key=JSON.stringify([e.data.threadId,e.data.deletedRunId]);
+        if(otherDeleted.has(key))return;
+        otherDeleted.add(key);
+      }
+      if(!request||e.event==='run.deleted')events.emit(e);
+      return;
+    }
     if(e.event==='run.deleted'){
       if(deleted.has(e.data.deletedRunId))return;
       deleted.add(e.data.deletedRunId);
@@ -91,7 +102,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
       return;
     }
     if('runId' in e.data&&deleted.has(e.data.runId))return;
-    const before=page;page=reduce(page,e,surface.view.runtimeConfig.agentId,refresh);
+    const before=page;page=reduce(page,e,refresh,threadId);
     if(before!==page){
       if(page.activeRunId!==before.activeRunId||page.items[0]?.id!==before.items[0]?.id){
         latest=page.items[0]?.id??null;
@@ -117,6 +128,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
         throw Object.assign(Error('INVALID_DELETE_RECEIPT'),{uncertain:true});
       }
     },
+    ...boot.kind==='introduction'&&{introduction:immutable(boot.world)},
     api:boot.api,locale:boot.locale,read:()=>data,watch:live.subscribe,subscribe:events.subscribe,
     register:registry.register,report,uiWatch:ui.subscribe,
     getUI(source,key,initial){
@@ -136,7 +148,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     liveTextStart,history:()=>page,historyWatch:history.subscribe,
     async earlier(){
       if(!page.nextCursor)return;
-      const more=await channel.invoke<RunPage>('platform','runs.query',{cursor:page.nextCursor});
+      const more=await channel.invoke<RunPage>('platform','runs.query',{threadId,cursor:page.nextCursor});
       const known=new Set(page.items.map(r=>r.id));
       page={...page,items:[...page.items,...more.items.filter(r=>!known.has(r.id)&&!deleted.has(r.id))],nextCursor:more.nextCursor,hasMore:more.hasMore};
       history.emit();
@@ -152,9 +164,10 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   sync();
   return {runtime,submit,notify,details,anchor:(rect:{x:number;y:number;width:number;height:number}|null)=>channel.send({type:'composer.anchor',rect}),changes:composer.subscribe,commands:registry.read,prediction:()=>prediction?.text,
     error:errors.subscribe,disconnect(){details.clear();online=false;sync();},update(stage:StageUpdate){
+      const before=indexDirectory(surface?.view.ui??[]),after=indexDirectory(stage.view.ui);
       for(const key of local.keys()){
         const [source]=JSON.parse(key);
-        if(surface?.view.ui[source]?.version!==stage.view.ui[source]?.version)local.delete(key);
+        if(before.get(source)?.version!==after.get(source)?.version)local.delete(key);
       }
       surface=stage;sync();
     }};

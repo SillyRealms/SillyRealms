@@ -3,12 +3,12 @@ import {rmdir,writeFile} from 'node:fs/promises';
 import {it,expect,onTestFinished,vi} from 'vitest';
 import {modelServer,response} from './fixtures/model-server.js';
 import {service,stream} from './fixtures/server.js';
-import {installZip,storyPack,storyId,mounted,pack,manifest,script,completedPack,quest,peer} from './fixtures/plugins/index.js';
+import {installZip,storyPack,storyId,mounted,installAndEnable,pack,manifest,script,completedPack,quest,peer} from './fixtures/plugins/index.js';
 import {input,observer} from './fixtures/session-sources.js';
 
 async function setup(){
   const env=await mounted();
-  Object.assign(env.definition,{providers:[quest,peer],tools:[],instructions:[]});
+  Object.assign(env.definition,{plugins:[],instructions:[]});
   onTestFinished(()=>env.runtime.close());
   return env;
 }
@@ -26,19 +26,27 @@ const notify=`
   }
   await ctx.events.emit({event:'run.completed',data:{version:saved.version}});
 `;
-it('dispatches only selected completed sources once, independently of clients and ordinary broadcasts',async()=>{
+it('dispatches only subscribed completed sources once, independently of clients and ordinary broadcasts',async()=>{
   const {open,plugins,events,notices,target,thread,requests}=await setup();
-  await plugins.install(await completedPack(quest,notify));
-  await plugins.install(await completedPack(peer,notify+"throw Error('after commit')"));
+  await installAndEnable(plugins,await completedPack(quest,notify));
+  await installAndEnable(plugins,await completedPack(peer,notify+"throw Error('after commit')"));
   const rt=open();
   await rt.execute(input);
-  await rt.run({...input,providers:[]},observer);
-  const a=await rt.run({...input,providers:[quest]},observer);
-  const b=await rt.run({input:'second'},observer);
+  const toggle=(plugin:string,enabled:boolean)=>plugins.capability(plugin,{
+    installationRevision:plugins.list().find(item=>item.id===plugin)!.installationRevision,
+    kind:'hooks',name:'run.completed',enabled,
+  });
+  await toggle(quest,false);
+  await toggle(peer,false);
+  await rt.run(input,observer);
+  await toggle(quest,true);
+  const a=await rt.run(input,observer);
+  await toggle(peer,true);
+  const b=await rt.run({agentId:'story',input:'second'},observer);
   expect(thread.active(target)).toBeNull();
   await expect.poll(()=>notices.length).toBe(3);
-  expect(notices.filter(n=>n.data.runId===a.runId).map(n=>n.provider)).toEqual([quest]);
-  expect(notices.filter(n=>n.data.runId===b.runId).map(n=>n.provider).sort()).toEqual([peer,quest]);
+  expect(notices.filter(n=>n.data.runId===a.runId).map(n=>n.provider.providerId)).toEqual([quest]);
+  expect(notices.filter(n=>n.data.runId===b.runId).map(n=>n.provider.providerId).sort()).toEqual([peer,quest]);
   for(const id of [quest,peer]){
     expect(await plugins.data(id).get({scope:'completed',scopeId:'s',key:b.runId})).toMatchObject({version:1,value:'second'});
     expect(thread.runData(target,b.runId,'plugin/'+id).get('x')).toMatchObject({value:['second','output'],version:1});
@@ -53,7 +61,7 @@ it('schedules native callbacks after public delivery failure and expires all han
   let late!:()=>Promise<void>,write!:()=>void;
   services.publish=name=>{if(name==='run.completed'){order.push('publish');throw Error();}};
   for(const id of [quest,peer]){
-    runtime.register(id,{source:{id,title:id,available:()=>true,tools:[],runDataNamespace:id,
+    runtime.register(id,{source:{id,title:id,completion:true,tools:[],runDataNamespace:id,
       bind:()=>({hooks:{'run.completed'(_,ctx){
         order.push(id);
         if(id===quest)throw Error('sync');
@@ -63,14 +71,14 @@ it('schedules native callbacks after public delivery failure and expires all han
   }
   expect((await open().run(input,observer)).status).toBe('completed');
   expect(order).toEqual(['publish']);
-  await expect.poll(()=>order).toEqual(['publish',peer,quest]);
+  await expect.poll(()=>order).toEqual(['publish',quest,peer]);
   await expect(late()).rejects.toThrow('HOOK_EXPIRED');
   expect(write).toThrow();
   expect(notices).toEqual([]);
 });
 it('never schedules failed model runs and retains completed work across disable',async()=>{
   const {open,plugins,services,events,notices,thread,target}=await setup();
-  await plugins.install(await completedPack(quest,notify));
+  await installAndEnable(plugins,await completedPack(quest,notify));
   const bind=services.bindText;
   services.bindText=async(...args)=>({...await bind(...args),async request(){throw Error('MODEL_FAILED');}});
   const stopped=await open().run(input,observer);
@@ -87,11 +95,11 @@ it('never schedules failed model runs and retains completed work across disable'
 it('schedules a handler for a tool-only selection and does not rerun a stopped or truncated turn',async()=>{
   const {open,plugins,definition,services,notices,runtime,thread,target}=await setup();
   const runtimeInfo={...manifest.runtime,hooks:['run.completed','Stop']};
-  await plugins.install(await pack({...manifest,runtime:runtimeInfo},script.replace('hooks:{Stop(', 'hooks:{async "run.completed"(input,ctx){'+notify+'},Stop(')));
-  Object.assign(definition,{providers:[],tools:[{provider:manifest.id,name:'note'}]});
+  await installAndEnable(plugins,await pack({...manifest,runtime:runtimeInfo},script.replace('hooks:{Stop(', 'hooks:{async "run.completed"(input,ctx){'+notify+'},Stop(')));
+  definition.plugins=[manifest.id];
   const tool=await open().run(input,observer);
   expect(tool.status).toBe('completed');
-  definition.providers=[manifest.id];
+  definition.plugins=[manifest.id];
   const bind=services.bindText;
   services.bindText=async(...args)=>{
     const model=await bind(...args);
@@ -114,21 +122,21 @@ it('schedules a handler for a tool-only selection and does not rerun a stopped o
 
 it('dispatches once across two pages and repeated page entry',async()=>{
   const model=await modelServer('ok','ok');
-  const {setup,call,request}=await service(model.url,false);
+  const {setup,call,request}=await service(model.url);
   const {session,runs}=await setup();
   await installZip(call,await storyPack(notify));
   const pages=await Promise.all([1,2].map(async()=>stream(await request(session+'/events'))));
   const run=await call(runs,'POST',{input:'first',agentId:storyId});
   for(const page of pages){
     let notice;
-    do{notice=await page.until('session.event');}while(notice.provider!==quest);
+    do{notice=await page.until('session.event');}while(notice.provider?.providerId!==quest);
     expect(notice).toMatchObject({event:'run.completed',data:{runId:run.runId,payload:{version:1}}});
     await page.cancel();
   }
   const next=stream(await request(session+'/events'));
   const b=await call(runs,'POST',{input:'second',agentId:storyId});
   let notice;
-  do{notice=await next.until('session.event');}while(notice.provider!==quest);
+  do{notice=await next.until('session.event');}while(notice.provider?.providerId!==quest);
   expect(notice.data).toMatchObject({runId:b.runId});
   expect(model.requests).toHaveLength(2);
   await next.cancel();
@@ -137,7 +145,7 @@ it('keeps committed data if the plugin notification fails',async()=>{
   const {plugins,open,services,thread,target}=await setup();
   let count=0;
   services.publishProvider=()=>{count++;throw Error('SIMULATED_FAILURE');};
-  await plugins.install(await completedPack(quest,notify));
+  await installAndEnable(plugins,await completedPack(quest,notify));
   const a=await open().run(input,observer);
   await expect.poll(()=>count).toBe(1);
   expect(thread.runData(target,a.runId,'plugin/'+quest).get('x')).toMatchObject({version:1});
@@ -145,16 +153,17 @@ it('keeps committed data if the plugin notification fails',async()=>{
 it('limits concurrent callbacks per instance, permits peers, and awaits cleanup on removal',async()=>{
   const {runtime,open}=await setup();
   let started=0,cleaned=0,peerRuns=0;
-  const off=runtime.register(quest,{source:{id:quest,title:quest,runDataNamespace:quest,tools:[],available:()=>true,
+  const off=runtime.register(quest,{source:{id:quest,title:quest,runDataNamespace:quest,tools:[],completion:true,
     bind:()=>({hooks:{async 'run.completed'(_,ctx){
       started++;
       await new Promise<void>(resolve=>ctx.signal.addEventListener('abort',()=>resolve(),{once:true}));
       await new Promise<void>(resolve=>setImmediate(resolve));
       cleaned++;
     }}})}});
-  runtime.register(peer,{source:{id:peer,title:peer,runDataNamespace:peer,tools:[],available:()=>true,
+  for(let i=0;i<16;i++)await open().run(input,observer);
+  runtime.register(peer,{source:{id:peer,title:peer,runDataNamespace:peer,tools:[],completion:true,
     bind:()=>({hooks:{'run.completed'(){peerRuns++;}}})}});
-  for(let i=0;i<17;i++)await open().run({...input,providers:i<16?[quest]:[quest,peer]},observer);
+  await open().run(input,observer);
   await expect.poll(()=>peerRuns).toBe(1);
   expect(started).toBe(16);
   const drained=off();
@@ -168,7 +177,7 @@ it('rejects reads, writes and emissions after tail removal while the callback re
   let resume!:()=>void;
   const gate=new Promise<void>(resolve=>{resume=resolve;});
   const results:string[]=[];
-  runtime.register(quest,{source:{id:quest,title:quest,runDataNamespace:quest,tools:[],available:()=>true,
+  runtime.register(quest,{source:{id:quest,title:quest,runDataNamespace:quest,tools:[],completion:true,
     bind:()=>({hooks:{async 'run.completed'(_,ctx){
       results.push('start');
       await gate;
@@ -195,7 +204,7 @@ const analyze=`
 `;
 it('reuses only the final narrative input, each selected source has a separate single call and linked trace',async()=>{
   const model=await modelServer('ok','ok','ok');
-  const {call,setup,request}=await service(model.url,false);
+  const {call,setup,request}=await service(model.url);
   const {session,runs}=await setup();
   await installZip(call,await completedPack(peer,analyze.replace('inspect ','peer ')));
   await installZip(call,await storyPack(analyze,[quest,peer]));
@@ -215,7 +224,7 @@ it('reuses only the final narrative input, each selected source has a separate s
     expect(ref).toBeTruthy();
     const sub=await call(base+'/'+ref);
     expect(sub.execution).toMatchObject({mode:'complete',status:'completed',threadId:'main',parentRunId:result.runId,
-      parentNodeId:child.nodeId,usage:{totalTokens:12},source:{id:'plugin:'+child.meta.participant.id}});
+      parentNodeId:child.nodeId,usage:{totalTokens:12},source:{providerType:'plugin',providerId:child.meta.participant.providerId}});
     const payload=async(part:string)=>JSON.parse((await call(path+'/nodes/'+child.nodeId+'/payload?part='+part)).content);
     expect(await payload('processing')).toMatchObject({calls:1,writes:[{version:1,result:'committed'}]});
     expect(JSON.stringify(await payload('processing'))).toContain('AGENT_CALL_LIMIT_EXCEEDED');
@@ -224,7 +233,7 @@ it('reuses only the final narrative input, each selected source has a separate s
     const node=sub.items.find((n:{kind:string})=>n.kind==='model');
     const raw=await call(base+'/'+ref+'/nodes/'+node.nodeId+'/payload?part=request');
     expect(raw.content).not.toContain('sensitive-value');
-    expect(JSON.parse(raw.content)).toEqual(model.requests.find(q=>q.payload.messages.at(-1)?.content===(child.meta.participant.id===quest?'inspect go':'peer go'))!.payload);
+    expect(JSON.parse(raw.content)).toEqual(model.requests.find(q=>q.payload.messages.at(-1)?.content===(child.meta.participant.providerId===quest?'inspect go':'peer go'))!.payload);
   }
   expect(model.requests).toHaveLength(3);
   const [first,...others]=model.requests;
@@ -239,7 +248,7 @@ it('reuses only the final narrative input, each selected source has a separate s
     const sources=[];
     while(sources.length<2){
       const notice=await watch.until('session.event');
-      if(notice.event==='analyzed')sources.push(notice.provider);
+      if(notice.event==='analyzed')sources.push(notice.provider.providerId);
       if(notice.event==='run.completed')expect(notice.data).not.toHaveProperty('userText');
     }
     expect(sources.sort()).toEqual([peer,quest]);
@@ -249,7 +258,7 @@ it('reuses only the final narrative input, each selected source has a separate s
 it('lets the next run finish while a QuickJS analysis outlives 10 seconds and the original connection',async()=>{
   const gate=response('late');
   const model=await modelServer('ok',gate,'ok','ok');
-  const {call,setup,request}=await service(model.url,false);
+  const {call,setup,request}=await service(model.url);
   const {session,runs}=await setup();
   await installZip(call,await storyPack(analyze));
   const post=(input:string)=>call(runs,'POST',{agentId:storyId,input},{'X-SR-Trace':'1'});
@@ -293,7 +302,7 @@ it.each(['failed','tool','length','budget','empty'] as const)('does not retry %s
       return {...result,message:{...result.message,stopReason:reason==='length'?'length' as const:'toolUse' as const}};
     }};
   };
-  await plugins.install(await completedPack(quest,`
+  await installAndEnable(plugins,await completedPack(quest,`
     const errors=[];
     for(const instruction of [${reason==='budget'?"'x'.repeat(380000)":"'inspect'"},'retry']){
       try{await ctx.agent.complete({instruction})}catch{errors.push(1)}
@@ -324,7 +333,7 @@ it('rejects data deletion across disabled, replaced and removed instances while 
     }};
   };
   const addr={scope:'retained',scopeId:'',key:'done'};
-  const original=await plugins.install(await completedPack(quest,analyze+
+  const original=await installAndEnable(plugins,await completedPack(quest,analyze+
     'await ctx.pluginData.set({...'+JSON.stringify(addr)+',value:input.userText});'));
   const run=await open().run(input,observer);
   try{
@@ -332,7 +341,7 @@ it('rejects data deletion across disabled, replaced and removed instances while 
     await expect(plugins.uninstall(quest,original.installationRevision!,true)).rejects.toThrow('PLUGIN_IN_USE');
     await plugins.enabled(quest,false);
     await expect(plugins.uninstall(quest,original.installationRevision!,true)).rejects.toThrow('PLUGIN_IN_USE');
-    const replacement=await plugins.install(await completedPack(quest,'',undefined,'1.0.1'));
+    const replacement=await installAndEnable(plugins,await completedPack(quest,'',undefined,'1.0.1'));
     await expect(plugins.uninstall(quest,replacement.installationRevision!,true)).rejects.toThrow('PLUGIN_IN_USE');
     await plugins.uninstall(quest,replacement.installationRevision!,false);
     expect(runtime.hasExtension(quest)).toBe(false);
@@ -344,6 +353,8 @@ it('rejects data deletion across disabled, replaced and removed instances while 
   const preview=await plugins.inspect(()=>completedPack(quest,''),new AbortController().signal);
   expect(preview.retainedData).toBe(true);
   const next=await plugins.confirm(preview.installId,new AbortController().signal);
+  expect(next.enabled).toBe(false);
+  await plugins.enabled(quest,true);
   expect(await plugins.data(quest).get(addr)).toMatchObject({value:input.input});
   await plugins.uninstall(quest,next.installationRevision!,true);
   expect(rows.get('x')?.value).toBe('output');
@@ -366,12 +377,12 @@ it.each(['delete','replace','close','conflict'] as const)('protects original wri
       return model.request(req);
     }};
   };
-  await plugins.install(await completedPack(quest,analyze));
+  await installAndEnable(plugins,await completedPack(quest,analyze));
   const run=await open().run(input,observer);
   const signal=await started;
   const rows=thread.runData(target,run.runId,'plugin/'+quest);
   if(action==='delete')thread.deleteTail(target);
-  if(action==='replace')await plugins.install(await completedPack(quest,'',undefined,'1.0.1'));
+  if(action==='replace')await installAndEnable(plugins,await completedPack(quest,'',undefined,'1.0.1'));
   if(action==='close')await runtime.close();
   if(action==='conflict')rows.set('x','player');
   if(action==='close'||action==='replace')expect(signal.aborted).toBe(action==='close');
@@ -385,7 +396,7 @@ it.each(['delete','replace','close','conflict'] as const)('protects original wri
 
 it.each(['disabled','broken'] as const)('preserves the continuation and tool declarations with trace %s',async trace=>{
   const model=await modelServer('note','ok','ok');
-  const {setup,options,call,request}=await service(model.url,false);
+  const {setup,options,call,request}=await service(model.url);
   const {session,runs}=await setup();
   if(trace==='broken'){
     const dir=join(options.dataRoot,'.runtime','observation');
@@ -405,7 +416,7 @@ it.each(['disabled','broken'] as const)('preserves the continuation and tool dec
   expect(last!.payload.messages.at(-1)?.role).toBe('tool');
   expect(analysis!.payload.messages.slice(0,-2)).toEqual(last!.payload.messages);
   expect(analysis!.payload.tools).toEqual(last!.payload.tools);
-  expect(analysis!.payload.tools).toHaveLength(1);
+  expect(analysis!.payload.tools).toHaveLength(2);
   expect(run.usage.totalTokens).toBe(24);
 },15000);
 
@@ -413,7 +424,7 @@ it('uses the summarized narrative prompt, excluding the compaction request itsel
   const {plugins,open,definition,thread,target,requests,notices}=await setup();
   definition.context.maxContextTokens=900;
   thread.seed(target,{agentId:'story',content:'x'.repeat(3400)});
-  await plugins.install(await completedPack(quest,analyze));
+  await installAndEnable(plugins,await completedPack(quest,analyze));
   await open().run(input,observer);
   await expect.poll(()=>notices.length).toBe(1);
   expect(requests.map(r=>r.phase)).toEqual(['compaction','initial','direct']);
@@ -424,7 +435,7 @@ it('uses the summarized narrative prompt, excluding the compaction request itsel
 
 it('keeps the original serialization when a direct analysis follows merged system messages',async()=>{
   const model=await modelServer('ok','ok');
-  const {setup,call,request}=await service(model.url,false);
+  const {setup,call,request}=await service(model.url);
   const {runs,session}=await setup();
   await installZip(call,await storyPack(analyze,[quest],['first','second']));
   const watch=stream(await request(session+'/events'));
@@ -439,7 +450,7 @@ it('keeps the original serialization when a direct analysis follows merged syste
 
 it('never runs a completion handler on settlement rollback or recovery',async()=>{
   const {plugins,open,sessions,thread,target,notices}=await setup();
-  await plugins.install(await completedPack(quest,notify));
+  await installAndEnable(plugins,await completedPack(quest,notify));
   const touch=sessions.touch;
   sessions.touch=()=>{throw Error('SETTLE_FAILED');};
   await expect(open().run(input,observer)).rejects.toThrow('SETTLE_FAILED');
@@ -452,7 +463,7 @@ it('never runs a completion handler on settlement rollback or recovery',async()=
 });
 it('reports committed versions, a conflict and a rejected notice separately without private field values',async()=>{
   const model=await modelServer('ok');
-  const {setup,call}=await service(model.url,false);
+  const {setup,call}=await service(model.url);
   const {session,runs}=await setup();
   await installZip(call,await storyPack(`
     await ctx.runData.set({key:'v',version:0,value:'private value'});
@@ -489,7 +500,7 @@ it('expires individual completed workers at 60s and cancels only the associated 
       return model.request(req);
     }};
   };
-  for(const id of [quest,peer])await plugins.install(await completedPack(id,`
+  for(const id of [quest,peer])await installAndEnable(plugins,await completedPack(id,`
     if(input.userText==='wait'){
       await ctx.runData.set({key:'saved',value:1,version:0});
       ${id===quest?"try{await ctx.agent.complete({instruction:'inspect'})}catch{}":"await new Promise(()=>{})"}
@@ -500,10 +511,10 @@ it('expires individual completed workers at 60s and cancels only the associated 
   const errors=vi.spyOn(console,'error');
   onTestFinished(()=>errors.mockRestore());
   const started=Date.now();
-  const first=await open().run({input:'wait'},observer);
+  const first=await open().run({agentId:'story',input:'wait'},observer);
   expect(first.status).toBe('completed');
   await expect.poll(()=>pending!==undefined).toBe(true);
-  const next=await open().run({input:'next'},observer);
+  const next=await open().run({agentId:'story',input:'next'},observer);
   await expect.poll(()=>notices.length).toBe(2);
   expect(notices.every(n=>n.data.runId===next.runId)).toBe(true);
   expect(pending!.aborted).toBe(false);
@@ -517,7 +528,7 @@ it('expires individual completed workers at 60s and cancels only the associated 
     expect(data.get('saved')?.value).toBe(1);
     expect(data.get('late')).toBeNull();
   }
-  const last=await open().run({input:'after'},observer);
+  const last=await open().run({agentId:'story',input:'after'},observer);
   await expect.poll(()=>notices.filter(n=>n.data.runId===last.runId).length).toBe(2);
   expect(notices).toHaveLength(4);
 },80000);

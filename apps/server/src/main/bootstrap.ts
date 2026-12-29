@@ -3,7 +3,7 @@ import {migrations} from './migrations.js';
 import {schema as threads} from '../platform/threads/index.js';
 import {schema as sessions} from '../platform/sessions/index.js';
 import {schema as models} from '../platform/models/index.js';
-import {schema as presets} from '../platform/presets/index.js';
+import {schema as presets} from '../platform/agent-definitions/index.js';
 import {schema as settings} from '../platform/settings/index.js';
 import {schema as plugins} from '../platform/plugins/index.js';
 import {schema as worlds} from '../world/store/index.js';

@@ -15,7 +15,7 @@ export class ImportConfirmation extends Error {
   constructor(readonly conflict:{token:string;id:string;name:string;version:string;candidates:Candidate[]}){super('WORLD_IMPORT_CONFIRMATION');}
 }
 export type Check=(id:string,next:Content)=>void;
-export function installer({worlds,transaction}:WorldStore,files:Files,check:Check,onManual?:(id:string)=>void) {
+export function installer({worlds,transaction}:WorldStore,files:Files,check:Check,onManual?:(id:string)=>void,changed?:(id:string)=>void) {
   function replace(id:string,revision:number,stage:Stage) {
     const current=worlds.get(id);
     if(current.revision!==revision) throw Error('WORLD_REVISION_CONFLICT');
@@ -23,7 +23,7 @@ export function installer({worlds,transaction}:WorldStore,files:Files,check:Chec
     return stage.publish(id,worlds.installed(id),()=>transaction(()=>{
       worlds.replace(current,stage.card);
       return worlds.get(id);
-    }));
+    },()=>changed?.(id)));
   }
   function install(stage:Stage,raw?:Decision,builtin?:{id:string;name:string}) {
     const choice=raw?decision.parse(raw):undefined;

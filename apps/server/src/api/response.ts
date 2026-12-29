@@ -12,7 +12,8 @@ export function failure(error:unknown) {
     /NOT_FOUND|MISSING/.test(code)?404:/CONFLICT|IN_USE|BUSY|CONFIRMATION/.test(code)?409:code==='CANCELLED'?499:400;
   const field=error instanceof Error&&'packageField' in error?error.packageField:
     code==='INVALID_WORLD_CARD'&&error instanceof Error&&'path' in error&&typeof error.path==='string'?'world.json'+error.path.slice(1):null;
-  const errorMessage=typeof field==='string'&&/^[\w.[\]/-]{1,300}$/.test(field)?code+' · '+field:code;
+  const location=code==='TEMPLATE_VARIABLE_MISSING'&&error instanceof Error&&'location' in error?error.location:null;
+  const errorMessage=Array.isArray(location)?[code,...location].filter(Boolean).map(v=>String(v).replace(/[\r\n]/g,' ').slice(0,256)).join(' · '):typeof field==='string'&&/^[\w.[\]/-]{1,300}$/.test(field)?code+' · '+field:code;
   return {status,body:{success:false,errorCode:code,errorMessage,data:null} satisfies Envelope<never>};
 }
 export function reject(error:unknown){

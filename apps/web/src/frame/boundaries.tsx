@@ -10,7 +10,7 @@ export class Boundary extends Component<{children:ReactNode;fallback?:ReactNode;
 export function Bound({loaded,props}:{loaded:Loaded;props?:Record<string,unknown>}){
   const [controller]=useState(()=>new AbortController());
   const {source,component:View}=loaded;
-  const [owner]=useState(()=>Object.freeze({ownerId:source.ownerId,ownerKind:source.ownerKind,
+  const [owner]=useState(()=>Object.freeze({providerType:source.providerType,
     providerId:source.providerId,scope:source.scope,signal:controller.signal}));
   useLayoutEffect(()=>()=>controller.abort(),[controller]);
   return <OwnerContext.Provider value={owner}><View {...props}/></OwnerContext.Provider>;

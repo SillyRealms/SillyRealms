@@ -14,8 +14,8 @@ export default function Panel(){
  const [result,set]=useState(''),[asset,update]=useState(null)
  const url=asset?.url
  const [media,recordMedia]=useState([])
- useEffect(()=>session.events.subscribe({provider:'demo/test',events:['tts.completed','image.completed']},e=>{
-   if(e.data.ownerId==='demo/test'&&e.data.result)recordMedia(prev=>[...prev,e.event])
+ useEffect(()=>session.events.subscribe({provider:{providerType:'plugin',providerId:'demo/test'},events:['tts.completed','image.completed']},e=>{
+   if(e.provider.providerId==='demo/test'&&e.data.result)recordMedia(prev=>[...prev,e.event])
  }),[session.events])
  const check=v=>{if(!v)throw Error('assertion failed')}
  const key={scope:'test',scopeId:'',key:'v'}
@@ -23,7 +23,7 @@ export default function Panel(){
    const {threads,runs,runData}=session,threadId='private/a'
    await threads.create({id:threadId})
    check((await threads.get(threadId)).id===threadId&&(await threads.list()).items.length===2)
-   const row=await agent.run({threadId,input:'secret'})
+   const row=await agent.run({agentId:session.effectiveAgentId,threadId,input:'secret'})
    check((await runs.get(row.runId,{threadId})).messages.length===2)
    check((await runs.query({threadId})).items.length===1)
    check((await session.usage({threadId})).totalTokens>0)
@@ -36,7 +36,7 @@ export default function Panel(){
      try{await runs.delete(target)}catch{refused=true}
      check(refused)
    }
-   const next=await agent.run({threadId,input:'second'})
+   const next=await agent.run({agentId:session.effectiveAgentId,threadId,input:'second'})
    let conflict=false
    try{await runs.delete({threadId,runId:row.runId})}catch{conflict=true}
    check(conflict)
@@ -47,7 +47,7 @@ export default function Panel(){
    check((await runs.query({threadId})).items.length===0)
    await threads.delete({id:threadId}.id)
    let failed=false
-   try{await agent.run({threadId,input:'bad'})}catch{failed=true}
+   try{await agent.run({agentId:session.effectiveAgentId,threadId,input:'bad'})}catch{failed=true}
    check(failed)
    const local={scope:'session'}
    await state.update(local,[{path:'hp',value:6}])
@@ -68,12 +68,12 @@ export default function Panel(){
    const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='),s=>s.charCodeAt(0))
    update(await assets.write('assets/demo.png',new Blob([png])))
    check((await agent.complete({messages:[{role:'user',content:'direct'}]})).text==='Okay')
-   check((await agent.execute({input:'temp',agentId:'narrative',providers:[]})).text==='Okay')
-   await agent.run({input:'main'})
+   check((await agent.execute({input:'temp',agentId:'narrative'})).text==='Okay')
+   await agent.run({agentId:session.effectiveAgentId,input:'main'})
    set('done')
  }
  useSRCommand({id:'echo',title:'echo',async execute({session,agent,rawArgs}){
-   const t=await agent.run({threadId:'main',input:rawArgs})
+   const t=await agent.run({agentId:session.effectiveAgentId,threadId:'main',input:rawArgs})
    await session.setDraft('命令完成 '+t.text)
  }})
  return <div><button onClick={()=>inspect().catch(e=>{console.error(e);set(e.message)})}>inspect</button>
@@ -86,7 +86,7 @@ it('binds component, command, attachments and services to the original session a
     if(String(url).includes('minimax.cn'))return Response.json({base_resp:{status_code:0},data:{audio:'fffb9000'+'00'.repeat(413)}});
     throw Error('unexpected');
   };
-  const {setup,call,enter,frame,requests,errors,model}=await browser(Array(7).fill('ok'),true,undefined,mock);
+  const {setup,call,enter,frame,requests,errors,model}=await browser(Array(7).fill('ok'),undefined,mock);
   const {sessionId,runs,session}=await setup();
   await call('/api-model-configs','POST',imageConfig);
   await call('/api-model-configs','POST',{...imageConfig,providerId:'minimax-cn',modelId:'speech-2.8-hd'});
@@ -109,7 +109,7 @@ it('binds component, command, attachments and services to the original session a
   }).toEqual([4,'completed']);
   expect(model.requests).toHaveLength(7);
   expect(requests.some(r=>r.path.includes('task='))).toBe(false);
-  expect(requests.filter(r=>r.path===runs&&r.method==='POST').map(r=>JSON.parse(r.body!))).toEqual(Array(3).fill({input:'main'}));
+  expect(requests.filter(r=>r.path===runs&&r.method==='POST').map(r=>JSON.parse(r.body!))).toEqual(Array(3).fill({agentId:'narrative',input:'main'}));
   expect(requests.some(r=>r.path===session+'/world/state/update')).toBe(true);
   expect(requests.some(r=>r.path==='/assets/plugins/demo/test/assets/demo.png'&&r.method==='POST')).toBe(true);
   expect(errors).toEqual([]);
@@ -118,7 +118,7 @@ it('delivers both compaction identifiers to real component and command calls',as
   const {setup,call,enter,frame}=await browser(Array(16).fill('ok'));
   const {runs,sessionId}=await setup();
   const path='/agent-definitions/items/narrative',preset=await call(path);
-  const copy=await call(path+'/copy','POST',{definition:{...preset.definition,plugins:{'sillyrealms/world':{enabled:false},[manifest.id]:{enabled:false}}}});
+  const copy=await call(path+'/copy','POST',{definition:{...preset.definition,useWorld:false,plugins:[]}});
   await call('/sessions/'+sessionId,'PATCH',{agentId:copy.definition.id,expectedAgentId:'narrative'});
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':`
     import {useSRAgent,useSRCommand} from '@sillyrealms/sdk';
@@ -126,11 +126,11 @@ it('delivers both compaction identifiers to real component and command calls',as
     export default function Root(){
       const agent=useSRAgent(),[out,set]=useState('');
       function onEvent(e){if(e.event==='run.summarized')set(v=>v+(e.data.entryId===null?'temporary':'saved'))}
-      useSRCommand({id:'test',title:'test',async execute({agent}){await agent.run({input:'b'.repeat(1700)},{onEvent});}});
+      useSRCommand({id:'test',title:'test',async execute({agent}){await agent.run({agentId:'${copy.definition.id}',input:'b'.repeat(1700)},{onEvent});}});
       return <div><button onClick={()=>agent.execute({threadId:'main',agentId:'${copy.definition.id}',input:'b'.repeat(1700)},{onEvent})}>temp</button>
         <output>{out}</output></div>
     }`}));
-  await call(runs,'POST',{input:'a'.repeat(1700)});
+  await call(runs,'POST',{agentId:'narrative',input:'a'.repeat(1700)});
   await enter(sessionId);
   await frame.getByText('temp',{exact:true}).click();
   await frame.locator('output').filter({hasText:'temporary'}).waitFor();
@@ -153,7 +153,7 @@ it('delivers both compaction identifiers to real component and command calls',as
   const {installationRevision}=(await call('/plugins')).items.find((p:{id:string})=>p.id===manifest.id);
   await call('/plugins/'+manifest.id+'/uninstall','POST',{installationRevision,deleteData:false});
   await component.waitFor({state:'hidden'});
-  await expect.poll(async()=>(await call('/sessions/'+sessionId)).runtimeConfig.ui.components
+  await expect.poll(async()=>(await call('/sessions/'+sessionId)).runtimeConfig.ui.slots
     .some((item:{providerId:string})=>item.providerId===manifest.id)).toBe(false);
   expect(await draft.textContent()).toBe('保留这条草稿');
 },30000);
@@ -173,22 +173,22 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
         const all=e=>{
           count('all')(e)
           if(e.data.sessionId&&e.data.sessionId!==sessionId)count('wrong')(e)
-          if(e.provider!=='platform')count('custom')(e)
+          if(e.provider!==null)count('custom')(e)
         }
-        const off=events.subscribe({provider:'demo/quest'},count('removed'))
+        const off=events.subscribe({provider:{providerType:'plugin',providerId:'demo/quest'}},count('removed'))
         off()
-        for(const filter of [[],{events:[]},{provider:null},{provider:''},{events:['a/b']},{events:['bad..name']}]){
+        for(const filter of [[],{events:[]},{provider:'invalid'},{provider:''},{events:['a/b']},{events:['bad..name']}]){
           try{events.subscribe(filter,count('invalid'));count('invalid')()}catch{}
         }
         const release=[
           events.subscribe(all),events.subscribe({},count('empty')),
-          events.subscribe({provider:'platform'},count('platform')),
+          events.subscribe({provider:null},count('platform')),
           events.subscribe(['state.changed'],count('nativeState')),
           events.subscribe(['run.completed'],count('completed')),
           events.subscribe({events:['state.changed']},count('changes')),
-          events.subscribe({provider:'demo/quest'},count('quest')),
-          events.subscribe({provider:'demo/quest',events:['state.changed','state.changed']},count('one')),
-          events.subscribe({provider:'demo/peer',events:['state.changed']},count('peer')),
+          events.subscribe({provider:{providerType:'plugin',providerId:'demo/quest'}},count('quest')),
+          events.subscribe({provider:{providerType:'plugin',providerId:'demo/quest'},events:['state.changed','state.changed']},count('one')),
+          events.subscribe({provider:{providerType:'plugin',providerId:'demo/peer'},events:['state.changed']},count('peer')),
           events.subscribe({events:['trace.changed','session.deleted','image.completed']},count('collision'))
         ]
         set(prev=>({...prev,ready:true}))
@@ -200,10 +200,13 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
   for(const id of ['demo/quest','demo/peer']){
     const names=id==='demo/quest'?['run.completed','run.deleted','session.deleted','trace.changed','image.completed',
       'session.configuration.updated','run.summarizing','state.changed']:['state.changed'];
-    await installZip(call,await pack({specVersion:"0.1",id,name:id,version:'1.0.0',
+    await installZip(call,await pack({specVersion:"0.2",id,name:id,version:'1.0.0',
       runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['RunAccepted']}},
     `({hooks:{async RunAccepted(input,ctx){
-      for(const event of ${JSON.stringify(names)})await ctx.events.emit({event,data:{version:1}})
+      for(const event of ${JSON.stringify(names)}){
+        try {await ctx.events.emit({event,data:{version:1}})}
+        catch(e){if(!['session.deleted','trace.changed'].includes(event))throw e}
+      }
     }}})`));
   }
   const panelOutput=frame.locator('output[data-log]');
@@ -215,26 +218,26 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
   await open(sessionId);
   const reads=()=>requests.filter(r=>r.method==='GET'&&(r.path===session||r.path.startsWith(runs+'/')||r.path.startsWith(session+'/traces'))).length;
   const initial=reads();
-  const job=call(runs,'POST',{input:'first'});
+  const job=call(runs,'POST',{agentId:'narrative',input:'first'});
   try{
-    await expect.poll(log).toMatchObject({one:1,peer:1,quest:8,changes:2,collision:3,custom:9});
+    await expect.poll(log).toMatchObject({one:1,peer:1,quest:6,changes:2,collision:1,custom:7});
     const held=await log();
     expect(held.all).toBe(held.empty);
-    expect(held.all).toBe(held.platform+9);
+    expect(held.all).toBe(held.platform+7);
     for(const key of ['completed','nativeState','wrong','removed','invalid'])expect(held[key]).toBeUndefined();
     expect(await panelOutput.textContent()).toBe('generating');
     expect(reads()).toBe(initial);
   }finally{model.release();}
   await job;
   await expect.poll(log).toMatchObject({completed:1});
-  await call('/sessions/'+other+'/threads/main/runs','POST',{input:'other'});
+  await call('/sessions/'+other+'/threads/main/runs','POST',{agentId:'narrative',input:'other'});
   await call(session+'/world/state/update','POST',{target:{scope:'session'},updates:[{path:'hp',value:4}]});
-  await expect.poll(log).toMatchObject({nativeState:1,changes:3,custom:9,completed:1});
+  await expect.poll(log).toMatchObject({nativeState:1,changes:3,custom:7,completed:1});
   expect((await log()).wrong).toBeUndefined();
   await open(other);
   await open(sessionId);
-  await call(runs,'POST',{input:'after reconnect'});
-  await expect.poll(log).toMatchObject({completed:1,one:1,peer:1,custom:9});
+  await call(runs,'POST',{agentId:'narrative',input:'after reconnect'});
+  await expect.poll(log).toMatchObject({completed:1,one:1,peer:1,custom:7});
   expect(errors).toEqual([]);
 },30000);
 
@@ -264,16 +267,16 @@ it('isolates plugin state.changed and private data from World run fields',async(
   await call('/api-model-configs','POST',textConfig);
   await call('/worlds/import','POST',runCard());
   const {sessionId}=await call('/world-sessions','POST',choice);
-  const view="import {useSRState,useSRSession} from '@sillyrealms/sdk';export default function Widget(){const s=useSRSession(),f=useSRState('money',{scope:'run'});return <button onClick={()=>s.runData.set({runId:f.runId,key:'state',value:{values:{money:0}}})}>cash {f.value}</button>}";
+  const view="import {useSRState,useSRSession} from '@sillyrealms/sdk';export default function Widget(){const s=useSRSession(),f=useSRState('hp',{scope:'session'});return <button onClick={()=>s.runData.set({runId:s.latestRunId,key:'state',value:{values:{hp:0}}})}>hp {f.value}</button>}";
   const code=script.replace('Stop(input,ctx){','async Stop(input,ctx){await ctx.events.emit({event:"state.changed",data:{scope:"run",version:20}});');
   await installZip(call,await pack(manifest,code,{'components/Widget.tsx':view}));
   await enter(sessionId);
-  await frame.getByText('cash 500').click();
+  await frame.getByText('hp 9').click();
   await expect.poll(()=>requests.some(r=>r.path.endsWith('/data/set'))).toBe(true);
-  await call('/sessions/'+sessionId+'/threads/main/runs','POST',{input:'hello'});
+  await call('/sessions/'+sessionId+'/threads/main/runs','POST',{agentId:'narrative',input:'hello'});
   await frame.getByText('Okay',{exact:false}).first().waitFor();
-  await expect.poll(()=>requests.filter(r=>r.path.endsWith('/world/state/query')).length).toBe(2);
-  expect(await frame.getByText('cash 500').count()).toBe(1);
+  await expect.poll(()=>requests.filter(r=>r.path.endsWith('/world/state/query')).length).toBe(1);
+  expect(await frame.getByText('hp 9').count()).toBe(1);
   expect(await frame.getByText('世界状态已更新',{exact:true}).count()).toBe(0);
   expect(errors).toEqual([]);
 },25000);

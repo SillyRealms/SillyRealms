@@ -49,18 +49,55 @@ export function references(components:ComponentDeclaration[],items:SlotDeclarati
   items.forEach((s,i)=>check(s.component,['slots',i,'component']));
   rules.forEach(({replacement:r},i)=>{if(r.type==='component')check(r.component,[ruleKey,i,'replacement','component']);});
 }
-const base={name:text,version:id,components:z.array(component).superRefine(uniqueIds),...contributions};
-export const uiSchema=z.discriminatedUnion('kind',[
-  z.strictObject({...base,kind:z.literal('world'),viewData:z.record(z.string(),z.json()).optional(),style:z.string().optional()}),
-  z.strictObject({...base,kind:z.literal('plugin')}),
-]).superRefine((d,ctx)=>references(d.components,d.slots,d.messageRules,ctx));
-export type UIContribution=z.infer<typeof uiSchema>;
-export type Directory=Readonly<Partial<Record<string,UIContribution>>>;
-export type Key=Readonly<{providerId:string;id:string}>;
-export const keyOf=({providerId,id}:Key)=>JSON.stringify([providerId,id]);
+import {providerRef,providerKey,type ProviderRef} from './plugin.js';
+import type {Selection} from './session.js';
+
+export {providerRef};
+export const uiSchema=providerRef.safeExtend({name:text,version:id,components:z.array(component).superRefine(uniqueIds),
+  ...contributions,style:z.string().optional()}).superRefine((d,ctx)=>references(d.components,d.slots,d.messageRules,ctx));
+export const directory=z.array(uiSchema).refine(rows=>new Set(rows.map(providerKey)).size===rows.length);
+export const directoryReply=z.strictObject({ui:directory,uiErrors:z.array(z.discriminatedUnion('kind',[
+  providerRef.safeExtend({kind:z.literal('style'),code:z.literal('STAGE_STYLE_FAILED')}),
+  providerRef.safeExtend({kind:z.literal('source'),code:z.literal('UI_SOURCE_FAILED')}),
+]))});
+export type DirectoryItem=z.infer<typeof uiSchema>;
+export type UIContribution=DirectoryItem;
+export type Directory=readonly DirectoryItem[];
+export type DirectoryReply={ui:Directory;uiErrors:z.infer<typeof directoryReply>['uiErrors']};
+export type ComponentRequest=ProviderRef & {version:string;components:ComponentDeclaration[]};
+export type ComponentReply=ComponentSource & {version:string;binding:ProviderRef & {token:string}};
+export type Key=ProviderRef & {id:string};
+export type EffectiveUI={slots:(Key & {enabled:boolean})[];messageRules:(Key & {enabled:boolean})[]};
+export const keyOf=({providerType,providerId,id}:Key)=>JSON.stringify([providerType,providerId,id]);
+export const identity=({providerType,providerId}:ProviderRef):ProviderRef=>({providerType,providerId});
+export const indexDirectory=(ui:Directory)=>new Map(ui.map(item=>[providerKey(item),item]));
+
+export function resolveUI(ui:Directory,selection:Selection):EffectiveUI{
+  const disabledSlots=new Set(selection.slots.map(keyOf));
+  const disabledRules=new Set(selection.messageRules.map(keyOf));
+  const slots:EffectiveUI['slots']=[];
+  const rules=new Map<string,EffectiveUI['messageRules'][number]>();
+  for(const item of ui){
+    const ref=identity(item);
+    for(const {id} of item.slots){
+      const key={...ref,id};
+      slots.push({...key,enabled:!disabledSlots.has(keyOf(key))});
+    }
+    for(const {id} of item.messageRules){
+      const key={...ref,id},name=keyOf(key);
+      rules.set(name,{...key,enabled:!disabledRules.has(name)});
+    }
+  }
+  const messageRules:EffectiveUI['messageRules']=[];
+  for(const key of selection.messageRuleOrder){
+    const name=keyOf(key),row=rules.get(name);
+    if(row){messageRules.push(row);rules.delete(name);}
+  }
+  return {slots,messageRules:messageRules.concat([...rules.values()])};
+}
 export function orderedRules(ui:Directory,selected:readonly (Key&{enabled:boolean})[]){
   const rules=new Map<string,MessageRule>();
-  for(const [providerId,d] of Object.entries(ui))for(const r of d?.messageRules??[])rules.set(keyOf({providerId,id:r.id}),r);
+  for(const item of ui)for(const r of item.messageRules)rules.set(keyOf({...identity(item),id:r.id}),r);
   return selected.flatMap(row=>{
     const rule=rules.get(keyOf(row));
     return rule?[{...row,rule}]:[];

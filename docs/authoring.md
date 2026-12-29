@@ -6,17 +6,17 @@
 
 先选定小写的 `publisher/name`。通过 GitHub 发布时，清单 ID 必须等于仓库完整名称的小写形式。例如仓库 `Alice/Memory` 的清单应填写 `alice/memory`。改名或转移后若全名变化，原插件无法继续更新。清单不能声明来源。
 
-开发时可以上传 ZIP 并确认安装，也可以用 `1.0.0-rc.1` 这样的预发布版本。在线交付时，在公开仓库根目录提交清单及所有运行文件。将清单的正式版本设为例如 `1.2.0`，在同一提交创建 `v1.2.0` 并发布为最新正式 GitHub Release，在正文填写更新说明。分享仓库地址即可，无需上传附件。版本规则、限制和缓存行为见[插件交付契约](runtime/plugins.md#公开仓库与版本)。
+开发时可以上传 ZIP 并确认安装，也可以用 `1.0.0-rc.1` 这样的预发布版本。在线交付时，在公开仓库根目录提交清单及所有运行文件。将清单的正式版本设为例如 `1.2.0`，在同一提交创建 `v1.2.0` 并发布为最新正式 GitHub Release，在正文填写更新说明。分享仓库地址即可，无需上传附件。版本规则、限制和启动检查见[插件交付契约](runtime/plugins.md#公开仓库与版本)。
 
 插件卸载时不会执行自定义脚本。用户可保留私有数据，且旧任务可能在新版本安装后完成。请处理跨版本数据格式，详见[卸载与历史数据](runtime/plugins.md#卸载与历史数据)。
 
 ## 最小插件
 
-将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后打开会话，场景按钮出现在正文末尾。
+将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统 Agent 时，无需在叙事预设中添加此插件。
 
 ```json
 {
-  "specVersion": "0.1",
+  "specVersion": "0.2",
   "id": "example/scene",
   "name": "场景",
   "version": "1.0.0",
@@ -27,7 +27,7 @@
 }
 ```
 
-在 components/Scene.tsx 中，按钮按本次点击发起临时推理。这个示例使用发行预设，明确关闭所有工具。运行前在会话里选好模型。
+在 components/Scene.tsx 中，按钮按本次点击发起临时推理，使用用户库的标准叙事预设及其全部配置。运行前打开世界存档并选好模型。
 
 ```tsx
 import {useState} from 'react'
@@ -39,7 +39,7 @@ export default function Scene() {
   async function ask() {
     try {
       const answer = await agent.execute({
-        agentId: 'narrative', input: '用一句话描述当前场景', tools: []
+        agentId: 'narrative', input: '用一句话描述当前场景'
       })
       show(answer.text)
     } catch {
@@ -52,7 +52,7 @@ export default function Scene() {
 
 ## 给插件添加 Skill
 
-可直接参考[报价演示包](../tests/fixtures/extensions/demo/manifest.json)。从仓库根目录运行 `node tests/fixtures/extensions/skill-demo.mjs dist/skill-demo.zip`，将生成的 ZIP 导入插件页，确认「安装或更新预设」。选择 `Demo · Menu` 后输入「两碗米饭多少钱」。报价脚本读取包内价格表，每碗 4 个点数。测试使用受控模型，普通模型自行决定是否调用。
+可直接参考[报价演示包](../tests/fixtures/extensions/demo/manifest.json)。从仓库根目录运行 `node tests/fixtures/extensions/skill-demo.mjs dist/skill-demo.zip`，将生成的 ZIP 导入插件页，确认安装随包定义，手动启用插件。选择 `Demo · Menu` 后输入「两碗米饭多少钱」。报价脚本读取包内价格表，每碗 4 个点数。测试使用受控模型，普通模型自行决定是否调用。
 
 在插件包内新增 `skills/menu-pricing/SKILL.md`。入口不需要写进清单。描述用于模型决定何时读取，正文指导使用已索引的文件。
 
@@ -67,22 +67,20 @@ Run scripts/quote.js with item and count. Check ok before reporting the total.
 
 [脚本源码](../tests/fixtures/extensions/demo/skills/menu-pricing/scripts/quote.js.txt)在 ZIP 内命名为 `scripts/quote.js`。它是带 `run(input, ctx)` 的独立 JS 对象表达式，作者可以用 `@sillyrealms/plugin-sdk` 的 `SkillScript`、`SkillContext` 校验类型。脚本仅能通过 `ctx.resources.readText(path)` 或 `readBytes(path)` 读取本技能的 references 和 assets，后者返回 Base64。报价不会写入库存。持久变更请单独设计业务工具。
 
-[收据技能](../tests/fixtures/extensions/demo/skills/receipt/SKILL.md)设置了 `disable-model-invocation: true`。预设允许时，组件可以用下方调用显式附上主文。空工具列表允许模型阅读已附上的主文。
+[收据技能](../tests/fixtures/extensions/demo/skills/receipt/SKILL.md)设置了 `disable-model-invocation: true`，不会出现在模型可用目录中。报价技能允许自主调用，在 `plugins` 包含 `studio/shop` 的 Agent 中由模型决定是否使用 `read_skill` 和 `run_skill_script`。请求不能直接附加技能或指定工具列表。
 
 ```ts
 await agent.execute({
-  agentId: 'plugin:studio/shop#story',
-  input: 'Write a receipt for two bowls of rice, total 8 credits.',
-  skills: [{provider: 'studio/shop', name: 'receipt'}],
-  tools: []
+  agentId: 'studio/shop#story',
+  input: '两碗米饭多少钱？'
 })
 ```
 
-更多细节见[插件包和权限](runtime/plugins.md#技能文件和执行权限)、[预设](runtime/models-and-presets.md#预设文档)和[执行契约](runtime/session-runtime.md#技能选择与预算)。
+这里使用包内原文。玩家选到的 `plugin:studio/shop#story` 是另一份独立可编辑的用户库副本。详见[技能文件和执行权限](runtime/plugins.md#技能文件和执行权限)、[Agent 定义](runtime/models-and-agents.md#agent-定义)和[执行契约](runtime/session-runtime.md)。
 
 ## 组件与消息规则
 
-新编写的世界卡和预设均使用字符串 `specVersion: "1.0"`。旧版世界卡和整数版本预设无法导入。插件使用字符串协议 `"0.1"`，按本版字段重新打包安装。旧版根组件移到合适的位置。全屏游戏放在 `floating`，复用平台输入框。插件把从脚本返回的声明移到清单，删除只返回声明的脚本及其 runtime。纯文本替换可以省略组件目录。仍有其他能力但不再提供界面时省略 ui。完整声明和依赖通过校验后才发布。
+世界卡和 Agent 定义均使用字符串 `specVersion: "1.1"`，插件清单使用 `"0.2"`。World 和插件直接提供各自的声明。全屏游戏可放在 `floating`，复用平台输入框。纯文本替换可以省略组件目录。纯 UI 插件省略 runtime。完整声明和依赖通过校验后才发布。
 
 世界卡在 `data.ui.slots` 中声明插槽，插件在 `ui.slots` 中声明插槽。两者都只接受 `id`、`name`、`slot`、`component` 四个必填字段。世界卡和插件都用 `messageRules` 声明消息规则。以下是世界卡的 `data.ui` 示例。
 
@@ -109,7 +107,7 @@ await agent.execute({
 | `floating` | 悬浮面板、全屏画面和返回 null 的逻辑组件 |
 | `composer.button` | 输入工具，空间不足时收纳 |
 
-需要在最新一轮结束后提供交互时，可以在 `slots` 中声明 `{"id":"notes","name":"笔记","slot":"story.after","component":"Notes"}`，并在同一来源注册 `Notes`。已声明 `story.after` 的插件和世界卡直接使用附属区。已有会话沿用原组件 ID 和启用状态。
+需要在最新一轮结束后提供交互时，可以在 `slots` 中声明 `{"id":"notes","name":"笔记","slot":"story.after","component":"Notes"}`，并在同一来源注册 `Notes`。已声明 `story.after` 的插件和世界卡直接使用附属区。`Notes` 是组件声明 ID，`notes` 是挂载项 ID。一个组件可以用不同 ID 挂载多次，玩家的启停选择按来源和挂载项独立保存。
 
 平台默认向每个 `story.after` 入口组件传入最新主线轮次的 [StoryAfterProps](runtime/stage.md#叙事附属区)。清单无需添加字段。组件可以忽略所有参数、只解构所需字段，或从 SDK 导入类型。无参数函数可以继续使用。若组件曾检查 props 必须为空，或将全部 props 透传给 DOM，请改为只取所需字段。
 
@@ -128,21 +126,27 @@ export default function Notes({ runId, status, active }: StoryAfterProps) {
 需要随历史回读逐轮展示时，可声明 `{"id":"scene","name":"场景","slot":"story.run.aside","component":"Scene"}`。世界卡和插件使用同一格式。平台默认提供 [StoryRunAsideProps](runtime/stage.md#叙事伴随栏)，无需增加清单字段。只读需要的参数，也可以完全忽略。
 
 ```tsx
-import { useSRState, type StoryRunAsideProps } from '@sillyrealms/sdk'
+import { useEffect, useState } from 'react'
+import { useSRSession, type StoryRunAsideProps } from '@sillyrealms/sdk'
 
-export default function Scene({ runId, active }: StoryRunAsideProps) {
-  return active ? <RecordView runId={runId} /> : null
-}
-
-function RecordView({ runId }: { runId: string }) {
-  const scene = useSRState('scene', { scope: 'run', runId })
-  if (scene.loading) return <small>正在读取…</small>
-  if (scene.error) return <button onClick={() => void scene.refresh()}>重试</button>
-  return <p>{scene.runId === runId && typeof scene.value === 'string' ? scene.value : '本轮没有记录'}</p>
+export default function Scene({ threadId, runId, active }: StoryRunAsideProps) {
+  const {runData} = useSRSession()
+  const [text, show] = useState('')
+  useEffect(() => {
+    if (!active) return
+    let current = true
+    show('正在读取…')
+    runData.get({threadId, runId, key:'scene'}).then(
+      row => { if (current) show(typeof row?.value === 'string' ? row.value : '本轮没有记录') },
+      () => { if (current) show('读取失败') }
+    )
+    return () => { current = false }
+  }, [active, runData, runId, threadId])
+  return active ? <p>{text}</p> : null
 }
 ```
 
-同一个声明可在不同轮次同时挂载。每个实例的 `runId` 固定，显式读取该轮的 `session.runs.get`、`session.runData.get` 或轮次状态。用会话和轮次区分数据，清理过期请求。远离视口时实例会回收，请持久化需要保留的数据。会话常驻命令应放在单实例入口。同一插件或世界卡内，命令 ID 必须唯一。不同来源可复用同一 ID，平台通过来源区分。手动输入匹配多个扩展命令时，玩家从菜单选择来源。无需给命令 ID 加插件前缀。
+同一个声明可在不同轮次同时挂载。每个实例的 `runId` 固定，显式读取该轮的 `session.runs.get`或本来源的 `session.runData.get`。用会话和轮次区分数据，清理过期请求。远离视口时实例会回收，请持久化需要保留的数据。会话常驻命令应放在单实例入口。同一插件或世界卡内，命令 ID 必须唯一。不同来源可复用同一 ID，平台通过来源区分。手动输入匹配多个扩展命令时，玩家从菜单选择来源。无需给命令 ID 加插件前缀。
 
 需要由命令打开组件时，在组件顶层调用 `useSRUI()`，在命令执行时传入本包的 `ui.slots[].id`。例如上面的场景组件使用 `scene`，无需指定容器名或 React 组件名。
 
@@ -165,13 +169,13 @@ export default function SceneCommand() {
 
 可把这个无可见按钮的入口放在 `composer.button`。逐轮组件可能尚未挂载或已随滚动回收，命令和长任务宜由舞台级入口持有。用 `useSRUIState` 共享进度，结果按轮次保存。`story.after` 的入口收起后仍然挂载，可直接注册命令并展开自身。详见[组件主动展开](runtime/stage.md#组件主动展开)。
 
-每个位置按[插件展示顺序](runtime/plugins.md#安装与更新)排列，包内按声明顺序。同一实现可以贡献多次，每次分配独立 ID。插槽和规则各自要求同来源 ID 唯一。消息规则必须填写 `name` 和 `description`。插槽名称、规则名称和规则描述接受非空字符串或含 default 的翻译对象，翻译键限 zh-CN、en、ja。玩家的开关和规则优先级按来源与 ID 保存。改名或移动时保留 ID，换 ID 会作为新项启用。
+每个位置先列世界卡来源，再按[插件展示顺序](runtime/plugins.md#安装与更新)排列，包内按声明顺序。同一实现可以贡献多次，每次分配独立 ID。插槽和规则各自要求同来源 ID 唯一。消息规则必须填写 `name` 和 `description`。插槽名称、规则名称和规则描述接受非空字符串或含 default 的翻译对象，翻译键限 zh-CN、en、ja。玩家的开关和规则优先级按 `providerType`、`providerId` 和挂载项或规则 ID 保存。缺少偏好时默认开启，采用声明顺序。已自定义排序时新规则追加在后，暂时缺席的来源保留偏好。改名或移动时保留 ID，换 ID 会作为新项启用。
 
-规则的 roles 取 user 和 assistant 的非空子集，flags 默认 g，限不重复的 gimsu。替换使用 markdown 或 html 加 text，或 `{"type":"component","component":"Ledger"}`。命中组件收到 message、runId、providerId、ruleId、match、start、end、groups 和 namedGroups。文本支持 `$&`、`$0`、编号组、`$<name>` 和 `$$`。终态正文按[会话规则](runtime/stage.md)匹配。资源以规则来源为准。
+规则的 roles 取 user 和 assistant 的非空子集，flags 默认 g，限不重复的 gimsu。替换使用 markdown 或 html 加 text，或 `{"type":"component","component":"Ledger"}`。命中组件收到 message、runId、providerType、providerId、ruleId、match、start、end、groups 和 namedGroups。文本支持 `$&`、`$0`、编号组、`$<name>` 和 `$$`。终态正文按[会话规则](runtime/stage.md)匹配。资源以规则来源为准。
 
-使用 `<SR.Component component="Ledger" props={{compact:true}} />` 组合本包组件，`SR.Document` 自动使用当前来源。`SR.StoryView` 保留 before、after 和 renderMessage。浮层可以覆盖正文与侧栏，底部留出 `var(--sr-composer-inset)`。使用 `useSRUIState` 共享本来源临时状态。`useSRSession().runtimeConfig.ui` 可读取包括暂时缺席项在内的当前选择。组件自行决定业务行为。监听、计时器、音频等资源在卸载时释放。示例见[行动建议与预测](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)。
+使用 `<SR.Component component="Ledger" props={{compact:true}} />` 组合本包组件，`SR.Document` 自动使用当前来源。`SR.StoryView` 保留 before、after 和 renderMessage。浮层可以覆盖正文与侧栏，底部留出 `var(--sr-composer-inset)`。使用 `useSRUIState` 共享本来源临时状态。`useSRSession().runtimeConfig?.ui` 可读取包括暂时缺席项在内的当前选择。组件自行决定业务行为。监听、计时器、音频等资源在卸载时释放。示例见[行动建议与预测](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)。
 
-通过 `useSRWorld({optional:true})` 获取当前世界信息，`useSRAssets()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRSession().runData`。脚本权限见[插件调用](runtime/plugins.md)。
+通过 `useSRWorld({optional:true})` 获取当前世界信息，包括会话中的安装 ID、玩家角色 ID 和开局 ID。该信息与推理时的 `useWorld` 相互独立。调用 `useSRAssets()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRSession().runData`。脚本权限见[插件调用](runtime/plugins.md)。
 
 ### 访问随包文件与上传文件
 
@@ -179,18 +183,16 @@ export default function SceneCommand() {
 
 | 调用 | 结果 |
 | --- | --- |
-| `assets.get()` | 当前世界和已启用插件的 ID、版本。无世界时 `world` 为 null |
-| `assets.get({ source: 'world' })` | 浏览当前世界包的 `assets/`。每页最多 100 项，用 `nextCursor` 作为下次的 `cursor`，直到返回 null |
-| `assets.get({ source: 'demo/art', uri })` | 按完整插件 ID 查随包文件。指定 `'world'` 则查世界包。缺失返回 null |
+| `assets.get()` | 当前世界和已启用插件的 `{providerType,providerId,version}` 列表。无世界时不含 world 项 |
+| `assets.get({providerType:'world',providerId:world.id})` | 浏览当前世界包的 `assets/`。每页最多 100 项，用 `nextCursor` 作为下次的 `cursor`，直到返回 null |
+| `assets.get({providerType:'plugin',providerId:'demo/art',uri})` | 按完整插件 ID 查随包文件。缺失返回 null |
 | `assets.get({ uri })` | 先查调用方自己的上传，再查自身包 |
-| `assets.read(asset)` | 读取该对象对应的文件，返回 Blob。已知 URI 时也可直接 `assets.read(uri, source)` |
+| `assets.read(asset)` | 读取该对象对应的文件，返回 Blob。已知 URI 时也可直接 `assets.read(uri, {providerType, providerId})` |
 | `assets.write('assets/user/result.png', file)` | 将 Blob 写入调用方自己的上传目录，返回新 Asset。不会修改安装包、资源声明或导出内容 |
 
-单文件查询、文件页中的条目和写入结果都带 `source`、`uri`、`url`、`size`、`mimeType`。用 `asset.url` 直接展示。保存上传结果时只存 `asset.uri`，恢复时省略来源查询。保存随包文件选择时同时记录来源与 URI。来源停用、安装替换、文件覆盖或服务重启后重新查询。请勿外传或持久化带读取凭证的 URL。
+单文件查询、文件页中的条目和写入结果都带 `providerType`、`providerId`、`uri`、`url`、`size`、`mimeType`。用 `asset.url` 直接展示。保存上传结果时只存 `asset.uri`，恢复时省略来源查询。保存随包文件选择时同时记录来源与 URI。来源停用、安装替换、文件覆盖或服务重启后重新查询。请勿外传或持久化带读取凭证的 URL。
 
 文件路径接受 `assets/…` 和 `sr-asset://assets/…`。外部 HTTP(S) 地址由组件直接展示。读取文本可用 `await blob.text()`，整读上限 100,000,000 字节。上传仍需通过服务端内容检查。世界介绍页与插件设置页只支持 `assets.get({ uri })` 展示自身文件。
-
-SDK 0.2 已移除旧的同步 URL Hook。原先依赖写入返回字符串的组件应改取 `result.uri`。
 
 ### 按角色选择世界资源
 
@@ -227,18 +229,18 @@ export default function Portrait() {
   const [url, setUrl] = useState<string>()
   useEffect(() => {
     setUrl(undefined)
-    if (!uri) return
+    if (!world || !uri) return
     if (/^https?:\/\//i.test(uri)) {
       setUrl(uri)
       return
     }
     let active = true
-    assets.get({ source: 'world', uri }).then(
+    assets.get({providerType:'world', providerId:world.id, uri}).then(
       asset => { if (active) setUrl(asset?.url) },
       () => { if (active) setUrl(undefined) }
     )
     return () => { active = false }
-  }, [assets, uri])
+  }, [assets, uri, world])
   return url ? <img src={url} alt="爱丽丝微笑" /> : null
 }
 ```
@@ -288,41 +290,40 @@ async function removeLastPrivateTurn() {
 
 ## 数据与时机
 
-- 使用组件 SDK 的 useSRSession 订阅 run.completed。按 Thread 判断是否处理。独立分析用 execute，目标正式对话用 run，字面模型请求用 complete。订阅随组件卸载释放。订阅只跟随页面生命周期，页面退出后仍需处理的结果可交给服务端[完成 Hook](runtime/plugins.md#完成事件-hook)。
-- 同一个插件至多一个 Provider，以插件 ID 选取。variables 提供结构化值。context 返回数组，每项必填 key、title、content、retention，可选 detail 和 dedup。平台填写来源 ID 和模型消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。工具按预设选择，工具正文保持原文。
-- 模板变量和主动上下文开关各自独立。变量阶段可暂存本轮 RunData。成功操作随正式受理提交，后续变量异常或上下文失败都不丢失这些操作。上下文在其上覆盖或删除，只有通过接纳的修改才生效。临时调用仅可读历史。
-- 在当前清单的 `runtime.hooks` 声明 `"run.completed"`，导出 `hooks['run.completed']`。仅预设和调用共同选中的来源在叙事成功后进入后台。所有插件 Hook 都能读写 PluginData，正式执行的 Hook 可读写原轮 RunData，详见[数据读写](runtime/plugins.md#hook-中的数据读写)。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction: '判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。回调不会阻塞玩家输入。
-- 业务结果可用 runData 存到已存在的 Run。世界状态走 useSRStateAPI，插件私有数据按插件 ID 组织。三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
-- [插件清单与脚本](runtime/plugins.md) · [世界提供者](runtime/world-provider.md) · [组件与命令](runtime/stage.md) · [作者测试包](../tests/fixtures/extensions/index.ts) · [行动建议](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)
+- 使用组件 SDK 的 `useSRSession()` 订阅 run.completed，并按 threadId 判断是否处理。正式 `agent.run` 和临时 `agent.execute` 均须显式传 agentId。发送主线消息可先读取并检查 `session.effectiveAgentId`。字面模型请求用 complete。订阅随组件卸载释放，页面退出后仍需处理的结果可交给[完成 Hook](runtime/plugins.md#完成事件-hook)。
+- 服务端脚本按需要在清单 `runtime` 声明 variables、dynamicContext、tools、hooks，导出同名实现。`variables` 提供结构化值，明确引用时才读取。`dynamicContext` 返回数组，每项含 key、title、content、retention，可选 detail 和 dedup。平台填写来源和消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。
+- 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。临时调用只可读历史轮次。
+- 在 `runtime.hooks` 声明 `"run.completed"` 并导出 `hooks['run.completed']`。事件按订阅和开关投递，无须加入 Agent 的插件列表。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction:'判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。
+- 业务结果可用 runData 存到已有轮次。世界 global 和 session 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
+- [插件清单与脚本](runtime/plugins.md) · [世界能力](runtime/world-capabilities.md) · [组件与命令](runtime/stage.md) · [作者测试包](../tests/fixtures/extensions/index.ts) · [行动建议](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)
 
 ## 世界卡轮次状态
 
-在 1.0 卡片的 `data.state.run` 中按显示顺序定义字段。以下是卡片片段，保留原卡中的角色、开场白、发布信息等必填内容。
+在 `data.state.run` 中按显示顺序定义开局字段。`opening.state.run` 按字段 ID 覆盖该开局的值。以下是世界卡片段，仍需保留完整作品的其他必填内容。
 
 ```json
 {
-  "specVersion": "1.0",
+  "specVersion": "1.1",
   "data": {
     "state": {
       "run": [
-        {"id":"stallId","type":"string","value":"001","description":"当前摊位编号，保留前导零","rules":{"stallId":"到达新摊位后更新，计划前往时不改。"}},
-        {"id":"money","type":"number","value":500,"min":0,"max":10000,"description":"{{user.name}}可支配的现金，单位为元","rules":{"money":"实际付款或收款后按成交额结算一次。"}},
-        {"id":"marketClosed","type":"boolean","value":true,"description":"集市是否已收市","rules":{"marketClosed":"确认开市后设为 false。"}},
-        {"id":"bag","type":"json","value":{"items":[{"name":"番茄","count":0}]},"description":"玩家背包","rules":{"bag.items":"出现新品种时替换整个列表。","bag.items[].count":"按实际交付的数量更新对应物品。"}}
+        {"id":"gold","type":"number","value":100,"min":0,"description":"{{user.name}}的金币"},
+        {"id":"energy","type":"number","value":10,"description":"体力"}
       ]
-    }
+    },
+    "openings": [
+      {"id":"poor","name":"贫穷开局","content":"你身无分文。","state":{"run":{"gold":0}}}
+    ]
   }
 }
 ```
 
-`value` 是开局值。字段 ID 在各自作用域内唯一。只有 number 可设 min 和 max。说明与规则可用 `{{user.name}}`。规则中的 `[]` 指数组各项，实际编辑用 `bag.items[0].count`。增删数组项应替换整个数组。类型和范围由服务端校验，成交条件等自然语言规则由模型判断，作者应实测规则是否准确。
+此开局在建档事务中向开局轮次的通用 RunData 写入 gold 为 0、energy 为 10。只覆盖值，保留字段类型、范围和规则。未定义轮次字段时不写入。已有存档重开或更换 Agent 不会重复初始化。全局和会话作用域仍分别在安装与建档时初始化。
 
-主线预设启用「世界引擎」的上下文且字段非空时，叙事模型会收到起始状态。正式叙事成功后，世界引擎最多追加一次可能计费的模型请求。玩家可立即继续。若购买完成后余额从 500 变为 400、番茄从 0 变为 10，两项同时刷新。若下一轮在结算前开始，会继承当时的 500 和 0。迟到结果只改原轮，不补算。无须自动结算时省略 run 或使用空数组。
-
-参见[升级限制](runtime/world.md#升级与换卡)、[轮次接口](runtime/server.md#轮次状态接口)和[组件编辑示例](runtime/stage.md#响应式轮次状态)。
+Agent 开启世界能力后，在指令、角色或世界书正文显式写 `<%- yaml(world.state.run) %>` 才会把值渲染进相应正文。它与 `world.state.global` 和 `world.state.session` 一样返回字段列表，按当前会话与当前对话读取最近一次实际保存的值。无保存值的轮次会跳过，模板不能指定 runId。平台不逐轮复制、自动结算或注入状态，也没有轮次状态编辑 SDK。
 
 ## 工具名称
 
-清单、脚本、请求白名单、工具 Hook 以及预设例外都使用原名。`alice/memory` 的 `search` 在提示词中写作 `search_alice_memory`，`bob/wiki` 的同名工具为 `search_bob_wiki`。模型可以不调用已提供的工具。
+清单、脚本和工具 Hook 使用原名。模型声明会消歧。`alice/memory` 的 `search` 通常为 `search_alice_memory`，`bob/wiki` 的同名工具为 `search_bob_wiki`。模型可自行决定是否调用。
 
-普通名称按工具名和来源 ID 拼接，斜杠变为下划线。例如世界来源的 `read_materials` 对模型声明为 `read_materials_sillyrealms_world`。模板用 `providers['sillyrealms/world'].user.name` 取角色名。有歧义、带不支持字符或过长的名称使用可读前缀、`__sr_` 和原始二元组摘要，总长至多 64 个 ASCII 字符。需要在指令中点名时按模型声明核对，平台不会改写自由文本。结果按原助手消息配对，停用、更新和重启均不改历史名称。
+技能内置工具沿用 `read_skill` 和 `run_skill_script`。世界工具 `read_materials` 只在存在可读资料时提供。World 工具、有歧义或过长的插件工具使用可读前缀、`__sr_` 及结构化身份摘要，总长至多 64 个 ASCII 字符。需要在指令中点名时按模型声明核对，平台不会改写自由文本。模板用 `<%- world.user.name %>` 读取玩家名。结果按原助手消息配对，停用、更新和重启均不改历史名称。

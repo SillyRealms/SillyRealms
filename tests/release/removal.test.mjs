@@ -8,9 +8,9 @@ const {config}=ts.readConfigFile(resolve(server,'tsconfig.json'),ts.sys.readFile
 const {options}=ts.parseJsonConfigFileContent(config,ts.sys,server);
 const groups=[
   ['agent',['platform/agent'],['platform/threads','platform/sessions','platform/session-runtime','world','platform/plugins']],
-  ['session',['platform/session-runtime','platform/threads','platform/sessions'],['world','world-provider','platform/plugins','platform/plugin-runtime']],
-  ['world',['world/sessions','world/state','world/read'],['world-provider','platform/session-runtime','platform/plugins']],
-  ['plugin',['platform/plugin-runtime','platform/session-runtime','platform/plugins'],['world','world-provider']],
+  ['session',['platform/session-runtime','platform/threads','platform/sessions'],['world','platform/plugins','platform/plugin-runtime']],
+  ['world',['world/sessions','world/state','world/read','world/capabilities'],['platform/session-runtime','platform/plugins']],
+  ['plugin',['platform/plugin-runtime','platform/session-runtime','platform/plugins'],['world']],
 ];
 for(const [name,entries,forbidden] of groups)test('build independent '+name+' closure',()=>{
   const roots=entries.map(path=>resolve(server,'src',path,'index.ts'));

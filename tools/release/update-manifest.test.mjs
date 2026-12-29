@@ -28,8 +28,8 @@ for(const beta of [true,false]){
     const {manifest,signature}=await signDraft(input);
     assert(verify('sha256',Buffer.from(manifest),publicKey,Buffer.from(signature,'base64')));
     assert.equal(JSON.parse(manifest).targets.length,assets.length);
-    assert.equal(JSON.parse(manifest).minSchema,8);
-    assert.equal(JSON.parse(manifest).maxSchema,8);
+    assert.equal(JSON.parse(manifest).minSchema,9);
+    assert.equal(JSON.parse(manifest).maxSchema,9);
     await assert.rejects(signDraft({...input,release:{...release,draft:false}}));
     await assert.rejects(signDraft({...input,release:{...release,assets:[]}}));
     const names=assets.map(asset=>asset.name);

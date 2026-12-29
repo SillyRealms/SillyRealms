@@ -1,6 +1,7 @@
 import { maxOutputBytes } from './compiler.mjs';
 import { Worker } from 'node:worker_threads';
-export interface Missing { nodeId:string; variable:string; missingAt:string; line:number; column:number; bodyId?:string }
+export interface Read { nodeId:string; variable:string; line:number; column:number; bodyId?:string }
+export interface Missing extends Read { missingAt:string }
 class TemplateError extends Error {
   constructor(readonly code: string, detail?:string) { super([code,detail].filter(Boolean).join(' ')); }
 }
@@ -51,7 +52,7 @@ function createWorker() {
   return worker;
 }
 
-async function dispatch(input: RenderInput, signal?: AbortSignal, onMissing?: (issue: Missing) => void): Promise<string[]> {
+async function dispatch(input: RenderInput, signal?: AbortSignal, onMissing?: (issue: Missing) => void, onRead?: (read: Read) => void): Promise<string[]> {
   const worker = idle ?? createWorker();
   idle = undefined;
   worker.ref();
@@ -74,22 +75,30 @@ async function dispatch(input: RenderInput, signal?: AbortSignal, onMissing?: (i
       finish(false);
       reject(new TemplateError('RUN_STOPPED'));
     }
-    function receive(message: { error?: string; output?: string[]; issues?: Missing[] }) {
+    function receive(message: { error?: string; output?: string[]; issues?: Missing[]; reads?: Read[] }) {
+      try {
+        message.reads?.forEach(read=>onRead?.(read));
+        message.issues?.forEach(issue=>onMissing?.(issue));
+      } catch (error) {
+        finish(!!message.output);
+        reject(error);
+        return;
+      }
       if (!message.output || message.output.length !== input.nodes.length) {
         fail(new Error(message.error ?? '模板节点输出数量无效'));
         return;
       }
       finish(true);
-      try { message.issues?.forEach(issue=>onMissing?.(issue)); resolve(message.output); } catch (error) { reject(error); }
+      resolve(message.output);
     }
     const timer = setTimeout(() => fail(new Error('模板执行超时')), 5000);
     worker.once('error', fail).once('exit', exit).once('message', receive);
     signal?.addEventListener('abort', stop, { once: true });
-    try { worker.postMessage(input); } catch (error) { fail(error as Error); }
+    try { worker.postMessage({...input, observe:!!onRead}); } catch (error) { fail(error as Error); }
   });
 }
 
-export async function renderTemplates(input: RenderInput, signal?: AbortSignal, onMissing?: (issue: Missing) => void): Promise<string[]> {
+export async function renderTemplates(input: RenderInput, signal?: AbortSignal, onMissing?: (issue: Missing) => void, onRead?: (read: Read) => void): Promise<string[]> {
   for (const { path } of input.bodies) {
     if (path.length < 2 || typeof path[0] !== 'string' || typeof path.at(-1) !== 'string' ||
       path.some(key => typeof key === 'string'
@@ -107,6 +116,6 @@ export async function renderTemplates(input: RenderInput, signal?: AbortSignal, 
   await acquire(signal);
   try {
     if (signal?.aborted) throw new TemplateError('RUN_STOPPED');
-    return await dispatch(input, signal, onMissing);
+    return await dispatch(input, signal, onMissing, onRead);
   } finally { release(); }
 }

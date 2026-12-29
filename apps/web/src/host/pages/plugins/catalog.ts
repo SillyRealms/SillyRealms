@@ -1,19 +1,11 @@
-import type {PluginManifest,PluginSource,PluginTranslations} from '../../client/plugins.js';
+import type {PluginManifest} from '../../client/plugins.js';
 import type { AppLocale } from '../../../ui/locale.js';
-export type PluginItem = {
-  id: string;
-  name?: string;
-  version?: string;
-  description?: string|undefined;
-  translations?: PluginTranslations;
-  source: PluginSource;
-  installationRevision?:string;
-
-  github?:{repository:string;commit:string;version?:string;issue?:string;
-    status?:'available'|'anomaly'|'incompatible'|'current'};
-  enabled: boolean;
-  error?: string;
-  manifest?: PluginManifest | null;
+export type PluginItem = import('../../client/plugins.js').InstalledPlugin & {
+  version?:string;
+  description?:string|undefined;
+  github?:{repository:string;commit:string};
+  upgrade?:{version:string;notes?:string};
+  manifest?:PluginManifest|null;
 };
 
 export function pluginDisplayText(plugin: PluginItem, locale: AppLocale) {

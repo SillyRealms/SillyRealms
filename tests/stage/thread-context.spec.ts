@@ -2,8 +2,8 @@ import {expect,it} from 'vitest';
 import {response} from '../fixtures/model-server.js';
 import {browser,bundle} from '../fixtures/browser.js';
 import {textConfig} from '../fixtures/model-credentials.js';
-import {narrative} from '../fixtures/world-provider/narrative.js';
-import {installZip,manifest,pack,script} from '../fixtures/plugins/index.js';
+import {narrative} from '../fixtures/world-capabilities/narrative.js';
+import {installZip,manifest,pack,script,noHooks} from '../fixtures/plugins/index.js';
 
 it.each(['warm-white','neutral-gray'])('browses effective injections by thread in %s',async theme=>{
   const {page,frame,call,setup,enter,requests,errors,model}=await browser(['ok']);
@@ -11,7 +11,7 @@ it.each(['warm-white','neutral-gray'])('browses effective injections by thread i
   const {session,sessionId,runs}=await setup();
   const source=script.replace("title:'Example'","title:'帝国历史'").replace("detail:'example'","detail:'帝国、王城、皇室'")
     .replace("'data-'+scope.input","'王城建在两条河流的交汇处。<b>古城</b>'.repeat(30)");
-  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${source}.provider})`));
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:undefined}},noHooks(source)));
   await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'first'});
   await call(session+'/threads','POST',{id:'side/a'});
   await enter(sessionId);
@@ -55,27 +55,27 @@ it.each(['warm-white','neutral-gray'])('browses effective injections by thread i
   expect(errors).toEqual([]);
 });
 
-it('labels world injections with the localized plugin name independently of the world card',async()=>{
+it('labels world injections by the active world installation without a plugin identity',async()=>{
   const {frame,call,enter,errors}=await browser(['ok','unchanged']);
   const path='/agent-definitions/items/narrative';
   await call(path,'PUT',{definition:narrative,expectedRevision:(await call(path)).revision});
   await call('/api-model-configs','POST',textConfig);
-  const {id:worldId}=await call('/worlds/import','POST',await bundle('inn'));
-  const {sessionId}=await call('/world-sessions','POST',{worldId,openingId:'morning-service',userCharacterId:'keeper'});
+  const {id:worldId,revision:expectedRevision}=await call('/worlds/import','POST',await bundle('inn'));
+  const {sessionId}=await call('/world-sessions','POST',{worldId,expectedRevision,openingId:'morning-service',userCharacterId:'keeper'});
   const main='/sessions/'+sessionId+'/threads/main';
-  await call(main+'/runs','POST',{input:'谈起武学'});
+  await call(main+'/runs','POST',{agentId:'narrative',input:'谈起武学'});
   await enter(sessionId);
   const draft=frame.getByLabel('输入消息');
   await draft.fill('/context');
   await draft.press('Enter');
   const dialog=frame.getByRole('dialog',{name:'上下文',exact:true});
-  await dialog.getByRole('button',{name:/^世界引擎/}).waitFor();
-  expect(await dialog.innerText()).not.toContain('小饭馆');
+  await dialog.getByRole('button',{name:/^小饭馆/}).waitFor();
   const {items}=await call(main+'/contexts');
-  expect(items).toMatchObject([{providerId:'sillyrealms/world',key:'lorebook:martial-world'}]);
-  for(const [locale,name] of [['en','World Engine'],['ja','ワールドエンジン']]){
+  const provider={providerType:'world',providerId:worldId};
+  expect(items).toMatchObject([{provider,key:'lorebook:martial-world'}]);
+  for(const locale of ['en','ja']){
     await call('/app-settings','PATCH',{locale});
-    expect(await call(main+'/contexts')).toMatchObject({items,providerNames:{'sillyrealms/world':name}});
+    expect(await call(main+'/contexts')).toMatchObject({items,providerNames:[{...provider,name:'小饭馆'}]});
   }
   expect(errors).toEqual([]);
 },30000);
@@ -84,7 +84,7 @@ it('refreshes the open dialog on admission and expires the selection on deletion
   const reply=response('done');
   const {page,frame,call,setup,enter,errors}=await browser([reply]);
   const {sessionId,runs}=await setup();
-  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${script}.provider})`));
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:undefined}},noHooks(script)));
   await enter(sessionId);
   const draft=frame.getByLabel('输入消息');
   await draft.fill('/context');
@@ -117,7 +117,7 @@ it('refreshes the open dialog on admission and expires the selection on deletion
 it('paginates thread IDs and cancels obsolete reads when switching back to main',async()=>{
   const {page,frame,call,setup,enter,errors,requests}=await browser(['ok']);
   const {session,sessionId,runs}=await setup();
-  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${script}.provider})`));
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:undefined}},noHooks(script)));
   await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'main-only'});
   for(let i=0;i<101;i++)await call(session+'/threads','POST',{id:'a'+i});
   await enter(sessionId);

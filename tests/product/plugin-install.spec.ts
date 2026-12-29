@@ -27,7 +27,7 @@ async function checkReview(dialog:Locator,source:'local'|'github',incoming:strin
 it('opens the GitHub review before publication, preserves the selected target, and confirms an upgrade',async()=>{
   const {state,url,requests}=releases('sillyrealms/vn');
   state.fullName='SillyRealms/VN';
-  const {page,webOrigin,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,webOrigin,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await page.goto(webOrigin+'/#/plugins');
   const initial=(await call('/plugins')).items.length;
   const dialog=page.getByRole('dialog');
@@ -46,7 +46,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
   };
   const review=async(installed?:string)=>{
     expect(await dialog.locator('dt').allTextContents()).toEqual([
-      ...installed?['当前版本']:[],'版本','能力','说明',
+      ...installed?['当前版本']:[],'版本','插件能力','说明',
     ]);
     await checkReview(dialog,'github',state.version,installed);
     await dialog.getByText('免责声明',{exact:true}).waitFor();
@@ -95,6 +95,9 @@ it('opens the GitHub review before publication, preserves the selected target, a
   await shot('retry');
   const network=requests.length;
   await dialog.getByRole('button',{name:'确认安装'}).click();
+  // A preinstalled plugin already has an uninstall button. Wait for this installation's own detail.
+  await page.waitForURL(webOrigin+'/#/plugins/'+state.id);
+  await dialog.waitFor({state:'detached'});
   const uninstall=page.getByRole('button',{name:'卸载插件',exact:true});
   const update=page.getByRole('button',{name:'更新到 v1.1.0',exact:true});
   const reinstall=page.getByRole('button',{name:'重新安装',exact:true});
@@ -111,7 +114,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
   // Simulate the cached startup notification. The update itself uses the real bound installer.
   const catalog=await call('/plugins');
   const installed=catalog.items.find((item:{id:string})=>item.id===state.id);
-  Object.assign(installed.github,{status:'available',version:state.version});
+  installed.upgrade={version:state.version};
   await page.route('**/api/v1/plugins',route=>route.fulfill({json:{success:true,data:catalog}}),{times:1});
   await page.reload();
   await update.waitFor();
@@ -157,12 +160,12 @@ it('opens the GitHub review before publication, preserves the selected target, a
   };
   await upload('0.9.0-beta.1');
   await dialog.getByRole('button',{name:'确认换源覆盖'}).waitFor();
-  expect(await dialog.locator('dt').allTextContents()).toEqual(['当前版本','版本','能力']);
+  expect(await dialog.locator('dt').allTextContents()).toEqual(['当前版本','版本','插件能力']);
   await checkReview(dialog,'local','0.9.0-beta.1','1.0.0');
   expect(await dialog.getByText('memory.zip').count()).toBe(0);
   expect(await dialog.getByText(/SillyRealms\/VN/).count()).toBe(0);
   expect(await dialog.locator('[data-source=github]').count()).toBe(0);
-  expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['模板变量','上下文','工具','Hook']);
+  expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['模板变量','动态上下文','工具','Hook']);
   expect(await dialog.getByText(/新增能力|移除的能力|设置页|note|Stop/).count()).toBe(0);
   await shot('replace');
   await dialog.getByRole('button',{name:'确认换源覆盖'}).click();
@@ -195,7 +198,7 @@ it('shows only the highlighted disclaimer for completion hooks',async()=>{
   await dialog.locator('input[type=file]').setInputFiles({name:'events.zip',mimeType:'application/zip',buffer});
   await dialog.getByRole('button',{name:'下一步'}).click();
   await dialog.getByText('免责声明',{exact:true}).waitFor();
-  expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','能力']);
+  expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','插件能力']);
   expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['Hook']);
   expect(await dialog.locator('section p').allTextContents().then(rows=>rows.map(row=>row.trim()))).toEqual([
     '第三方插件可能存在安全隐患及不可预期的副作用，包括但不限于数据泄露、数据损坏及额外的模型调用费用。',
@@ -204,9 +207,9 @@ it('shows only the highlighted disclaimer for completion hooks',async()=>{
 },20000);
 
 it('shows only a header action for a compatible upgrade and waits for the user before fetching details',async()=>{
-  const {page,webOrigin,errors,requests}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,webOrigin,errors,requests}=await browser([],resolve('apps/server/dist/bootstrap'));
   const row={id:'demo/memory',name:'Memory',source:'github',enabled:true,version:'1.2.0',
-    github:{repository:'demo/memory',commit:'a'.repeat(40),version:'1.3.0',checkedAt:Date.now(),status:'available'}};
+    github:{repository:'demo/memory',commit:'a'.repeat(40)},upgrade:{version:'1.3.0'}};
   await page.route('**/api/v1/plugins/updates',route=>route.fulfill({contentType:'text/event-stream',
     body:'event: updates\ndata: {"count":1}\n\n'}));
   await page.route('**/api/v1/plugins',route=>route.fulfill({json:{success:true,data:{items:[row]}}}));
@@ -220,13 +223,11 @@ it('shows only a header action for a compatible upgrade and waits for the user b
   expect(await page.locator('dt').allTextContents()).toEqual(['发布者','版本','GitHub 仓库','启用插件']);
   expect(await page.getByRole('dialog').count()).toBe(0);
   if(process.env.SR_INSTALL_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_INSTALL_SHOTS+'/update.png'});
-  for(const status of ['current','incompatible','anomaly']){
-    row.github.status=status;
-    await page.reload();
-    await page.getByRole('button',{name:'卸载插件'}).waitFor();
-    expect(await badge.count()).toBe(0);
-    expect(await page.getByText(/上次检查|正式发行|更新说明|已是最新/).count()).toBe(0);
-  }
+  Reflect.deleteProperty(row,'upgrade');
+  await page.reload();
+  await page.getByRole('button',{name:'卸载插件'}).waitFor();
+  expect(await badge.count()).toBe(0);
+  expect(await page.getByText(/上次检查|正式发行|更新说明|已是最新/).count()).toBe(0);
   expect(requests.filter(r=>r.path.startsWith('/plugins/'+row.id+'/'))).toEqual([]);
   expect(errors).toEqual([]);
 },30000);
@@ -235,13 +236,13 @@ it.each([
   {locale:'en',width:390,theme:'neutral-gray',install:'Install plugin',zip:'Local ZIP',next:'Next'},
   {locale:'ja',width:340,theme:'warm-white',install:'プラグインをインストール',zip:'ローカル ZIP',next:'次へ'},
 ])('keeps the version action and installer usable at $width px in $locale',async({locale,width,theme,install,zip,next})=>{
-  const {page,webOrigin,call,requests,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,webOrigin,call,requests,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await call('/app-settings','PATCH',{locale});
   await page.setViewportSize({width,height:800});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const id='owner/'+('a'.repeat(85));
   const plugin={id,name:'Memory'.repeat(32),source:'github',enabled:false,version:'1.2.0',
-    github:{repository:id,commit:'a'.repeat(40),version:'1.3.0',checkedAt:Date.now(),status:'available'}};
+    github:{repository:id,commit:'a'.repeat(40)},upgrade:{version:'1.3.0'}};
   await page.route('**/api/v1/plugins',route=>route.fulfill({json:{success:true,data:{items:[plugin]}}}));
   await page.goto(webOrigin+'/#/plugins');
   await page.locator('[data-plugin-list] a').click();
@@ -286,7 +287,7 @@ it.each([
 },30000);
 
 it('keeps removal available for a GitHub installation without a valid repository binding',async()=>{
-  const {page,webOrigin,errors,requests}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,webOrigin,errors,requests}=await browser([],resolve('apps/server/dist/bootstrap'));
   const plugin={id:'demo/legacy',source:'github',version:'1.0.0',enabled:true,installationRevision:'6ad10714-8454-4e7a-8009-c64e90a4ec26',
     error:'GITHUB_PLUGIN_ID_MISMATCH',instanceId:null,manifest:null};
   await page.route('**/api/v1/plugins',route=>route.fulfill({json:{success:true,data:{items:[plugin]}}}));

@@ -6,7 +6,7 @@ import type {Group} from '../context/history.js';
 import type {RunRecorder,AssistantSnapshot,ToolRecord} from '../history.js';
 import type {Notify} from '../hooks.js';
 import {textOf,type Assistant,type DeltaObserver,type ToolMessage,type Reply,type Diagnostic} from '../model.js';
-import type {Scope} from '../provider.js';
+import type {Scope} from '../capabilities.js';
 import {invokeTool,type Result} from '../tools/result.js';
 import type {Binding} from '../tools/select.js';
 import {type JsonObject} from '../values.js';
@@ -173,7 +173,7 @@ export async function drive({trace,scope,tools,requests,plan,record,notify,diagn
       const ref=calls[order]!.binding.ref;
       const result=results.get(toolCallId);
       if(!result&&trace){
-        const node=trace.begin('tool',{name:ref.provider+'.'+ref.name});
+        const node=trace.begin('tool',{name:('builtin' in ref?'builtin':ref.providerId)+'.'+ref.name});
         const assistant=batch.messages[0];
         const call=assistant?.role==='assistant'?assistant.content.find(block=>block.type==='toolCall'&&block.id===toolCallId):undefined;
         node.put('input',{toolCallId,toolRef:ref,arguments:call?.type==='toolCall'?call.arguments:undefined});

@@ -7,7 +7,7 @@ it.each([
   {locale:'en',title:'Software licenses and notices',width:390,id:'neutral-gray'},
   {locale:'ja',title:'ソフトウェアライセンスと表記',width:340,id:'warm-white'},
 ])('shows the community license and bundled notices on demand in $locale',async({locale,title,width,id})=>{
-  const {page,call,webOrigin,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,call,webOrigin,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await call('/app-settings','PATCH',{locale});
   await page.setViewportSize({width,height:820});
   await page.addInitScript(theme=>localStorage.setItem('sr:appearance',JSON.stringify({id:theme})),id);

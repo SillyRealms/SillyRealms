@@ -11,7 +11,7 @@ it.each([
   {locale:'en',width:390,theme:'neutral-gray',remove:'Delete model configuration',confirm:'Delete and unlink',defaultLabel:'App settings · Default text model'},
   {locale:'ja',width:340,theme:'warm-white',remove:'モデル設定を削除',confirm:'参照を解除して削除',defaultLabel:'アプリ設定 · 既定のテキストモデル'},
 ])('shows the default and session titles on the first click, deletes on the second in $locale',async({locale,width,theme,remove,confirm,defaultLabel})=>{
-  const {page,call,setup,requests,errors,webOrigin}=await browser([],true,dist);
+  const {page,call,setup,requests,errors,webOrigin}=await browser([],dist);
   await call('/app-settings','PATCH',{locale});
   const {session,modelConfigId}=await setup();
   await call('/world-sessions','POST',{...choice,title:'A second session'});
@@ -38,7 +38,7 @@ it.each([
 },25000);
 
 it('refreshes a stale preview and lets the user expand the full list or cancel',async()=>{
-  const {page,call,setup,webOrigin,errors}=await browser([],true,dist);
+  const {page,call,setup,webOrigin,errors}=await browser([],dist);
   const {modelConfigId}=await setup();
   for(let i=1;i<=5;i++)await call('/world-sessions','POST',{...choice,title:'会话 '+i});
   await page.goto(webOrigin+'/#/models/'+modelConfigId);
@@ -60,7 +60,7 @@ it('refreshes a stale preview and lets the user expand the full list or cancel',
 },25000);
 
 it('prevents deletion when the preview fails, retries and offers a simple confirmation without references',async()=>{
-  const {page,call,setup,webOrigin,errors}=await browser([],true,dist);
+  const {page,call,setup,webOrigin,errors}=await browser([],dist);
   await setup();
   const {id}=await call('/api-model-configs','POST',{...textConfig,name:'Extra'});
   const path='/api-model-configs/'+id;
@@ -82,7 +82,7 @@ it('prevents deletion when the preview fails, retries and offers a simple confir
 },25000);
 
 it('clears the live model picker and keeps the draft, applying the new default only on re-entry',async()=>{
-  const {page,setup,enter,frame,webOrigin,requests,errors,call}=await browser([],true,dist);
+  const {page,setup,enter,frame,webOrigin,requests,errors,call}=await browser([],dist);
   const {sessionId,session,modelConfigId}=await setup();
   const other=await call('/api-model-configs','POST',{...textConfig,name:'Next'});
   await call('/app-settings','PATCH',{defaultApiModelConfigId:other.id});
@@ -107,13 +107,13 @@ it('clears the live model picker and keeps the draft, applying the new default o
   await page.reload();
   await expect.poll(()=>picker.getAttribute('data-connection')).toBe(other.id);
   expect(await input.textContent()).toBe('未发送的内容');
-  expect(requests.filter(r=>r.path===session&&r.method==='PATCH')).toHaveLength(0);
-  expect(requests.filter(r=>r.path===session+'/ui/prepare')).toHaveLength(2);
+  expect(requests.filter(r=>r.path===session&&r.method==='PATCH').map(r=>JSON.parse(r.body!))).toEqual([{onlyIfModelUnset:true}]);
+  expect(requests.filter(r=>r.path===session+'/ui')).toHaveLength(2);
   expect(errors).toEqual([]);
 },25000);
 
 it('shows a default-only reference and distinguishes failed credential cleanup from a failed deletion',async()=>{
-  const {page,call,webOrigin,options}=await browser([],true,dist);
+  const {page,call,webOrigin,options}=await browser([],dist);
   const {id}=await call('/api-model-configs','POST',textConfig);
   await page.goto(webOrigin+'/#/models/'+id);
   await page.getByLabel('删除模型配置').click();

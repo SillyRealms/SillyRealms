@@ -3,7 +3,7 @@ import {expect,it} from 'vitest';
 import {browser} from '../fixtures/browser.js';
 
 it.each([['android-arm64',390],['mac-arm64',1240]] as const)('shows only a settings dot and a two-action update sheet on %s',async(platform,width)=>{
-  const {page,webOrigin,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,webOrigin,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await page.addInitScript(theme=>localStorage.setItem('sr:appearance',JSON.stringify({id:theme})),width<480?'neutral-gray':'warm-white');
   await page.setViewportSize({width,height:780});
   const manual=platform==='mac-arm64';

@@ -33,7 +33,7 @@ export function store(db:Storage){
   const chunk=db.prepare('INSERT INTO trace_payload_chunks VALUES(?,?,?,?)');
   return {
     insert(start:TraceStart,summary:Summary){
-      insert.run(++ordinal,start.executionId,start.sessionId,start.source.id,summary.startedAt,JSON.stringify(summary),JSON.stringify(start.supported));
+      insert.run(++ordinal,start.executionId,start.sessionId,JSON.stringify([start.source.providerType,start.source.providerId]),summary.startedAt,JSON.stringify(summary),JSON.stringify(start.supported));
     },
     update(summary:Summary){update.run(JSON.stringify(summary),++change,summary.executionId);},
     node(id:string,n:NodeInfo){

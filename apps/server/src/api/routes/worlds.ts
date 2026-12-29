@@ -4,15 +4,16 @@ import type {createWorldSessions} from '../../world/sessions/index.js';
 import type {WorldRead} from '../../world/read/index.js';
 import {fileResponse} from '../../infra/files/response.js';
 import {id,json,query,upload} from '../request.js';
-import type {Access} from '../access.js';
+import {management,type Access} from '../access.js';
 import {ok} from '../response.js';
 
 type World=ReturnType<typeof createWorldSessions>;
 function filters(values:Record<string,string>){
   return {...values,...values.limit&&{limit:Number(values.limit)}};
 }
-export function saveRoutes(api:Hono,access:Access,saves:World['saves']){
+export function saveRoutes(api:Hono,access:Access,saves:World['saves'],info:(s:ReturnType<World['saves']['update']>)=>unknown){
   const S='/world-sessions';
+  api.use(S+'/*',async(c,next)=>{management(c);await next();});
   api.get(S,async c=>{
     const q=query(c);
     const scope=await access.scope(c,()=>saves.candidates(q.worldId));
@@ -20,7 +21,7 @@ export function saveRoutes(api:Hono,access:Access,saves:World['saves']){
   });
   api.post(S,async c=>ok(saves.create(await json(c)),201));
   api.get(S+'/:id',async c=>ok(saves.get(await access.check(c))));
-  api.patch(S+'/:id',async c=>ok(saves.update(await access.check(c),await json(c))));
+  api.patch(S+'/:id',async c=>ok(info(saves.update(await access.check(c),await json(c)))));
   api.delete(S+'/:id',async c=>{saves.remove(await access.check(c));return ok({deleted:true});});
 }
 export function worldRoutes(api:Hono,access:Access,world:Omit<World['library'],'author'|'builtin'|'asset'>,candidates:World['saves']['candidates'],
@@ -59,7 +60,13 @@ export function worldRoutes(api:Hono,access:Access,world:Omit<World['library'],'
     file.headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(name+'.zip'));
     return file;
   });
-  api.get(one+'/ui/component-sources',async c=>ok(await components(id(c),z.array(z.string()).parse(c.req.queries('id')))));
+  api.get(one+'/ui/component-sources',async c=>{
+    management(c);
+    const revision=z.tuple([z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.int().positive())])
+      .parse(c.req.queries('expectedRevision'));
+    const ids=z.array(z.string().min(1)).min(1).parse(c.req.queries('id'));
+    return ok(await components(id(c),ids,revision[0]));
+  });
   api.get(one+'/versions',c=>ok(world.versions.get(id(c))));
   api.post(one+'/versions/refresh',async c=>ok(await world.versions.refresh(id(c),c.req.raw.signal)));
   api.post(one+'/apply-version',async c=>ok(await world.versions.apply(id(c),await json(c),c.req.raw.signal)));

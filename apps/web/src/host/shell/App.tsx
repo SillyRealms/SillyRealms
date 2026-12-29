@@ -41,7 +41,7 @@ export const routes=createRoutesFromElements(
     <Route path="/worlds/:worldId" lazy={loadWorldDetailPage}/>
     <Route path="/sessions" element={<Navigate to="/worlds" replace/>}/>
     <Route path="/sessions/:sessionId" lazy={async()=>({Component:(await import('../pages/session/index.js')).SessionPage})}/>
-    <Route path="/presets" lazy={async()=>({Component:(await import('../pages/presets/index.js')).PresetLibraryPage})}/>
+    <Route path="/agent-definitions" lazy={async()=>({Component:(await import('../pages/agent-definitions/index.js')).AgentLibraryPage})}/>
     <Route path="/models/:modelId?" lazy={async()=>({Component:(await import('../pages/models/index.js')).ModelsPage})}/>
     <Route path="/providers" element={<Navigate to="/models" replace/>}/>
     <Route path="/plugins" lazy={plugins}/>

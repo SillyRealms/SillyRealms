@@ -2,7 +2,50 @@
 
 本页保留各阶段的验收证据和复验入口。发布新版本时按[发布规范](README.md)核对本次提交、目标平台和实际验收范围。不要把历史结果填作本版结论。
 
-## 仓库根目录切换验收
+## V9 基线复验入口
+
+使用独立临时目录，从[发行清单](../../distribution/manifest.json)完整构建。下表给出本版应核对的行为，历史结果按原版本保留。完整场景和命令见[产品行为对照](../../tests/scenarios.md)。
+
+| 范围 | 本版验证内容 | 入口 |
+| --- | --- | --- |
+| 数据库与重开 | 空根直建 V9，拒绝旧库、未来版本和同版结构漂移，单独遗留初始化记录时保留原件 | `tests/database-migrations.test.ts`、`tests/initialization.test.ts` |
+| 世界与存档 | 建档原子写入开局覆盖，读取目标 Thread 最近一次实际保存值，关闭 World 推理时仍可加载组件 | `tests/world-opening-state.test.ts`、`tests/stage/world.spec.ts` |
+| 推理与资料 | 显式 Agent ID、手动插件依赖、关键词提前去重、角色和世界书原文工具、技能按需读取 | `tests/session-runtime.test.ts`、`tests/world-capabilities.test.ts`、`tests/release/world-capabilities.test.ts`、`tests/skills.test.ts` |
+| 预装与插件 | 核验行动建议 0.0.5 锁定原件，首次关闭，手动启用，卸载重开后不恢复，区分包内定义和用户副本 | `tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
+| 会话与舞台 | 订阅先于三个独立查询，GET 零写入，用户偏好稀疏存储，变更后局部刷新，按来源和 Thread 隔离 | `tests/session-ui.test.ts`、`tests/stage/session-opening.spec.ts`、`tests/stage/thread-context.spec.ts` |
+
+<a id="v9-checks"></a>
+### V9 工作区验收记录
+
+2026-12-29，macOS arm64，Node 22.23.2，pnpm 10.12.1。主项目基线 `b0bbe15d` 加本次改动。将工作区的受控文件和新增源码、测试、发行原件复制到独立空目录，排除旧构建产物和依赖，执行 `pnpm install --frozen-lockfile`。独立构建不依赖相邻项目。临时 Web 和舞台端口为 47692、47693。
+
+| 命令 | 实测结果 |
+| --- | --- |
+| `pnpm typecheck`、`pnpm lint` | 通过，包含架构边界检查 |
+| 独立目录 `pnpm test` | 全量构建通过。CLI、架构与冒烟 34，服务端 191，桌面 4，前端 41，集成 309，共 579 项通过 |
+| 独立目录 `pnpm test:release` | 15 项 Node 测试和 17 项 Vitest 测试通过，核对 370 个发行文件、631 个锁定依赖条目。100、10,000 和 100,000 条历史样本均读取 22 行，无变量调用 |
+| `pnpm test:stage`、`pnpm test:product` | 92 和 91 项通过。浏览器回收先关闭上下文，清理钩子允许 30 秒，交互断言超时不变 |
+| 桌面和 Android 分别 bundle 后执行 `pnpm test:native` | 4 项通过，覆盖 Electron、Android 内嵌服务包和离线技能重启。桌面在标题栏动画结束后复核按钮位置 |
+| `pnpm exec vitest run tests/baseline/worlds.test.ts` | 驾驶世界通过。未设置 SR_TEST_WORLDS，跳过 1 项外部客栈样本 |
+| `pnpm license:check` | 本地通过。[授权记录](../../distribution/rights.json)中标准叙事模板、驾驶世界及行动建议新版摘要待确认，暂不满足公开发行条件 |
+
+本轮未使用真实模型和媒体服务，未进行 Android 真机验证、签名安装或主应用发布。协议与实测范围见[任务清单](../../plan/plugin-extensions/tasks.md#交付证据)。
+
+### 世界状态稀疏读取
+
+本地 arm64，Node 22.23.2，Node SQLite 3.53.4。用 `SR_SQL_STEPS=1 pnpm exec vitest run --reporter=verbose tests/world-sparse-state.test.ts` 采样。当前 Thread 先有一轮开局，再追加 4,096 轮。两处模板依赖共用一次 `page({key:'state',limit:1})`。查询计划按 `runs_page` 索引倒序读取轮次，再按 RunData 主键探测。底层多取一行判断是否还有数据，World 至多收到一条已解析值。
+
+| 已保存状态的位置 | SQL 返回行数 | 结果 JSON 字节 | 单次 SQL 毫秒 | SQLite VM 指令 |
+| --- | ---: | ---: | ---: | ---: |
+| 仅开局，尚无后续轮 | 1 | 207 | 0.031 | 413 |
+| 仅开局，已有 4,096 个后续轮 | 1 | 207 | 0.880 | 41,373 |
+| 全部缺值 | 0 | 2 | 1.052 | 41,367 |
+| 开局后的前两轮 | 2 | 345 | 0.764 | 41,368 |
+| 最近两轮 | 2 | 357 | 0.041 | 428 |
+
+耗时只统计 Node 执行这一条查询。指令数来自 Python SQLite 3.49.1 在同一隔离测试库中只读重放，包含连接首次执行的开销。返回行数有上界，索引探测成本会随无值轮次的间隔增大。单次抽样仅用于说明查询形态，不代表长期性能。
+
+## 仓库根目录切换验收（历史记录）
 
 在 macOS arm64 使用 Node 22.23.2 和 pnpm 10.12.1，从锁文件重新安装。测试使用临时数据目录，未迁移旧存档。
 
@@ -35,7 +78,7 @@
 | Android 设备 | 专用 API 35 arm64 模拟器上 5 项 instrumentation 通过。覆盖旋转、系统返回、输入法布局模拟、权限拒绝、文件挑选取消、凭据与服务及渲染进程丢失 | apps/android/app/src/androidTest |
 | 生产内容 | 比对 Android、桌面内容目录、打包 .app。另核对 APK 内 sr.zip 摘要和全部 13,630 个文件，使用指定 NDK 去掉未使用符号后比对 libnode.so | tools/release/verify.mjs，dist/release/logs/apk-contents.log |
 
-## 历史查询抽样
+## 历史查询抽样（历史记录）
 
 以固定最近两轮、四条有效 Entry 和两条分页 Run，在预置 SQLite 上每种规模重复 20 次。每组两次脚本推理，第二次额外注册 100 个未选来源。两次分别绑定 3 个来源，各调用 2 次变量方法。首响应列记录两次本地模拟请求返回时刻，单位毫秒。
 
@@ -61,7 +104,7 @@
 
 系统安装和公开发布仍需[独立验收](limitations.md#应用更新)。
 
-## 扩展验证的边界
+## 扩展验证的边界（历史记录）
 
 - 变更只涉及 tests/fixtures/extensions、tests/release 和 tests/stage 的测试输入与断言。安装包通过已公开的清单、QuickJS 和组件 SDK 实现。测试装配可观测调用次数与数据库结果，包内代码没有测试入口。用例中的舞台、联系人与骰子是最小实现。
 - 掷骰子只选一个工具，不提供变量或上下文。手机调用绑定显式 Thread、预设、工具和自己的 inbox。记忆只读有效历史与自己的 notes。不同存档的同名私聊有独立结果。单个 Provider 的两个工具只选一个，先后用两种预设执行，未选工具即使抛错也没有被调用。
@@ -72,4 +115,4 @@
 
 ## 工作区初始化回归
 
-`tests/initialization.test.ts`、`tests/preinstall.test.ts` 和 `tests/distribution.test.ts` 验证交接中断、内置包修复、模板变版、预装重试与删除保护。`tests/product/new-preset.spec.ts` 验证空名称和独立保存。桌面端运行 `node --test tests/native/desktop.test.mjs`。安卓设备验收单独记录。
+`tests/initialization.test.ts`、`tests/preinstall.test.ts` 和 `tests/distribution.test.ts` 验证交接中断、内置主题修复、模板变版、预装重试和卸载后不重装。`tests/product/new-preset.spec.ts` 验证空名称和独立保存。桌面端运行 `node --test tests/native/desktop.test.mjs`。安卓设备验收单独记录。

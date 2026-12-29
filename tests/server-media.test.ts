@@ -5,6 +5,7 @@ import {card,choice} from './fixtures/world.js';
 import {service,stream} from './fixtures/server.js';
 import {installZip,pack} from './fixtures/plugins/index.js';
 import {imageConfig} from './fixtures/model-credentials.js';
+const plugin={providerType:'plugin' as const,providerId:'demo/test'};
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
 test('bound image capability sends NovelAI character positions and authorized references without switching to img2img',async()=>{
   const calls:unknown[]=[];
@@ -13,11 +14,11 @@ test('bound image capability sends NovelAI character positions and authorized re
     calls.push(JSON.parse(String(init?.body)));
     return Response.json({images:[{image:png.toString('base64'),index:0,seed:0}]},{status:201});
   };
-  const {setup,call,request}=await service(undefined,true,undefined,mock);
+  const {setup,call,request}=await service(undefined,undefined,mock);
   const {session}=await setup();
   await installZip(call,await pack());
-  const version=(await call(session+'/ui/prepare','POST',{})).ui['demo/test'].version;
-  const [item]=await call(session+'/providers/components','POST',{providerId:'demo/test',version,
+  const version=(await call(session+'/ui')).ui.find((r:{providerId:string})=>r.providerId===plugin.providerId).version;
+  const [item]=await call(session+'/ui/components','POST',{...plugin,version,
     components:[{id:'Demo',path:'components/Scene.tsx'}]});
   const headers={'X-SR-Binding':item.binding.token};
   const modelId='nai-diffusion-5-full';
@@ -65,28 +66,28 @@ test('bound media with actual MOSI and MiniMax adapters, asset streaming and cac
     if(String(url)==='https://api.minimax.cn/v1/t2a_v2')return Response.json({base_resp:{status_code:0},data:{audio:mp3.toString('hex')}});
     throw Error('UNEXPECTED_PROVIDER');
   };
-  const {setup,call,request}=await service(undefined,true,undefined,mock);
+  const {setup,call,request}=await service(undefined,undefined,mock);
   const {session}=await setup();
   await installZip(call,await pack());
-  const [item]=await call(session+'/providers/components','POST',{providerId:'demo/test',version:(await call(session+'/ui/prepare','POST',{})).ui['demo/test'].version,
+  const [item]=await call(session+'/ui/components','POST',{...plugin,version:(await call(session+'/ui')).ui.find((r:{providerId:string})=>r.providerId===plugin.providerId).version,
     components:[{id:'Demo',path:'components/Scene.tsx'}]});
   const headers={'X-SR-Binding':item.binding.token};
   const image=await call('/api-model-configs','POST',imageConfig);
   const watch=stream(await request(session+'/events'));
-  async function phases(source:typeof watch,op:string,provider:string,ownerId:string,invocationId:string){
+  async function phases(source:typeof watch,op:string,provider:{providerType:string;providerId:string},invocationId:string){
     for(const [index,name] of ['created','persisted','completed'].entries()){
       const notice=await source.until('session.event');
       expect(notice).toMatchObject({provider,event:op+'.'+name,data:{
-        ownerKind:provider==='sillyrealms/world'?'world':'plugin',ownerId,invocationId,seq:index+1,
+        componentId:'Demo',invocationId,seq:index+1,
       }});
     }
   }
   const response=await call('/capabilities/image','POST',{modelConfigId:image.id,prompt:'饭'},headers);
   expect(response.result.images).toHaveLength(1);
-  await phases(watch,'image','demo/test','demo/test',response.invocationId);
+  await phases(watch,'image',plugin,response.invocationId);
   expect(watch.events.map(e=>e.event)).toEqual(Array(3).fill('session.event'));
   const path=response.result.images[0].replace('sr-asset://','/assets/plugins/demo/test/');
-  const generated=await call(session+'/assets/get','POST',{uri:response.result.images[0]},headers);
+  const generated=await call(session+'/assets/get','POST',{...plugin,expectedVersion:item.version,uri:response.result.images[0]},headers);
   expect(Buffer.from(await (await request(generated.url)).arrayBuffer())).toEqual(png);
   const head=await request(path,'HEAD');
   expect(head.status).toBe(200);
@@ -101,7 +102,7 @@ test('bound media with actual MOSI and MiniMax adapters, asset streaming and cac
   const voice=await call('/api-model-configs','POST',{...imageConfig,providerId:'minimax-cn',modelId:'speech-2.8-hd'});
   expect((await call('/api-model-configs/'+voice.id+'/parameters?operation=tts')).requestSchema).toBeTruthy();
   const output=await call('/capabilities/tts','POST',{modelConfigId:voice.id,text:'你好',voiceId:'sample'},headers);
-  await phases(watch,'tts','demo/test','demo/test',output.invocationId);
+  await phases(watch,'tts',plugin,output.invocationId);
   const file=output.result.audio.replace('sr-asset://','/assets/plugins/demo/test/');
   expect(Buffer.from(await (await request(file)).arrayBuffer())).toEqual(mp3);
   const dest='/assets/plugins/demo/test/assets/name.png';
@@ -120,14 +121,15 @@ test('bound media with actual MOSI and MiniMax adapters, asset streaming and cac
   zip.end();
   await call('/worlds/import','POST',await body);
   const second='/sessions/'+(await call('/world-sessions','POST',{...choice,worldId:world.data.id})).sessionId;
-  const view=(await call(second+'/ui/prepare','POST',{})).ui['sillyrealms/world'];
-  const [component]=await call(second+'/providers/components','POST',{providerId:'sillyrealms/world',version:view.version,components:view.components});
+  const identity={providerType:'world',providerId:world.data.id};
+  const view=(await call(second+'/ui')).ui.find((r:{providerType:string})=>r.providerType==='world');
+  const [component]=await call(second+'/ui/components','POST',{...identity,version:view.version,components:view.components});
   const bound={'X-SR-Binding':component.binding.token};
   const events=stream(await request(second+'/events'));
   const art=await call('/capabilities/image','POST',{modelConfigId:image.id,prompt:'world'},bound);
-  await phases(events,'image','sillyrealms/world',world.data.id,art.invocationId);
+  await phases(events,'image',identity,art.invocationId);
   const speech=await call('/capabilities/tts','POST',{modelConfigId:voice.id,text:'世界',voiceId:'sample'},bound);
-  await phases(events,'tts','sillyrealms/world',world.data.id,speech.invocationId);
+  await phases(events,'tts',identity,speech.invocationId);
   await events.cancel();
 });
 async function themeZip(version:string, name:string, reading?:string, id='paper'){
@@ -163,7 +165,7 @@ test('startup theme installation preserves an existing manual import and its rea
   const {server,options,call}=await service();
   await call('/themes/import','POST',await themeZip('1.0.0','Local','p {line-height:1.6}'));
   await server.close();
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   expect((await next.call('/themes')).items).toContainEqual(expect.objectContaining({id:'paper',name:'Local'}));
   expect((await next.call('/markdown-styles/theme-paper')).css).toContain('1.6');
 });

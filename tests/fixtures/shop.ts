@@ -6,7 +6,12 @@ import {card} from './world.js';
 export async function shopFixture(){
   const {data,specVersion}=card('sr-world-xiaofanguan','小饭馆');
   const components={
-    Intro:'export default ()=> <div className="inn-intro">测试世界</div>',
+    Intro:`import {useSRWorld} from '@sillyrealms/sdk'
+      export default function Introduction(){
+        const world=useSRWorld();
+        if(world.openingId!==undefined||world.userCharacterId!==undefined||!world.name||world.characters[0].id!=='keeper')throw Error('Invalid introduction')
+        return <div className="inn-intro">测试世界</div>
+      }`,
     Sign:'export default ()=> <header>测试商店</header>',
     InnLedger:`import {useState} from 'react';
       export default function Ledger(){

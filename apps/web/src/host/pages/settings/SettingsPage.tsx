@@ -17,7 +17,7 @@ import {currentLocale} from '../../../ui/i18n/instance.js';
 import {useTheme} from '../../controls/appearance/index.js';
 import {ErrorNotice,Loading} from '../../../ui/app/ui.js';
 import {useManagement, type AppSettings} from '../../controls/management/ManagementData.js';
-import {presetOptionsPath, presetLabel, type Summary as PresetSummary} from '../../client/preset-editor.js';
+import {agentOptionsPath, agentLabel, type Summary as AgentSummary} from '../../client/agent-editor.js';
 import {usePagedResource} from '../../controls/management/data.js';
 import {supportsTextBinding, type ModelConfig} from '../../client/model-types.js';
 import {MIN_MOSAIC_DENSITY,MAX_MOSAIC_DENSITY} from '../../controls/management/cover-mosaic.js';
@@ -92,9 +92,9 @@ export function SettingsPage(){
  const {settings,saveSettings,saveLocale,localeSaving,modelsRevision,
   coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError}=useManagement();
  const models=usePagedResource<ModelConfig>('/api-model-configs?limit=100',modelsRevision,true);
- const presets=usePagedResource<PresetSummary>(presetOptionsPath,0,true);
- const options=presets.page?.items??[];
- const defaultPreset=settings.value?.defaultAgentId??options.find(item=>item.isDefault)?.id;
+ const agents=usePagedResource<AgentSummary>(agentOptionsPath,0,true);
+ const options=agents.page?.items??[];
+ const defaultAgent=settings.value?.defaultAgentId??options.find(item=>item.isDefault)?.id;
  const defaultModel=settings.value?.defaultApiModelConfigId;
  const [saving,setSaving]=useState(false);
  const [proxyDraft,setProxyDraft]=useState<string|null>(null);
@@ -157,16 +157,16 @@ export function SettingsPage(){
     </div>
    </Panel>
    <Panel className="settings-group"><div className="settings-group-title"><span className="settings-group-icon"><SlidersHorizontal size={18}/></span><h2>{t('defaults')}</h2><small className={styles.hint}>{t('autoSaveHint')}</small></div>
-    {presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}
+    {agents.error&&<ErrorNotice message={agents.error} onRetry={agents.reload}/>}
     {models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}
     {!settings.value?(settings.loading?<Loading text={t('loading')}/>:null):<div className="settings-rows">
-     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('defaultPreset')}
-       disabled={saving||localeSaving||presets.loading||!options.length} value={defaultPreset??''}
+     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('defaultAgent')}
+       disabled={saving||localeSaving||agents.loading||!options.length} value={defaultAgent??''}
        onChange={event=>void saveDefault({defaultAgentId:event.target.value})}>
-      {!options.some(item=>item.id===defaultPreset)&&<option disabled value={defaultPreset??''}>
-       {presets.loading?t('loading'):t('presets:unavailable')}
+      {!options.some(item=>item.id===defaultAgent)&&<option disabled value={defaultAgent??''}>
+       {agents.loading?t('loading'):t('agents:unavailable')}
       </option>}
-      {options.map(item=><option key={item.id} value={item.id}>{presetLabel(item)}</option>)}
+      {options.map(item=><option key={item.id} value={item.id}>{agentLabel(item)}</option>)}
      </SelectField>
      <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('defaultModel')} disabled={saving||localeSaving} value={defaultModel??''} onChange={event=>void saveDefault({defaultApiModelConfigId:event.target.value||null})}>
       <option value="">{t('unset')}</option>{defaultModel&&!models.page?.items.some(m=>m.id===defaultModel)&&<option value={defaultModel}>{t('currentModel')}</option>}{models.page?.items.filter(supportsTextBinding).map(m=><option key={m.id} value={m.id}>{m.name} · {m.modelId}</option>)}

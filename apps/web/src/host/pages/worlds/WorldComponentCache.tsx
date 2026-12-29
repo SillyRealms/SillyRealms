@@ -1,4 +1,5 @@
-import {useState} from 'react';
+import type {WorldPresentation} from '@sillyrealms/contracts/session';
+import {useMemo,useState} from 'react';
 import {PackageView} from '../../stage/index.js';
 import {useSurface} from '../../controls/appearance/index.js';
 import {retainPreview,type PreviewEntry} from './preview-cache.js';
@@ -9,10 +10,16 @@ export function WorldComponentCache({world,active}:{world:WorldDetail;active:Pre
   const retained=retainPreview(entries,active);
   if(entries!==retained)set(retained);
   const surface=useSurface();
+  const presentation=useMemo<WorldPresentation>(()=>({
+    id:world.id,revision:world.revision,name:world.name,...world.cover&&{cover:world.cover},
+    characters:world.characters.map(({id,name,avatar})=>({id,name,...avatar&&{avatar}})),
+    resources:(world.resources??[]).map(({type,items})=>({type,items:items.map(
+      ({id,asset,metadata,characterIds})=>({id,asset,...metadata&&{metadata},...characterIds&&{characterIds}}))})),
+  }),[world]);
   return retained.map(item=>{
     const hidden=item.id!==active?.id;
     return <div className="sr-tab-panel" key={item.id+item.entry} hidden={hidden} inert={hidden} data-world-preview={item.id}>
-      <PackageView {...surface} id={world.id} component={item.entry} {...world.ui?.components&&{catalog:world.ui.components}}/>
+      <PackageView {...surface} world={presentation} id={world.id} component={item.entry} {...world.ui?.components&&{catalog:world.ui.components}}/>
     </div>;
   });
 }

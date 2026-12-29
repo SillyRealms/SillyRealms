@@ -52,9 +52,9 @@ it('reads indexed tails and fixed size pages, including a batch split at row 32'
     expect(items.map(page=>page.length)).toEqual([32,3]);
     expect(history.reader.recent(1).at(-1)?.content.length).toBe(100000);
     const prior=identityQueries;
-    expect([...history.contextIdentities()]).toEqual([{provider:'user',key:'X'}]);
+    expect(history.reader.seen({providerType:'world',providerId:'user'},'X')).toBe(true);
     expect(identityQueries-prior).toBe(1);
-    expect(history.reader.page({view:'effective',type:'context',role:'user'}).items).toHaveLength(1);
+    expect(history.reader.page({view:'effective',type:'context',provider:{providerType:'world' as const,providerId:'user'}}).items).toHaveLength(1);
     expect(observed.contexts(t).items).toHaveLength(1);
     measurements.push({rounds:count,queries,rows,bytes});
     queries=0;

@@ -36,7 +36,7 @@ it('freezes upper bound, latest assistant snapshot and last run status',async()=
   expect(window.reader.run('r')).toMatchObject({status:'running',messages:[{content:'U'},{content:'begin'}]});
   expect(s.history(t).reader.recent(1).map(m=>m.content)).toEqual(['U','end']);
   expect(s.getRun(t,'r').messages).toHaveLength(2);
-  expect(s.history(t).reader.page({view:'full'}).items[0]).toMatchObject({type:'context',role:'user',payload:{key:'X',title:'Title'}});
+  expect(s.history(t).reader.page({view:'full'}).items[0]).toMatchObject({type:'context',provider:{providerType:'world' as const,providerId:'user'},payload:{key:'X',title:'Title'}});
   const cursor=window.reader.page({view:'full',limit:1}).cursor!;
   expect(()=>window.reader.page({view:'effective',cursor})).toThrow('INVALID_CURSOR');
   expect(()=>s.history(t).reader.page({view:'full',cursor})).toThrow('INVALID_CURSOR');
@@ -64,12 +64,12 @@ it('pairs results by assistant and order, persists references, rolls summary ove
   finish(l);
   const history=s.history(t);
   expect(old.reader.page({view:'effective'}).items.map(i=>i.seq)).toEqual([1,2,3,4,5,6]);
-  expect([...history.contextIdentities()]).toEqual([{provider:'user',key:'X'}]);
+  expect(history.reader.seen({providerType:'world',providerId:'user'},'X')).toBe(true);
   expect(s.contexts(t).items.map(e=>e.entryId)).toEqual(l.receipt.contextIds);
   const effective=history.reader.page({view:'effective'});
   expect(effective.summary?.summary).toBe('S');
   expect(effective.items.map(i=>i.seq)).toEqual([1,2,5,6,8]);
-  expect(effective.items[3]?.payload).toMatchObject({references:[{ref_id:'second'},{ref_id:'second'}]});
+  expect(effective.items[3]?.payload).toMatchObject({references:[{refId:'second'},{refId:'second'}]});
   expect(history.reader.page({view:'full'}).items).toHaveLength(8);
   const next=start(s,'next');
   next.record.compaction({summary:'S2',usage:zero(),estimatedInput:20,firstKeptEntryId:'second',coveredThroughEntryId:duplicate.entryId});
@@ -90,7 +90,7 @@ it('restarts only active runs, closes streaming and missing results exactly once
   expect(again.host.recover()).toHaveLength(0);
   expect(again.usage(t).total.totalTokens).toBe(10);
   expect(again.history(t).reader.page({view:'full'}).items.at(-1)).toMatchObject({status:'partial'});
-  expect(again.getRun(other,'b').tools).toMatchObject([{toolRef:{provider:'p',name:'test'},status:'interrupted'}]);
+  expect(again.getRun(other,'b').tools).toMatchObject([{toolRef:{providerType:'plugin' as const,providerId:'demo/p',name:'test'},status:'interrupted'}]);
 });
 
 it('rolls back settlement with the outer transaction and preserves the original run position',async()=>{
@@ -206,7 +206,7 @@ it('deletes one formal tail atomically including summaries, tools and private ru
 it('checks model names, order, original owner and ids independently, then recovers the suffix',async()=>{
   const {threads,reopen}=await database();
   const l=start(threads);
-  const calls=['alpha','beta'].map(provider=>({id:'call-'+provider,modelName:'search_'+provider,toolRef:{provider,name:'search'}}));
+  const calls=['alpha','beta'].map(provider=>({id:'call-'+provider,modelName:'search_'+provider,toolRef:{providerType:'world' as const,providerId:provider,name:'search'}}));
   const message={role:'assistant' as const,timestamp:2,stopReason:'toolUse' as const,
     content:calls.map(({id,modelName})=>({type:'toolCall' as const,id,name:modelName,arguments:{}}))};
   const entry={messageId:'two',message,status:'complete' as const,calls};

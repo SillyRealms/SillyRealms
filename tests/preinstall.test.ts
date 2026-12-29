@@ -13,7 +13,7 @@ async function fixture(){
   const base=JSON.parse(await readFile(path,'utf8'));
   async function snapshot(name:string,version='1.0.0'){
     const id='alice/'+name,file=name+'.zip';
-    const manifest={id,name,version,specVersion:'0.1',settings:'components/Settings.tsx'};
+    const manifest={id,name,version,specVersion:'0.2',settings:'components/Settings.tsx'};
     const bytes=await archive({'snapshot/manifest.json':JSON.stringify(manifest),'snapshot/components/Settings.tsx':'export default ()=>null;'});
     await writeFile(join(dir,file),bytes);
     return {id,file,version,repository:'Alice/'+name,repositoryId:'1234',commit:'1'.repeat(40),
@@ -31,7 +31,7 @@ async function fixture(){
       expect(result.success,result.errorCode).toBe(true);
       return result.data;
     }
-    const list=async()=>(await call()).items.filter((p:{source:string})=>p.source!=='builtin');
+    const list=async()=>(await call()).items;
     return {...server,call,list};
   }
   return {boot,snapshot,dir};
@@ -42,7 +42,8 @@ it.each([false,true])('seeds GitHub once per ID, respects uninstall (clear=%s) a
   const {boot,snapshot}=await fixture();
   const item=await snapshot('demo'),id=item.id;
   const first=await boot(item);
-  expect(await first.list()).toMatchObject([{id,source:'github',enabled:true,error:null,github:{repository:item.repository,commit:item.commit}}]);
+  expect(await first.list()).toMatchObject([{id,source:'github',enabled:false,error:null,github:{repository:item.repository,commit:item.commit}}]);
+  await first.call('/'+id+'/enabled',{enabled:true},'PATCH');
   await first.call('/'+id+'/data/set',{scope:'settings',scopeId:'',key:'text',value:'saved'});
   await first.call('/'+id+'/enabled',{enabled:false},'PATCH');
   await first.close();
@@ -59,7 +60,7 @@ it.each([false,true])('seeds GitHub once per ID, respects uninstall (clear=%s) a
   expect(preview).toMatchObject({operation:'install',previous:null,versionChange:0,retainedData:!deleteData});
   expect(JSON.stringify(preview)).not.toContain('1.0.0');
   await third.call('/install',{installId:preview.installId});
-  expect(await third.list()).toMatchObject([{id,version:'0.9.0',enabled:true,source:'github'}]);
+  expect(await third.list()).toMatchObject([{id,version:'0.9.0',enabled:false,source:'github'}]);
   await third.close();
   const fourth=await boot(newer);
   expect(await fourth.list()).toMatchObject([{id,version:'0.9.0'}]);
@@ -81,7 +82,6 @@ it('isolates invalid snapshots, retries on repair and never replaces a user ZIP'
   expect(await next.list()).toMatchObject([{id:a.id,source:'github'},{id:b.id,source:'github'},{id:c.id,source:'local'}]);
   await next.close();
   await expect(boot(a,a)).rejects.toThrow('PLUGIN_ID_CONFLICT');
-  await expect(boot({...a,id:'sillyrealms/world',repository:'SillyRealms/World'})).rejects.toThrow('PLUGIN_ID_CONFLICT');
 });
 
 it('checks a preinstalled release against its bound repository only after readiness',async()=>{
@@ -93,13 +93,16 @@ it('checks a preinstalled release against its bound repository only after readin
   state.sha='2'.repeat(40);
   expect(requests).toHaveLength(0);
   server.ready();
-  await expect.poll(async()=>(await server.list())[0].github.status).toBe('available');
-  expect(await server.list()).toMatchObject([{version:item.version,github:{commit:item.commit,version:state.version}}]);
+  await expect.poll(async()=>(await server.list())[0].upgrade?.version).toBe(state.version);
+  expect(await server.list()).toMatchObject([{version:item.version,github:{commit:item.commit},upgrade:{version:state.version}}]);
   expect(requests.some(url=>url.includes('codeload.github.com'))).toBe(false);
   const preview=await server.call('/'+item.id+'/inspect',{});
   expect(preview).toMatchObject({operation:'upgrade',previous:{version:item.version},commit:state.sha});
   await server.call('/install',{installId:preview.installId});
   await server.close();
   const restarted=await boot(item);
-  expect(await restarted.list()).toMatchObject([{version:state.version,github:{commit:state.sha}}]);
+  const [entry]=await restarted.list();
+  expect(entry).toMatchObject({version:state.version,enabled:false,github:{commit:state.sha}});
+  expect(entry.github).toEqual({repository:state.repo,commit:state.sha});
+  expect(entry).not.toHaveProperty('upgrade');
 });

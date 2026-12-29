@@ -2,14 +2,14 @@ import {resolve} from 'node:path';
 import {expect,it} from 'vitest';
 import {browser} from '../fixtures/browser.js';
 import {card,choice} from '../fixtures/world.js';
-import {installZip,manifest,pack,script} from '../fixtures/plugins/index.js';
+import {installZip,manifest,pack,noHooks} from '../fixtures/plugins/index.js';
 
 it.each(['warm-white','neutral-gray'])('charts the latest request, last run and cumulative usage for the main thread in %s',async theme=>{
-  const {page,frame,call,setup,enter,requests,model,errors}=await browser(['ok','note','cached','ok','cached','missing','note','missing'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,call,setup,enter,requests,model,errors}=await browser(['ok','note','cached','ok','cached','missing','note','missing'],resolve('apps/server/dist/bootstrap'));
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const {session,sessionId,runs}=await setup();
-  await call(runs,'POST',{input:'first'});
-  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${script}.provider})`));
+  await call(runs,'POST',{agentId:'narrative',input:'first'});
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:undefined}},noHooks()));
   await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'second'});
   await page.setViewportSize({width:1360,height:850});
   await enter(sessionId);
@@ -77,8 +77,8 @@ it.each(['warm-white','neutral-gray'])('charts the latest request, last run and 
   const id='private/a',side=session+'/threads/'+encodeURIComponent(id);
   await call(session+'/threads','POST',{id});
   const count=requests.filter(r=>r.path.endsWith('/usage')).length;
-  await call(side+'/runs','POST',{input:'private'});
-  await call(side+'/runs','POST',{input:'cached'});
+  await call(side+'/runs','POST',{agentId:'narrative',input:'private'});
+  await call(side+'/runs','POST',{agentId:'narrative',input:'cached'});
   await call(side+'/runs/tail','DELETE');
   await call(side,'DELETE');
   expect(await panel.getByRole('combobox').count()).toBe(0);
@@ -96,7 +96,7 @@ it.each(['warm-white','neutral-gray'])('charts the latest request, last run and 
   await shot('status');
   await status.getByRole('button',{name:'关闭弹窗'}).click();
   await open('usage');
-  await call(runs,'POST',{input:'no report'});
+  await call(runs,'POST',{agentId:'narrative',input:'no report'});
   await latest('—');
   await run.getByText('—',{exact:true}).waitFor();
   await lifetime.getByText('部分用量').waitFor();
@@ -116,7 +116,7 @@ it.each(['warm-white','neutral-gray'])('charts the latest request, last run and 
 },30000);
 
 it('opens system commands from the keyboard without consuming drafts or submitting a turn',async()=>{
-  const {page,frame,enter,requests,model,call,errors}=await browser([],false);
+  const {page,frame,enter,requests,model,call,errors}=await browser([]);
   await call('/worlds/import','POST',card());
   const {sessionId}=await call('/world-sessions','POST',choice);
   const runs='/sessions/'+sessionId+'/threads/main/runs';
@@ -133,7 +133,7 @@ it('opens system commands from the keyboard without consuming drafts or submitti
   await command.click();
   const menu=frame.getByRole('listbox');
   expect(await menu.getByRole('group').count()).toBe(1);
-  expect(await menu.getByRole('option').allTextContents()).toEqual(['用量查看 Token 消耗和缓存命中率','会话状态查看会话标识和上下文占用','上下文查看插件注入的上下文']);
+  expect(await menu.getByRole('option').allTextContents()).toEqual(['用量查看 Token 消耗和缓存命中率','会话状态查看会话标识和上下文占用','上下文按对话查看保留的上下文']);
   await draft.press('ArrowDown');
   expect(calls()).toHaveLength(0);
   await draft.press('Tab');
@@ -178,7 +178,7 @@ it('opens system commands from the keyboard without consuming drafts or submitti
 it.each([
   ['zh-CN','用量','会话状态'],['ja','使用量','セッション状態'],['en','Usage','Session status'],
 ] as const)('fits localized panels above a multiline draft with reduced motion in %s',async(locale,usage,status)=>{
-  const {page,frame,webOrigin,setup,call,errors}=await browser([],false,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,webOrigin,setup,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   const {sessionId}=await setup();
   await call('/app-settings','PATCH',{locale});
   await page.setViewportSize({width:360,height:480});

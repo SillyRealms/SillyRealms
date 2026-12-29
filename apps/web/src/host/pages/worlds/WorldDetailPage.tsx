@@ -28,7 +28,7 @@ import {WorldDefaultsForm as WorldConfig} from './WorldForms.js';
 import {WorldActions} from './WorldActions.js';
 import {libraryReturn} from './management.js';
 import {LoreList} from './LoreList.js';
-import {WorldState} from './WorldState.js';
+import {OpeningState,WorldState} from './WorldState.js';
 import styles from './WorldDetailPage.module.css';
 
 const sections=['overview','characters','lore','state','openings','configuration'] as const;
@@ -118,6 +118,7 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
       <IconButton onClick={()=>moveOpening(1)} aria-label={t('nextOpening')}><ChevronRight size={15}/></IconButton>
      </div>}
     </div>
+    <OpeningState schema={data.stateDefinition} opening={opening}/>
     <WorldPresentation presentation={opening.presentation} title={opening.name} fallbackText={opening.content}/>
     </>:<p>{t('thisWorldHasNoOpenings')}</p>;
   if(section==='configuration')return <WorldConfig world={world} onSaved={onSaved}/>;

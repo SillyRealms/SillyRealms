@@ -1,36 +1,15 @@
-import {z} from 'zod';
+export {createPluginInstances} from './instances.js';
 import {createScript} from '../../infra/script/index.js';
-import type {Host,Package} from '../plugins/index.js';
+import {inspectScript,type Host} from '../plugins/index.js';
 import type {Source,LifecycleHooks,DeletedHook,HostHookContext} from '../session-runtime/extension.js';
 import {hookPorts,ports} from './ports.js';
-import {source} from './provider.js';
+import {pluginProvider} from './capabilities.js';
 
 type Registry={
   hasExtension(id:string):boolean;
   extensionInUse(id:string):boolean;
-  prepareRegistration(id:string,hooks:{hooks?:LifecycleHooks;deleted?:DeletedHook;source?:Source;participant?:{id:string;name:string;version:string}},replacing:boolean):()=>()=>Promise<void>;
+  prepareRegistration(id:string,hooks:{hooks?:LifecycleHooks;deleted?:DeletedHook;source?:Source;participant?:{providerType:'plugin';providerId:string;name:string;version?:string}},replacing:boolean):()=>()=>Promise<void>;
 };
-const keys=z.array(z.string());
-const signature=z.strictObject({provider:keys,tools:keys,hooks:keys});
-function equal(a:string[],b:string[]){
-  if(a.length!==b.length||!a.every(item=>b.includes(item)))throw Error('PLUGIN_DECLARATION_MISMATCH');
-}
-async function inspect({manifest:{runtime,id:bundleId},script}:Package,signal:AbortSignal) {
-  if(!runtime)return;
-  if(!script?.trim())throw Error('SCRIPT_MISSING');
-  const vm=createScript(script);
-  try{
-    const result=signature.parse(await vm.call({path:[],signal}));
-    if(result.provider.includes('ui'))throw Object.assign(Error('PLUGIN_DECLARATION_MISMATCH'),{packageField:bundleId+'.provider.ui'});
-    const declaration=runtime.provider;
-    equal(result.provider,[
-      ...declaration?.variables?.length?['variables']:[],...declaration?.context?['context']:[]]);
-    equal(result.tools,declaration?.tools?.map(t=>t.name)??[]);
-    equal(result.hooks,runtime.hooks??[]);
-    if(!result.hooks.length&&!result.tools.length&&!result.provider.length)throw Error('EMPTY_PLUGIN_RUNTIME');
-  }finally{await vm.close();}
-}
-
 export function createPluginRuntime(registry:Registry,installPreset:Host['installPreset']):Host {
   const owned=new Set<string>();
   return {
@@ -38,29 +17,28 @@ export function createPluginRuntime(registry:Registry,installPreset:Host['instal
     inUse:registry.extensionInUse,
     async inspect(bundle,signal) {
       const {id}=bundle.manifest;
-      await inspect(bundle,signal);
+      await inspectScript(bundle,signal);
       if(!owned.has(id)&&registry.hasExtension(id))throw Error('PLUGIN_ID_CONFLICT');
     },
-    prepareAttachment(bundle,data,instance){
-      const {id,runtime,ui,name,version}=bundle.manifest;
-      if(!runtime&&!ui&&!bundle.skills.length)return;
+    prepareAttachment(bundle,data,instance,snapshot){
+      const {id,runtime,name}=bundle.manifest;
       const notifications=runtime?.hooks?.filter(key=>key!=='run.completed'&&key!=='run.deleted');
       const deleted=runtime?.hooks?.includes('run.deleted');
       const completed=runtime?.hooks?.includes('run.completed');
-      const worker=runtime?.provider||completed?createScript(bundle.script!):undefined;
+      const worker=runtime?.variables||runtime?.dynamicContext||runtime?.tools||completed?createScript(bundle.script!):undefined;
       const observer=notifications?.length||deleted?createScript(bundle.script!):undefined;
       const hooks:LifecycleHooks={};
       for(const key of notifications??[]){
-        const handle:NonNullable<LifecycleHooks[typeof key]>=(input:unknown,ctx:HostHookContext)=>
-          observer!.call({path:['hooks',key],args:[input],signal:ctx.signal,captureError:ctx.captureError,context:{sessionId:ctx.sessionId},
-            strictPortArgs:true,ports:hookPorts(data,ctx)});
+        const handle:NonNullable<LifecycleHooks[typeof key]>=(input:{mode:'run'|'execute'},ctx:HostHookContext)=>
+          observer!.call({path:['hooks',key],args:[input],signal:ctx.signal,captureError:ctx.captureError,context:{sessionId:ctx.sessionId,mode:input.mode},
+            strictPortArgs:true,ports:hookPorts(data,ctx,input.mode==='execute')});
         Object.assign(hooks,{[key]:handle});
       }
       const register=registry.prepareRegistration(id,{
         ...deleted&&{deleted:(input,signal)=>observer!.call({path:['hooks','run.deleted'],args:[input],signal,
           context:{sessionId:input.sessionId},strictPortArgs:true,ports:ports(data,undefined,true,signal)})},
-        ...notifications?.length&&{hooks},...(observer||completed)&&{participant:{id,name,version}},
-        source:source(bundle,worker,data,instance)
+        ...notifications?.length&&{hooks},...(observer||completed)&&{participant:{providerType:'plugin',providerId:id,name,version:bundle.manifest.version}},
+        source:pluginProvider(bundle,worker,data,instance,snapshot)
       },owned.has(id));
       return ()=>{
         const off=register();

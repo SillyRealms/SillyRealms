@@ -19,7 +19,7 @@ async function typography(root:Locator) {
 
 for(const narrow of [false,true]){
   it('shares message Markdown styles and sends original source on '+(narrow?'mobile dark':'desktop light'),async()=>{
-    const {setup,enter,call,page,frame,errors}=await browser(['ok'],true,resolve('apps/server/dist/bootstrap'));
+    const {setup,enter,call,page,frame,errors}=await browser(['ok'],resolve('apps/server/dist/bootstrap'));
     const {sessionId,runs}=await setup();
     if(narrow)await page.setViewportSize({width:390,height:760});
     await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),narrow?'neutral-gray':'warm-white');
@@ -54,7 +54,7 @@ for(const narrow of [false,true]){
 }
 
 it('edits raw markers, preserves undo and skips commands, literal HTML, images, tables and code blocks',async()=>{
-  const {setup,enter,frame,page,errors}=await browser([],false);
+  const {setup,enter,frame,page,errors}=await browser([]);
   const {sessionId}=await setup();
   await enter(sessionId);
   const input=frame.getByLabel('输入消息');
@@ -79,7 +79,7 @@ it('edits raw markers, preserves undo and skips commands, literal HTML, images, 
 },25000);
 
 it('uses the selected user reading CSS and preserves Chinese composition without sending markers early',async()=>{
-  const {setup,enter,page,frame,root,options,model,errors}=await browser(['ok'],false);
+  const {setup,enter,page,frame,root,options,model,errors}=await browser(['ok']);
   const {sessionId}=await setup();
   const form=new FormData();
   form.set('file',new Blob(['.sr-markdown[data-md-role="user"] strong { color: #ae5035; }']),'ink.css');

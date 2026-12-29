@@ -1,6 +1,5 @@
 import {z} from 'zod';
 import type {RuntimeConfig} from '@sillyrealms/contracts/session';
-import type {JsonObject} from '@sillyrealms/contracts/stage';
 
 import {id,thinkingLevel} from '@sillyrealms/contracts/agent-ui';
 import {runtimeConfig,uiChange} from '@sillyrealms/contracts/session';
@@ -28,21 +27,12 @@ export function assertData(value:unknown,seen=new Set<object>()) {
   }
   seen.delete(value);
 }
-const values=runtimeConfig.omit({ui:true}).extend({thinkingLevel:thinking.default(null),fontSize:size.default(16)});
-const stored=runtimeConfig.extend({
-  observationEnabled:z.boolean().default(false),
-  storyAfterExpanded:z.boolean().default(true),
-  storyRunAsideExpanded:z.boolean().default(false),
-});
+const values=runtimeConfig.pick({agentId:true,apiModelConfigId:true}).extend({thinkingLevel:thinking.default(null),fontSize:size.default(16)});
 function validate<T>(schema:z.ZodType<T>,raw:unknown):T {
   try {assertData(raw);return freeze(schema.parse(raw));}
   catch{throw Error('INVALID_SESSION_CONFIG');}
 }
 export const parse=(raw:unknown):RuntimeConfig=>validate(runtimeConfig,raw);
-export function readConfig(raw:unknown){
-  const {observationEnabled,storyAfterExpanded,storyRunAsideExpanded,...runtimeConfig}=validate(stored,raw);
-  return {runtimeConfig,observationEnabled,storyAfterExpanded,storyRunAsideExpanded};
-}
 export const createInput=z.strictObject({id,title:title.optional(),runtimeConfig:values});
 export const change=z.union([
   z.strictObject({agentId:id,expectedAgentId:id}),
@@ -58,4 +48,4 @@ export const change=z.union([
 ]);
 export type Patch=z.infer<typeof change>;
 export type Create={id:string;title?:string|null;runtimeConfig:Pick<RuntimeConfig,'agentId'|'apiModelConfigId'>
-  & Partial<Pick<RuntimeConfig,'thinkingLevel'|'fontSize'>> & {provider:Readonly<Record<string,JsonObject>>}};
+  & Partial<Pick<RuntimeConfig,'thinkingLevel'|'fontSize'>>};

@@ -9,7 +9,7 @@ it('updates pending handlers after settlement, with shared input and immutable r
   const changes:number[]=[];
   const service=createTrace(root,event=>changes.push(event.revision));
   onTestFinished(()=>{service.close();rmSync(root,{recursive:true,force:true});});
-  const trace=service.start({sessionId:'s',executionId:'r',mode:'run',source:{kind:'platform',id:'platform',name:'Bearer private-source'},supported:['Stop']});
+  const trace=service.start({sessionId:'s',executionId:'r',mode:'run',source:{providerType:null,providerId:null,name:'Bearer private-source'},supported:['Stop']});
   const hook=trace.begin('hook',{name:'Stop'});
   const input={title:'initial',credentials:{apiKey:'private'},extra:{access_token:'another'},url:'https://user:pass@example.org/'};
   hook.put('input',input);

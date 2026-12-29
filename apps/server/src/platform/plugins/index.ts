@@ -1,10 +1,12 @@
 import {randomUUID} from 'node:crypto';
-import type {CatalogInfo,CatalogEntry,PresetImpact} from '../presets/index.js';
-import type {PluginDataAPI,PluginSource} from '@sillyrealms/contracts/plugin';
+import {preferences,switches,activeCapabilities,capabilityPatch,type ActiveCapabilities} from './capabilities.js';
+import type {CatalogEntry} from './files.js';
+import type {Preset,PresetImpact} from '../agent-definitions/index.js';
+import type {PluginDataAPI,PluginSource,CapabilityKey} from '@sillyrealms/contracts/plugin';
 import type {Storage} from '../../infra/sqlite/connection.js';
 import {preparePackage,type Package} from './files.js';
 import {location,stagePackage,cleanCandidates,withdraw} from './archive.js';
-import {checkUpdates,status,type Install} from './update.js';
+import {checkUpdates,type Install} from './update.js';
 import {installations,type Stage} from './installation.js';
 import {stagePreinstall,type Preinstallation} from './preinstall.js';
 import {matchesRepository,origin,type Origin} from './github.js';
@@ -13,45 +15,35 @@ import {installed} from './store.js';
 import {privateData,hasPrivateData,clearPrivateData} from './data.js';
 export {preinstalledPlugin} from './preinstall.js';
 export {schema} from './store.js';
+export {inspectScript} from './signature.js';
 export {parseManifest} from './manifest.js';
 export type {Package} from './files.js';
 
-type Row={id:string;version:string;source:PluginSource;enabled:boolean;install:Install & {revision:string}};
-const priority:Record<PluginSource,number>={builtin:0,github:1,local:2};
-type Builtin={version:string;order?:number;catalog:CatalogInfo;prepare(instance:string,replacing:boolean):()=>()=>Promise<void>};
-type Loaded=Row & {builtin?:Builtin;bundle?:Package;instanceId?:string;failure?:string};
-type Preset=NonNullable<Package['preset']>;
+type Row={id:string;version:string;source:PluginSource;enabled:boolean;disabled:CapabilityKey[];install:Install & {revision:string}};
+const priority:Record<PluginSource,number>={github:0,local:1};
+type Loaded=Row & {bundle?:Package;instanceId?:string;failure?:string};
 export interface Host {
   inUse(id:string):boolean;
   inspect(bundle:Package,signal:AbortSignal):Promise<void>;
-  prepareAttachment(bundle:Package,data:PluginDataAPI,instance:string):(()=>()=>Promise<void>)|undefined;
+  prepareAttachment(bundle:Package,data:PluginDataAPI,instance:string,snapshot:()=>ActiveCapabilities):(()=>()=>Promise<void>)|undefined;
   installPreset(preset:Preset,source:string,expected?:PresetImpact):void;
 }
 type Archive=Parameters<typeof stagePackage>[1];
-type Release={id:string;version:string;open:()=>Promise<Archive>};
-type Registration={native?:Builtin[];packages?:Release[];preinstalled?:Preinstallation[];onManual?:(id:string)=>void;changed?:()=>void;preset?:(id:string,owner:string)=>PresetImpact};
-type InstallOrigin={source:'builtin';release:Release}|{source:'github';github:Origin}|{source:'local'};
+type Registration={preinstalled?:Preinstallation[];onManual?:(id:string)=>void;changed?:()=>void;preset?:(id:string,owner:string)=>PresetImpact};
+type InstallOrigin={source:'github';github:Origin}|{source:'local'};
 function external(github?:Origin):InstallOrigin{return github?{source:'github',github}:{source:'local'};}
 type ImportOptions={github?:Origin;signal?:AbortSignal};
-export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=[],packages=[],preinstalled=[],onManual,changed,preset}:Registration={}) {
-  const native=new Map(builtins.map(b=>[pluginId.parse(b.catalog.id),b]));
-  const releases=new Map(packages.map(p=>[pluginId.parse(p.id),p]));
-  if(native.size!==builtins.length||releases.size!==packages.length||packages.some(p=>native.has(p.id)))throw Error('PLUGIN_ID_CONFLICT');
-  if(new Set(preinstalled.map(p=>p.id)).size!==preinstalled.length||preinstalled.some(p=>builtin(p.id)))throw Error('PLUGIN_ID_CONFLICT');
-  let catalog:CatalogEntry[]|undefined;
-  function builtin(id:string){return native.has(id)||releases.has(id);}
-  function protect(id:string){
-    if(builtin(id))throw Error('BUILTIN_PLUGIN_PROTECTED');
-  }
+export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],onManual,changed,preset}:Registration={}) {
+  if(new Set(preinstalled.map(p=>p.id)).size!==preinstalled.length)throw Error('PLUGIN_ID_CONFLICT');
   function displayOrder(a:string,b:string){
     const rank=(id:string)=>priority[items.get(id)?.source??'local'];
-    return rank(a)-rank(b)||(native.get(a)?.order??0)-(native.get(b)?.order??0)||(a<b?-1:a>b?1:0);
+    return rank(a)-rank(b)||(a<b?-1:a>b?1:0);
   }
   const readers=new Map<Package,Promise<void>>();
   const records=installed(db),items=new Map<string,Loaded>(),revoke=new Map<string,()=>Promise<void>>();
   const timers=new Map<string,Promise<void>>();
   const closing=new AbortController();
-  const candidates=installations(root,{current:id=>items.get(id),extension,protect,preset,
+  const candidates=installations(root,{current:id=>items.get(id),extension,preset,
     retained:id=>hasPrivateData(db,id),inUse:host.inUse},closing.signal);
   type Notice={count:number;id?:string};
   const listeners=new Set<(event:Notice)=>void>();
@@ -63,8 +55,10 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
   }
   function notify(id:string){
     const item=items.get(id);
-    if(item&&status(item.version,item.install)==='available')updates.add(id);
+    const previous=updates.has(id);
+    if(item?.install.verified)updates.add(id);
     else updates.delete(id);
+    if(previous===updates.has(id))return;
     for(const send of listeners){
       try{send({count:updates.size,id});}catch{listeners.delete(send);}
     }
@@ -74,23 +68,19 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
   function ready(shutdown?:AbortSignal){
     if(checking||closing.signal.aborted||shutdown?.aborted)return;
     const signal=shutdown?AbortSignal.any([closing.signal,shutdown]):closing.signal;
-    const targets=[...items.values()].filter(row=>row.install.github).map(({id,install})=>{
+    const targets=[...items.values()].filter(row=>row.install.github).map(({id,version,install})=>{
       const controller=new AbortController();
       pendingChecks.set(id,controller);
-      return {id,install,removed:controller.signal};
+      return {id,version,install,removed:controller.signal};
     });
     checking=checkUpdates(targets,signal,(target,result)=>serial(target.id,async()=>{
       signal.throwIfAborted();
       const row=items.get(target.id);
       if(!row||row.install!==target.install||!row.install.github)return;
-      if('update' in result){
-        records.cache(row.id,result.update);
-        row.install.github.update=result.update;
-        row.install.verified=result.verified;
-        delete row.install.issue;
-      }else row.install.issue=result.issue;
+      row.install.verified=result.verified;
+      row.install.notes=result.notes;
       notify(row.id);
-    })).catch(()=>{if(!signal.aborted)console.error({code:'PLUGIN_UPDATE_FAILED'});})
+    })).catch(()=>{})
       .finally(()=>pendingChecks.clear());
   }
   function announceChange(){
@@ -137,46 +127,51 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
     if(bundle.manifest.id!==id||bundle.manifest.version!==version)throw Error('PLUGIN_ID_MISMATCH');
     return bundle;
   }
-  function commit(row:Row,bundle:Package|undefined,write:boolean,installing=false,expected?:PresetImpact) {
+  function commit(row:Row,bundle:Package|undefined,write:boolean,installing=false,expected?:(PresetImpact|undefined)[]) {
     closing.signal.throwIfAborted();
-    const builtin=native.get(row.id);
-    const item:Loaded={...row,...builtin?{builtin}:bundle?{bundle}:{
+    const item:Loaded={...row,...bundle?{bundle}:{
       failure:row.source==='github'&&!row.install.github?'GITHUB_PLUGIN_ID_MISMATCH':'PLUGIN_LOAD_FAILED',
     }};
-    if(row.enabled&&(bundle||builtin))item.instanceId=randomUUID();
-    const attach=!item.instanceId?undefined:builtin?builtin.prepare(item.instanceId,revoke.has(row.id)):
-      bundle&&host.prepareAttachment(bundle,privateData(db,row.id),item.instanceId);
+    if(row.enabled&&bundle)item.instanceId=randomUUID();
+    const attach=item.instanceId&&bundle?host.prepareAttachment(bundle,privateData(db,row.id),item.instanceId,
+      ()=>activeCapabilities(bundle.catalogInfo,item.disabled)):undefined;
     if(write)db.transaction(()=>{
-      if(installing||builtin)records.put(row.id,row.version,row.source,row.enabled,row.install.github);
+      if(installing)records.put(row.id,row.version,row.source,row.enabled,row.install.github,row.disabled);
       else records.enable(row.id,row.enabled);
-      if(installing&&bundle?.preset)host.installPreset(bundle.preset,row.id,expected);
+      if(installing)bundle?.presets.forEach((def,i)=>host.installPreset(def,row.id,expected?.[i]));
     });
     retire(row.id);
     items.set(row.id,item);
     if(attach)revoke.set(row.id,attach());
-    catalog=undefined;
     notify(item.id);
     if(started)announceChange();
   }
   async function load(row:Row,write=false){
+    let pkg:Package;
     try {
-      if(native.has(row.id))return commit(row,undefined,write);
       if(row.source==='github'&&!row.install.github)throw Error('GITHUB_PLUGIN_ID_MISMATCH');
-      const pkg=await available(row.id,row.version);
+      pkg=await available(row.id,row.version);
       if(row.enabled)await host.inspect(pkg,closing.signal);
-      commit(row,pkg,write);
-    }catch(error){
-      if(write)throw error;
-      commit(row,undefined,false);
+    }catch{
+      return commit(row,undefined,write);
     }
+    commit(row,pkg,write);
   }
   function describe(item:Loaded){
-    const {github,issue}=item.install;
-    return structuredClone({source:item.source,...item.source!=='builtin'&&{installationRevision:item.install.revision},
-      ...github&&{github:{repository:github.repository,commit:github.commit,
-      status:status(item.version,item.install),issue,checkedAt:github.update?.checkedAt,version:github.update?.version}},
-      ...item.builtin&&{name:item.builtin.catalog.title},id:item.id,version:item.version,enabled:item.enabled,instanceId:item.instanceId??null,
-      error:item.failure??null,manifest:item.bundle?.manifest??null,translations:item.builtin?.catalog.translations??item.bundle?.translations??{}});
+    const {github,verified,notes}=item.install;
+    const pkg=item.bundle,info=pkg?.catalogInfo;
+    return structuredClone({source:item.source,installationRevision:item.install.revision,
+      ...github&&{github:{repository:github.repository,commit:github.commit}},
+      ...verified&&{upgrade:{version:verified.manifest.version,...notes&&{notes}}},
+      id:item.id,version:item.version,enabled:item.enabled,instanceId:item.instanceId??null,
+      error:item.failure??null,manifest:pkg?.manifest??null,translations:pkg?.translations??{},
+      agents:pkg?.manifest.agents?.map(({id,install})=>{
+        const definition=pkg.agents.get(id)!;
+        return {id,agentId:definition.id,name:definition.name,install:!!install};
+      })??[],
+      capabilities:info?switches(info,item.disabled):[],variables:info?.variables??[],
+      dynamicContext:!!info?.dynamicContext,tools:info?.tools??[],skills:info?.skills??[],hooks:info?.hooks??[],
+    });
   }
   // Readers from earlier disables can share this installation's directory.
   // Once relocated they must never follow a later installation of the same ID.
@@ -192,7 +187,6 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
   }
   function uninstall(id:string,revision:string,deleteData:boolean){
     return serial(id,async()=>{
-      protect(id);
       const item=requireItem(id);
       if(item.install.revision!==revision)throw Error('PLUGIN_UNINSTALL_CONFLICT');
       // No await between checking *all* registrations and withdrawing this one.
@@ -203,7 +197,6 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
       }));
       retire(id);
       items.delete(id);
-      catalog=undefined;
       pendingChecks.get(id)?.abort();
       candidates.invalidate(id);
       const drains=relocateReaders(id,files.backup);
@@ -212,33 +205,25 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
       announceChange();
     });
   }
-  type Confirmation=Pick<Awaited<ReturnType<typeof candidates.claim>>,'prior'|'preset'>;
+  type Confirmation=Pick<Awaited<ReturnType<typeof candidates.claim>>,'prior'|'impacts'>;
   async function publish(stage:Stage,signal:AbortSignal,from:InstallOrigin,confirmation?:Confirmation,seeding=false){
     const {source}=from;
-    const release=from.source==='builtin'?from.release:undefined;
     const github=from.source==='github'?from.github:undefined;
     let deferred=false;
     try {
       const {id,version}=stage.candidate.manifest;
-      if(!release)protect(id);
       if(github&&!matchesRepository(id,github.repository))throw Error('GITHUB_PLUGIN_ID_MISMATCH');
-      if(native.has(id))throw Error('PLUGIN_ID_CONFLICT');
-      if(release&&(release.id!==id||release.version!==version))throw Error('INVALID_BUILTIN');
       return await serial(id,async()=>{
         const prior=items.get(id);
-        if(!release)protect(id);
         if(confirmation&&confirmation.prior!==prior)throw Error('PLUGIN_INSTALL_CONFLICT');
-        if(release&&prior){
-          if(prior.source!=='builtin')throw Error('PLUGIN_ID_CONFLICT');
-          if(prior.version===version&&!prior.failure)return describe(prior);
-        }
-        const enabled=source==='builtin'||(prior?.enabled??true);
+        const enabled=prior?.enabled??false;
+        const disabled=preferences(stage.candidate.catalogInfo,prior?.disabled??[]);
         signal.throwIfAborted();
         await host.inspect(stage.candidate,signal);
         signal.throwIfAborted();
         const install={github,revision:randomUUID()};
-        if(started&&!release&&!seeding)onManual?.(id);
-        const backup=stage.publish(prior?.version,bundle=>commit({id,version,enabled,source,install},bundle,true,true,confirmation?.preset));
+        if(started&&!seeding)onManual?.(id);
+        const backup=stage.publish(prior?.version,bundle=>commit({id,version,enabled,disabled,source,install},bundle,true,true,confirmation?.impacts));
         const drains=backup?relocateReaders(id,backup):[];
         if(drains.length){
           deferred=true;
@@ -259,40 +244,52 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
   function extension(id:string):CatalogEntry|undefined{
     const item=items.get(id);
     if(!item)return;
-    const info=item.builtin?.catalog??item.bundle?.catalogInfo;
-    if(!info)return {id,title:id,source:item.source,enabled:false,failed:true,variables:[],context:false,hooks:[],tools:[],skills:[]};
+    const info=item.bundle?.catalogInfo;
+    if(!info)return {id,title:id,source:item.source,enabled:false,failed:true,variables:[],dynamicContext:false,hooks:[],tools:[],skills:[]};
     return {...info,source:item.source,enabled:!!item.instanceId};
-  }
-  function extensions(){
-    return catalog??=[...items.keys()].sort().map(id=>extension(id)!)
-      .map(entry=>({...entry,hooks:entry.hooks.filter(name=>name!=='run.deleted')}))
-      .filter(p=>p.failed||p.variables.length||p.context||p.tools.length||p.skills.length||p.hooks.length);
   }
   async function preinstall(item:Preinstallation){
     if(records.exists(item.id))return;
     const signal=closing.signal;
     const github=origin.parse(item);
     const stage=await stagePreinstall(root,item,await item.open(),signal);
-    const agent=stage.candidate.preset;
-    let impact:PresetImpact|undefined;
+    const impacts:PresetImpact[]=[];
     try{
-      if(agent){
-        impact=preset?.(agent.id,item.id);
+      for(const agent of stage.candidate.presets){
+        const impact=preset?.(agent.id,item.id);
         if(!impact||impact.revision!==null)throw Error('PLUGIN_PRESET_CONFLICT');
+        impacts.push(impact);
       }
     }catch(error){await stage.cleanup();throw error;}
-    await publish(stage,signal,{source:'github',github},{prior:undefined,preset:impact},true);
+    await publish(stage,signal,{source:'github',github},{prior:undefined,impacts},true);
   }
   async function install(bytes:Archive,options:ImportOptions={}){
     const signal=AbortSignal.any([closing.signal,...options.signal?[options.signal]:[]]);
     return publish(await stagePackage(root,bytes,signal),signal,external(options.github));
   }
-  return {requireActive,data,extension,extensions,displayOrder,builtin,ready,observe,
-    update(id:string){
-      const item=requireItem(id);
-      return structuredClone(item.install.github?.update??null);
+  return {requireActive,data,extension,displayOrder,ready,observe,install,
+    status(id:string):'missing'|'disabled'|'failed'|'active'{
+      const item=items.get(id);
+      return !item?'missing':!item.enabled?'disabled':item.instanceId?'active':'failed';
     },
-    install,
+    packageAgent(id:string,localId:string){
+      const item=requireItem(id);
+      requireActive(id);
+      const definition=item.bundle?.agents.get(localId);
+      if(!definition)throw Error('PRESET_MISSING');
+      return {definition,revision:item.install.revision};
+    },
+    capability:(id:string,input:unknown)=>serial(id,async()=>{
+      const {installationRevision,...change}=capabilityPatch.parse(input);
+      const item=requireItem(id);
+      if(item.install.revision!==installationRevision)throw Error('PLUGIN_INSTALL_CONFLICT');
+      if(!item.instanceId||!item.bundle)throw Error('PLUGIN_INACTIVE');
+      const disabled=preferences(item.bundle.catalogInfo,item.disabled,change);
+      db.transaction(()=>records.saveDisabled(id,disabled));
+      item.disabled=disabled;
+      announceChange();
+      return describe(item);
+    }),
     inspect:candidates.inspect,cancel:candidates.cancel,uninstall,
     async confirm(id:string,request:AbortSignal){
       const signal=AbortSignal.any([closing.signal,request]);
@@ -305,42 +302,19 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
     },
     async start(){
       await cleanCandidates(root);
-      const saved=new Map(records.list().map(row=>[row.id,{...row,install:{...row.install,revision:randomUUID()}}]));
-      for(const [id,{version}] of native){
-        const previous=saved.get(id);
-        if(previous&&previous.source!=='builtin')throw Error('PLUGIN_ID_CONFLICT');
-        commit({id,version,source:'builtin',enabled:true,install:{revision:randomUUID()}},undefined,previous?.version!==version);
-        saved.delete(id);
-      }
-      for(const release of releases.values()){
-        const prior=saved.get(release.id);
-        if(prior){
-          if(prior.source!=='builtin')throw Error('PLUGIN_ID_CONFLICT');
-          if(prior.version===release.version)await load(prior);
-          else items.set(prior.id,prior);
-          saved.delete(prior.id);
-          if(prior.version===release.version&&!items.get(prior.id)?.failure)continue;
-        }
-        const stage=await stagePackage(root,await release.open(),closing.signal);
-        await publish(stage,closing.signal,{source:'builtin',release});
-      }
-      for(const row of saved.values()){
-        // Only registrations in this host or distribution can supply built-in code.
-        if(row.source==='builtin')continue;
+      for(const row of records.list()){
         pluginId.parse(row.id);
-        await serial(row.id,()=>load(row));
+        const install={...row.install,revision:randomUUID()};
+        await serial(row.id,()=>load({...row,install}));
       }
       started=true;
     },
-    uiStatus(saved:Set<string>,registered:Set<string>){
-      const removed=new Set<string>(),failed:string[]=[];
+    uiFailures(registered:ReadonlySet<string>){
+      const failed:string[]=[];
       for(const [id,item] of items){
-        if(item.builtin||!item.enabled||registered.has(id))continue;
-        if(!item.bundle||item.bundle.manifest.ui)failed.push(id);
-        else removed.add(id);
+        if(item.enabled&&!registered.has(id)&&(!item.bundle||item.bundle.manifest.ui))failed.push(id);
       }
-      if(started)for(const id of saved)if(pluginId.safeParse(id).success&&!items.has(id))removed.add(id);
-      return {removed,failed};
+      return failed.sort(displayOrder);
     },
     async close(){
       closing.abort();
@@ -351,25 +325,24 @@ export function createPlugins(db:Storage,root:string,host:Host,{native:builtins=
       items.clear();
     },
     identity(id:string){
-      const {version,bundle,builtin}=requireItem(id);
-      return {name:bundle?.manifest.name??builtin?.catalog.title??id,version};
+      const {version,bundle}=requireItem(id);
+      return {name:bundle?.manifest.name??id,version};
     },
     assetSources:()=>[...items.keys()].sort(displayOrder).flatMap(id=>{
       const {bundle,instanceId,version}=requireItem(id);
       return bundle&&instanceId?[{id,version,revision:instanceId,...bundle.assets()}]:[];
     }),
     list:()=>[...items.keys()].sort(displayOrder).map(id=>describe(requireItem(id))),
-    setting(id:string){const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.setting();},
+    setting(id:string){requireActive(id);const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.setting();},
     asset(id:string,path:string){const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.asset(path);},
     enabled:(id:string,enabled:boolean)=>serial(id,async()=>{
       const item=requireItem(id);
-      if(!enabled&&item.source==='builtin')throw Error('BUILTIN_PLUGIN_PROTECTED');
-      if(item.enabled!==enabled)await load({id,version:item.version,source:item.source,enabled,install:item.install},true);
+      if(item.enabled!==enabled)await load({id,version:item.version,source:item.source,enabled,disabled:item.disabled,install:item.install},true);
       return describe(requireItem(id));
     }),
     retry:(id:string)=>serial(id,async()=>{
-      const {enabled,version,source,install}=requireItem(id);
-      await load({id,version,enabled,source,install});
+      const {enabled,disabled,version,source,install}=requireItem(id);
+      await load({id,version,enabled,disabled,source,install});
       return describe(requireItem(id));
     }),
   };

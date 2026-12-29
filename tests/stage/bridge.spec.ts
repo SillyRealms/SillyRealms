@@ -3,7 +3,7 @@ import {browser} from '../fixtures/browser.js';
 import {installZip,pack,manifest,script} from '../fixtures/plugins/index.js';
 
 it('keeps a single frame and live channel through 50 changes, then closes it on navigation',async()=>{
-  const {setup,page,frame,call,requests,enter,errors}=await browser([],false);
+  const {setup,page,frame,call,requests,enter,errors}=await browser([]);
   await page.addInitScript(`(()=>{
     const created=new Set();
     const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
@@ -39,7 +39,7 @@ it('keeps a single frame and live channel through 50 changes, then closes it on 
   expect(after.live).toBe(1);
   expect(after.urls).toBeLessThanOrEqual(baseline.urls+1);
   expect(after.ports).toBeLessThanOrEqual(baseline.ports+1);
-  expect(requests.filter(r=>r.path===session+'/ui/prepare')).toHaveLength(1);
+  expect(requests.filter(r=>r.path===session+'/ui')).toHaveLength(1);
   expect(requests.filter(r=>r.path===session+'/events')).toHaveLength(1);
   expect(requests.filter(r=>r.path.endsWith('/components'))).toHaveLength(26);
   console.info('50 switches',baseline,after);
@@ -57,7 +57,7 @@ it('isolates a thrown slot and retries only the failed instance',async()=>{
   const {session,sessionId}=await setup();
   const ui={components:[{id:'Broken',path:'components/Scene.tsx'},{id:'Widget',path:'components/Widget.tsx'}],
     slots:['Broken','Widget'].map(component=>({id:component,name:component,slot:'header',component}))};
-  await installZip(call,await pack({specVersion:"0.1",name:'Atlas',id:manifest.id,version:manifest.version,ui},'',{
+  await installZip(call,await pack({specVersion:"0.2",name:'Atlas',id:manifest.id,version:manifest.version,ui},'',{
     'components/Scene.tsx':"export default function Bad(){throw Error('Slot');}",
     'components/Widget.tsx':"export default ()=> <b>Healthy</b>"}));
   await enter(sessionId);
@@ -68,20 +68,20 @@ it('isolates a thrown slot and retries only the failed instance',async()=>{
   const loads=(name:string)=>requests.filter(r=>r.path.endsWith('/components')&&r.body?.includes(name)).length;
   await expect.poll(()=>loads('Broken')).toBe(2);
   expect(loads('Widget')).toBe(1);
-  expect((await call(session)).runtimeConfig.ui.components.every((r:{enabled:boolean})=>r.enabled)).toBe(true);
+  expect((await call(session)).runtimeConfig.ui.slots).toEqual([]);
   await frame.locator('.sr-story').waitFor();
   expect(await input.textContent()).toBe('keep');
 },30000);
 
 it('discards a late component response when disabling and re-enabling during load',async()=>{
-  const {setup,call,enter,frame,page,requests,errors}=await browser([],false);
+  const {setup,call,enter,frame,page,requests,errors}=await browser([]);
 
   const {sessionId,session}=await setup();
   await installZip(call,await pack(manifest,script,{
     'components/Widget.tsx':"globalThis.loaded=(globalThis.loaded||0)+1;export default ()=> <b>active {globalThis.loaded}</b>"}));
   let release!:()=>void;
   const blocked=new Promise<void>(resolve=>{release=resolve;});
-  const url='**'+session+'/providers/components';
+  const url='**'+session+'/ui/components';
   let held=false;
   await page.route(url,async route=>{
     const response=await route.fetch();
@@ -101,7 +101,7 @@ it('discards a late component response when disabling and re-enabling during loa
   await page.unrouteAll({behavior:'wait'});
   expect(await frame.getByText('active 1').count()).toBe(1);
   const changes=requests.filter(r=>r.path===session&&r.method==='PATCH').map(r=>JSON.parse(r.body!));
-  expect(changes).toEqual([false,true].map(enabled=>({ui:{op:'component.enabled',target:{providerId:manifest.id,id:'demo'},enabled}})));
+  expect(changes).toEqual([false,true].map(enabled=>({ui:{op:'slot.enabled',target:{providerType:'plugin',providerId:manifest.id,id:'demo'},enabled}})));
   expect(errors).toEqual([]);
 },30000);
 
@@ -121,10 +121,11 @@ it('retains the editor and one formal task while disabling a contribution',async
     await toggle.click();
     await expect.poll(()=>toggle.getAttribute('aria-checked')).toBe('false');
     const after=await call(session);
-    expect(after.main.activeRun).toEqual(before.main.activeRun);
-    expect(after.runtimeConfig).toEqual({...before.runtimeConfig,ui:{components:[
-      {providerId:manifest.id,id:'demo',enabled:false},
-    ],messageRules:[]}});
+    expect(after).not.toHaveProperty('main');
+    expect((await call(session+'/threads/main/runs')).activeRunId).toBeTruthy();
+    expect(after.runtimeConfig).toEqual({...before.runtimeConfig,ui:{slots:[
+      {providerType:'plugin',providerId:manifest.id,id:'demo',enabled:false},
+    ],messageRules:[],messageRuleOrder:[]}});
     await draft.press('End');await draft.press('!');
     expect(await draft.getAttribute('data-before')).toBe('true');
   }finally{model.release();}

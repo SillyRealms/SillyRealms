@@ -1,5 +1,5 @@
 import {i18n} from '../../../ui/i18n/instance.js';
-import {stateScopes, validateStateSchema, type Json, type StateDefinition, type StateSchema, type StateScope} from './state-validation.js';
+import {validateStateValue, stateScopes, validateStateSchema, type Json, type StateDefinition, type StateSchema, type StateScope} from './state-validation.js';
 
 export type StateDescriptionNode = {
   key: string;
@@ -81,4 +81,17 @@ export function stateDescriptionLabel(node: StateDescriptionNode): string {
 
 export function shouldEnterStateDetail(mobile: boolean, depth: number): boolean {
   return mobile && depth >= 2;
+}
+
+/** Display the same root-value projection used when creating the opening. */
+export function openingValues(schema:StateSchema|null,values:Record<string,Json>={}){
+  const definitions=schema?.run??[];
+  const keys=new Set(definitions.map(item=>item.id));
+  if(Object.keys(values).some(key=>!keys.has(key)))throw Error('STATE_SCHEMA_MISMATCH');
+  return definitions.map(definition=>{
+    const {id}=definition;
+    const value=Object.hasOwn(values,id)?values[id]:definition.value;
+    validateStateValue(definition,value,id,'run');
+    return {id,value};
+  });
 }

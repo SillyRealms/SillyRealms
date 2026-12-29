@@ -5,7 +5,7 @@ it('opens an unsaved template with a blank name and persists a separate preset o
   const {page,webOrigin,call,requests,errors}=await browser();
   const base='/agent-definitions';
   const template=await call(base+'/template');
-  await page.goto(webOrigin+'/?page=presets&id=narrative');
+  await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
   await page.locator('input[data-definition="narrative"]').waitFor();
   await page.getByRole('button',{name:'新建',exact:true}).click();
   const name=page.locator('input[data-definition="draft"]');
@@ -24,7 +24,7 @@ it('opens an unsaved template with a blank name and persists a separate preset o
 
 it('retries a failed template request and discards a new draft without writing it',async()=>{
   const {page,webOrigin,requests}=await browser();
-  await page.goto(webOrigin+'/?page=presets&id=narrative');
+  await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
   const original=page.locator('input[data-definition="narrative"]');
   await original.waitFor();
   await page.route('**/agent-definitions/template',route=>route.abort(),{times:1});

@@ -9,7 +9,11 @@ const patch=z.strictObject({title:z.string().trim().min(1).nullable().optional()
   .refine(p=>p.title!==undefined||p.fontSize!==undefined);
 export function createWorldSessions(store:WorldStore,root:string,d:Dependencies,fetcher?:Parameters<typeof createLibrary>[3],onManual?:(id:string)=>void) {
   const {transaction,saves,worlds}=store;
-  const {removeFiles,...library}=createLibrary(store,root,(id,next)=>checkReplacement(store,d,id,next),fetcher,onManual);
+  const {removeFiles,...library}=createLibrary(store,root,(id,next)=>checkReplacement(store,id,next),fetcher,onManual,id=>{
+    if(d.worldChanged)for(const sid of saves.ids(id)){
+      try{d.worldChanged(sid);}catch{console.error({code:'WORLD_OBSERVER_FAILED',name:'world.changed'});}
+    }
+  });
   function get(sessionId:string) {
     const worldId=saves.owner(sessionId);
     const {name:worldName,cover}=worlds.get(worldId);
@@ -18,12 +22,14 @@ export function createWorldSessions(store:WorldStore,root:string,d:Dependencies,
   }
   function update(id:string,raw:z.input<typeof patch>){
     const {title,fontSize}=patch.parse(raw);
-    const result=transaction(()=>{
+    let changed=false;
+    return transaction(()=>{
       saves.owner(id);
-      return d.sessions.update(id,()=>({...title!==undefined&&{title},...fontSize!==undefined&&{fontSize}}));
-    });
-    notify(d,'session.configuration.updated',{sessionId:id});
-    return result;
+      return d.sessions.update(id,current=>{
+        changed=(title!==undefined&&title!==current.title)||(fontSize!==undefined&&fontSize!==current.runtimeConfig.fontSize);
+        return {...title!==undefined&&{title},...fontSize!==undefined&&{fontSize}};
+      });
+    },()=>{if(changed)notify(d,'session.configuration.updated',{sessionId:id});});
   }
   function remove(sessionId:string){
     transaction(()=>{saves.owner(sessionId);d.sessions.remove(sessionId);});
@@ -46,4 +52,3 @@ export function createWorldSessions(store:WorldStore,root:string,d:Dependencies,
   }
   return {library:{...library,remove:removeWorld},saves:{worldNames:saves.worldNames,candidates:saves.candidates,owner:saves.owner,create:creation(store,d),get,update,remove,list:groupList(store,d.sessions)}};
 }
-export {createRunState} from './run-state.js';

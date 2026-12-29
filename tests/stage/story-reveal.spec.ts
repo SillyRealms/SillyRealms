@@ -40,7 +40,7 @@ it('reveals only enabled panels of the calling provider without saving a prefere
   }
   await enter(sessionId);
   await after.click();
-  await expect.poll(()=>call(session+'/ui/prepare','POST',{})).toMatchObject({storyAfterExpanded:false});
+  await expect.poll(async()=>(await call(session)).runtimeConfig).toMatchObject({storyAfterExpanded:false});
   await run('foreign','unavailable');
   expect(await after.getAttribute('aria-expanded')).toBe('false');
   await run('note','accepted');

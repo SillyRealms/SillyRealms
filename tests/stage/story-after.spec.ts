@@ -89,7 +89,7 @@ it('keeps autonomous instances across tab, fold, run and regeneration changes an
   expect(await input.inputValue()).toBe('第二项');
   expect(await notes.getAttribute('aria-selected')).toBe('true');
   await toggle.click();
-  await expect.poll(async()=>(await call('/sessions/'+sessionId+'/ui/prepare','POST',{})).storyAfterExpanded).toBe(false);
+  await expect.poll(async()=>(await call('/sessions/'+sessionId)).runtimeConfig.storyAfterExpanded).toBe(false);
   expect(requests.filter(r=>r.method==='PATCH'&&r.path==='/sessions/'+sessionId).map(r=>JSON.parse(r.body!)))
     .toEqual([{storyAfterExpanded:false},{storyAfterExpanded:true},{storyAfterExpanded:false}]);
   await enter(sessionId);
@@ -125,7 +125,7 @@ it('mounts inactive components with null turn fields when the initial history is
 },40000);
 
 it.each(['warm-white','neutral-gray'])('keeps long tabs inside the reading column in %s',async theme=>{
-  const {page,frame,setup,enter,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,setup,enter,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const {sessionId}=await setup();
@@ -158,7 +158,7 @@ it.each(['warm-white','neutral-gray'])('keeps long tabs inside the reading colum
 },40000);
 
 it.each(['warm-white','neutral-gray'])('preserves the world component layout when plugin tabs join in %s',async theme=>{
-  const {call,frame,page,enter,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {call,frame,page,enter,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const zip=new ZipFile(),body=buffer(zip.outputStream),world=card('demo','渡口');
@@ -204,4 +204,19 @@ it.each(['warm-white','neutral-gray'])('preserves the world component layout whe
     }
   }
   expect(errors).toEqual([]);
+},30000);
+
+it('restores an unsaved expansion without losing the mounted component draft',async()=>{
+  const {setup,page,enter,call,frame}=await browser([]);
+  const {sessionId,session}=await setup();
+  await installZip(call,await extras(['行程']));
+  await enter(sessionId);
+  const input=frame.getByRole('textbox',{name:'记录'});
+  await input.fill('Keep');
+  await page.route('**'+session,route=>route.request().method()==='PATCH'?route.abort():route.continue());
+  const toggle=frame.locator('[data-story-after-toggle]');
+  await toggle.click();
+  await page.getByRole('alert').first().waitFor();
+  await expect.poll(()=>toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(await input.inputValue()).toBe('Keep');
 },30000);

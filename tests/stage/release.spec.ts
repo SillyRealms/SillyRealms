@@ -19,7 +19,7 @@ it('loads both headers, stops analysis on disable and restores saved selections'
   await frame.getByText('waiting').waitFor();
   await frame.getByText('VN stage').waitFor();
   expect(await frame.getByText(/^(waiting|VN stage)$/).allTextContents()).toEqual(['waiting','VN stage']);
-  expect(requests.filter(r=>r.path.endsWith('/providers/components')).map(r=>JSON.parse(r.body!).providerId).sort()).toEqual(['test/atlas','test/vn']);
+  expect(requests.filter(r=>r.path.endsWith('/ui/components')).map(r=>JSON.parse(r.body!).providerId).sort()).toEqual(['test/atlas','test/vn']);
   expect(requests.filter(r=>r.path===session&&r.method==='PATCH'&&r.body?.includes('test/atlas'))).toHaveLength(0);
   const draft=frame.getByLabel('输入消息');
   await draft.fill('go');await draft.press('Control+Enter');
@@ -38,7 +38,7 @@ it('loads both headers, stops analysis on disable and restores saved selections'
   await settings.click();
   await frame.getByText('VN stage').waitFor();
   expect((await call(session)).runtimeConfig.agentId).toBe('narrative');
-  await page.locator('[data-preset]').click();await page.locator('[data-preset-id="'+preset+'"]').click();
+  await page.locator('[data-agent]').click();await page.locator('[data-agent-id="'+preset+'"]').click();
   await expect.poll(async()=>(await call(session)).runtimeConfig.agentId).toBe(preset);
   await draft.fill('留给明天');
   await expect.poll(()=>page.evaluate(id=>JSON.parse(sessionStorage.getItem('sr:draft:'+id)??'null')?.text,sessionId)).toBe('留给明天');
@@ -53,12 +53,12 @@ it('loads both headers, stops analysis on disable and restores saved selections'
   expect(await frame.getByRole('alert').count()).toBe(0);
   expect(model.requests).toHaveLength(3);
   await draft.fill('重新启用');
-  expect((await call(session)).runtimeConfig.ui.components).toContainEqual({providerId:'test/vn',id:'scene',enabled:true});
+  expect((await call(session)).runtimeConfig.ui.slots).toEqual([{providerType:'plugin',providerId:'test/atlas',id:'scene',enabled:false}]);
   await page.goto('about:blank');
   await call('/plugins/test/vn/enabled','PATCH',{enabled:true});
   await enter(sessionId);
   await frame.getByText('VN stage').waitFor();
-  await expect.poll(()=>page.locator('[data-preset]').getAttribute('data-preset')).toBe(preset);
+  await expect.poll(()=>page.locator('[data-agent]').getAttribute('data-agent')).toBe(preset);
   await draft.press('Control+Enter');
   await expect.poll(async()=>(await call(runs)).items[0].status==='completed'&&(await call(runs)).items.length).toBe(4);
   await page.goto('about:blank');

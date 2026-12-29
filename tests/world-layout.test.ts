@@ -33,7 +33,10 @@ it('selects the last installed release across upgrades, downgrades and reinstall
     expect(library.versions.get('demo').currentVersion).toBe(version);
     expect(store.worlds.content('demo').data.publication.release.notes).toBe(color);
     expect(await readFile((await library.asset('demo','assets/item.txt')).path,'utf8')).toBe(color);
-    expect(await read.style('demo','sr-asset://assets/theme.css')).toContain(color);
+    const item=await read.directory('demo');
+    expect(item).toMatchObject({providerType:'world',providerId:'demo',name:'demo',version:String(read.revision('demo')),
+      components:[{id:'Scene',path:'components/Scene.tsx'}],slots:[{id:'scene',component:'Scene'}]});
+    expect(item?.style).toContain(color);
     expect((await read.components('demo',['Scene']))[0]!.files['components/Scene.tsx']).toContain(color);
   }
   expect((await readdir(dir)).sort()).toEqual(['1.0.0','1.2.0','2.0.0']);

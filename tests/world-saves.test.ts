@@ -3,18 +3,25 @@ import {groupList} from '@sillyrealms/server/testing';
 import {world,card,runCard,choice,json} from './fixtures/world.js';
 
 it('opens an author message only, using empty UI and empty model',async()=>{
-  const {library,saves,thread,sessions,events,vault}=await world();
+  const {library,saves,thread,sessions,events,vault,read}=await world();
   await library.import(json(card()));
 
   const {sessionId}=saves.create(choice);
-  expect(sessions.get(sessionId)).toMatchObject({title:'Start',runtimeConfig:{provider:{'sillyrealms/world':choice},
+  expect(read.binding(sessionId)).toEqual({worldId:'demo',userCharacterId:'me',openingId:'first'});
+  expect(read.display(sessionId)).toMatchObject({id:'demo',revision:1,userCharacterId:'me',openingId:'first',resources:[]});
+  expect(await read.directory('demo')).toBeUndefined();
+  expect(sessions.get(sessionId).runtimeConfig).not.toHaveProperty('provider');
+  expect(sessions.get(sessionId)).toMatchObject({title:'Start',runtimeConfig:{
     agentId:'narrative',apiModelConfigId:null}});
-  expect(sessions.get(sessionId).runtimeConfig.ui).toEqual({components:[],messageRules:[]});
+  expect(sessions.get(sessionId).runtimeConfig.ui).toEqual({slots:[],messageRules:[],messageRuleOrder:[]});
   expect(events.map(e=>e.name)).toEqual(['session.created']);
   expect(thread.runs({sessionId,threadId:'main'}).items).toMatchObject([{origin:'opening',usage:{totalTokens:0},
     messages:[{role:'assistant',content:'Hello Player'}]}]);
   expect(saves.update(sessionId,{title:null,fontSize:19})).toMatchObject({title:null,runtimeConfig:{fontSize:19}});
   expect(events.at(-1)?.name).toBe('session.configuration.updated');
+  const after=sessions.get(sessionId);
+  expect(saves.update(sessionId,{title:null,fontSize:19})).toEqual(after);
+  expect(events.map(e=>e.name)).toEqual(['session.created','session.configuration.updated']);
   for(const patch of [{userCharacterId:'other'},{openingId:'bad'},{userCharacterId:'bad'},{runtimeConfig:{provider:{}}},
     {runtimeConfig:{agentId:'missing'}},{stage:{kind:'world'}}])expect(()=>saves.create({...choice,...patch})).toThrow();
   expect(vault.reads).toBe(0);
@@ -45,8 +52,8 @@ it('paginates complete visible groups independently of batch, hiding newest reco
     for(let i=0;i<(j===1?25:5);i++){
       const id=worldId+'-'+i;
       time.mockReturnValue(1000+i%3);
-      const s=sessions.create({id,runtimeConfig:{provider:{},agentId:'x',apiModelConfigId:null}});
-      store.saves.associate(id,worldId,{});
+      const s=sessions.create({id,runtimeConfig:{agentId:'x',apiModelConfigId:null}});
+      store.saves.associate(id,{worldId,userCharacterId:'me',openingId:'first'},{});
       records.push({id,worldId,time:s.updatedAt});
     }
   }

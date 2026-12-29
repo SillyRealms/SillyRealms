@@ -9,13 +9,13 @@ it.each([
   {locale:'en',width:390,theme:'neutral-gray',label:'Delete turn'},
   {locale:'ja',width:340,theme:'neutral-gray',label:'このターンを削除'},
 ])('confirms only the last turn and preserves drafts at $width px',async({width,theme,locale,label})=>{
-  const {frame,call,setup,page,model,requests,errors,webOrigin}=await browser(['ok','unicode'],true,resolve('apps/server/dist/bootstrap'));
+  const {frame,call,setup,page,model,requests,errors,webOrigin}=await browser(['ok','unicode'],resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
   await page.setViewportSize({width,height:800});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
-  const first=await call(runs,'POST',{input:'first'});
-  const second=await call(runs,'POST',{input:'second'});
+  const first=await call(runs,'POST',{agentId:'narrative',input:'first'});
+  const second=await call(runs,'POST',{agentId:'narrative',input:'second'});
   await page.goto(webOrigin+'/?sessionId='+sessionId);
   const action=frame.getByRole('button',{name:label,exact:true});
   await action.waitFor();
@@ -61,8 +61,8 @@ it.each([
 it('accepts an SSE before a lost reply and never retries when both are missing',async()=>{
   const {page,frame,enter,setup,call,requests,model}=await browser(['ok','unicode']);
   const {sessionId,runs}=await setup();
-  await call(runs,'POST',{input:'first'});
-  await call(runs,'POST',{input:'second'});
+  await call(runs,'POST',{agentId:'narrative',input:'first'});
+  await call(runs,'POST',{agentId:'narrative',input:'second'});
   await enter(sessionId);
   const action=frame.locator('.sr-turn-delete');
   async function confirm(){
@@ -92,7 +92,7 @@ it('lets commands target an exact side turn or omit its ID and emits the full re
   const {sessionId,session}=await setup();
   const threadId='private';
   await call(session+'/threads','POST',{id:threadId});
-  for(const input of ['first','second'])await call(session+'/threads/private/runs','POST',{input});
+  for(const input of ['first','second'])await call(session+'/threads/private/runs','POST',{agentId:'narrative',input});
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':`
     import {useSRCommand} from '@sillyrealms/sdk'
     export default function Commands(){
@@ -123,7 +123,7 @@ it('lets commands target an exact side turn or omit its ID and emits the full re
 it('keeps delete last across both optional switches and drops a stale confirmation',async()=>{
   const {page,frame,call,setup,enter,requests}=await browser(['ok','ok']);
   const {sessionId,runs}=await setup();
-  await call(runs,'POST',{input:'one'});
+  await call(runs,'POST',{agentId:'narrative',input:'one'});
   for(const [id,slot] of [['aside','story.run.aside'],['after','story.after']] as const){
     await installZip(call,await author('demo/'+id,undefined,'',{'components/View.tsx':'export default ()=> <div>Test</div>'},
       undefined,{components:[{id:'View',path:'components/View.tsx'}],slots:[{id,slot,name:id,component:'View'}]}));
@@ -146,7 +146,7 @@ it('keeps delete last across both optional switches and drops a stale confirmati
   await actions.locator('.sr-turn-delete').click();
   const dialog=frame.getByRole('dialog',{name:'删除本轮？'});
   await dialog.waitFor();
-  await call(runs,'POST',{input:'next'});
+  await call(runs,'POST',{agentId:'narrative',input:'next'});
   await dialog.waitFor({state:'hidden'});
   expect(requests.filter(r=>r.method==='DELETE')).toEqual([]);
   expect((await call(runs)).items).toHaveLength(3);

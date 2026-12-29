@@ -48,7 +48,7 @@ export function requestFlow(track:Track,c:Context,work:Work) {
     let unsubscribe=()=>{};
     const job=work(signal,send,(hub,id,run)=>{
       unsubscribe=hub.listen(id,notice=>{
-        if(!('provider' in notice)||notice.provider!=='platform')return;
+        if(!('provider' in notice)||notice.provider!==null)return;
         const {event,data}=notice;
         if(data.runId===run&&/^run\.(delta|tool|usage|summarizing|summarized)$/.test(event))send(event,data);
       });

@@ -1,4 +1,13 @@
 import {api,ApiError,client,json} from './request.js';
+import type {PluginSource,PluginTranslations,CapabilitySwitch,ToolDeclaration} from '@sillyrealms/contracts/plugin';
+export type InstalledPlugin={
+  id:string;source:PluginSource;installationRevision:string;enabled:boolean;name?:string;
+  error?:string;translations?:PluginTranslations;
+  agents:{id:string;agentId:string;name:string;install:boolean}[];
+  capabilities:CapabilitySwitch[];variables:string[];dynamicContext:boolean;
+  tools:ToolDeclaration[];hooks:string[];
+  skills:{name:string;description:string;disableModelInvocation:boolean;revision:string}[];
+};
 import {open} from '../transport/sse.js';
 export type {PluginManifest,PluginSource,PluginTranslations} from '@sillyrealms/contracts/plugin';
 import {segment} from './index.js';

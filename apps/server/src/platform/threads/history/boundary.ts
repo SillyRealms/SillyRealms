@@ -1,7 +1,7 @@
 import {ensure,type Compaction,type Row} from '../types.js';
 import type {Store} from '../store/index.js';
 
-export function callsOf(row:Row):{id:string;toolRef:{name:string;provider:string}}[] {
+export function callsOf(row:Row):{id:string;toolRef:import('@sillyrealms/contracts/plugin').UsedTool}[] {
   return row.role==='assistant' && row.type==='message'?JSON.parse(row.ext_data).calls??[]:[];
 }
 export function closed(s:Store,last:Row) {

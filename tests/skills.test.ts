@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {rm,writeFile} from 'node:fs/promises';
 import {demo} from './fixtures/extensions/skill-demo.mjs';
 import {author} from './fixtures/extensions/index.js';
-import {installZip,mounted,pack} from './fixtures/plugins/index.js';
+import {installZip,installAndEnable,mounted,pack} from './fixtures/plugins/index.js';
 import {observer,type Query} from './fixtures/session-sources.js';
 import {modelServer} from './fixtures/model-server.js';
 import {service,sse,stream} from './fixtures/server.js';
@@ -12,9 +12,9 @@ import {service,sse,stream} from './fixtures/server.js';
 const yaml=createRequire(import.meta.url)('js-yaml') as {load(text:string):{available_skills?:{name:string;description:string;location:string}[];available_scripts?:string[]}};
 const owner='studio/shop',agentId='plugin:studio/shop#story',req={input:'Two rice',agentId};
 const root='/skills/studio/shop/menu-pricing/',main=root+'SKILL.md',script=root+'scripts/quote.js';
-const ref={provider:owner,name:'menu-pricing'},receipt={provider:owner,name:'receipt'};
-const read=(...paths:string[])=>({name:'read_skill__sr_d38b132b3c5b5de5139ea83a',args:{paths}});
-const run=(path=script)=>({name:'run_skill_script__sr_fb9102d6af88be62bd080882',args:{path,input:{item:'rice',count:2}}});
+const ref={provider:owner,name:'menu-pricing'};
+const read=(...paths:string[])=>({name:'read_skill',args:{paths}});
+const run=(path=script)=>({name:'run_skill_script',args:{path,input:{item:'rice',count:2}}});
 const header='---\ndescription: Price items\n---\nFollow the menu.';
 const menu='skills/menu-pricing/';
 const replacement=(files:Record<string,string>={})=>author(owner,undefined,'',{[menu+'SKILL.md']:header,...files});
@@ -25,14 +25,15 @@ it('installs the demo through HTTP, reads on demand, executes QuickJS and replay
   const {runs,sessionId}=await setup();
   const zip=await demo();
   const preview=await call('/plugins/inspect','POST',zip);
-  expect(preview).toMatchObject({hasPreset:true,skills:['menu-pricing','receipt']});
-  expect((await call('/plugins')).items).toMatchObject([{id:'sillyrealms/world',enabled:true}]);
+  expect(preview).toMatchObject({agentChanges:[{agentId}],skills:['menu-pricing','receipt']});
+  expect((await call('/plugins')).items).toEqual([]);
   await call('/plugins/install','POST',{installId:preview.installId});
+  await call('/plugins/'+owner+'/enabled','PATCH',{enabled:true});
   const job=stream(await request(runs,'POST',req,sse));
   await job.until('accepted');
   expect(await job.until('result')).toMatchObject({status:'completed',text:'Okay'});
   const messages=mock.requests.map(r=>JSON.stringify(r.payload.messages));
-  expect(mock.requests[0]!.payload.tools!.map(t=>t.function.name)).toEqual(['read_skill__sr_d38b132b3c5b5de5139ea83a', 'run_skill_script__sr_fb9102d6af88be62bd080882']);
+  expect(mock.requests[0]!.payload.tools!.map(t=>t.function.name)).toEqual(['read_skill', 'run_skill_script']);
   expect(messages[0]).not.toContain('scripts/quote.js');
   expect(messages[1]).toContain('scripts/quote.js');
   expect(messages[2]).toContain('Order rice or tea');
@@ -40,13 +41,13 @@ it('installs the demo through HTTP, reads on demand, executes QuickJS and replay
   expect(messages[3]).not.toContain('ctx.resources');
   const before=await call(runs);
   await call('/plugins/'+owner+'/enabled','PATCH',{enabled:false});
-  expect((await call('/agent/execute','POST',{...req,sessionId,skills:[receipt]})).text).toBe('Okay');
+  expect((await call('/agent/execute','POST',{...req,sessionId})).text).toBe('Okay');
   expect(mock.requests[4]!.payload.tools??[]).toEqual([]);
   expect(JSON.stringify(mock.requests[4]!.payload.messages)).toContain('total');
   expect(await call(runs)).toEqual(before);
   await call('/plugins/'+owner+'/enabled','PATCH',{enabled:true});
-  await call('/agent/execute','POST',{...req,sessionId,tools:[],skills:[receipt]});
-  expect(JSON.stringify(mock.requests[5]!.payload.messages)).toContain('Print the item names');
+  await call('/agent/execute','POST',{...req,sessionId});
+  expect(JSON.stringify(mock.requests[5]!.payload.messages)).not.toContain('Print the item names');
   expect((await request('/agent/execute','POST',{...req,sessionId,skills:[ref,ref]})).ok).toBe(false);
   expect((await request('/agent/execute','POST',{...req,skills:[ref]})).ok).toBe(false);
   if(process.env.SR_SKILL_TRACE==='1')
@@ -56,7 +57,7 @@ it('installs the demo through HTTP, reads on demand, executes QuickJS and replay
 type Call=ReturnType<typeof read>|ReturnType<typeof run>;
 async function setup(){
   const env=await mounted();
-  await env.plugins.install(await demo());
+  await installAndEnable(env.plugins,await demo());
   env.services.resolve=env.presets.resolve;
   const batches:Call[][]=[];
   const opts={before:async(_q:Query)=>{},index:0};
@@ -80,26 +81,17 @@ it('distinguishes omission, explicit only, empty, provider and tool restrictions
   const tools=latest().tools;
   expect(yaml.load(tools[0]!.description).available_skills).toEqual([{name:ref.name,location:main,description:'Calculate a quote from menu prices and item quantities.'}]);
   expect(JSON.stringify(latest().messages)).not.toContain('Print the item names');
-  for(const limits of [{skills:[]},{providers:[]},{tools:[]},{skills:[{provider:owner,name:'unknown'}]}]){
-    await rt.execute({...req,...limits});
-    expect(latest().tools).toHaveLength(0);
-  }
-  await rt.execute({...req,tools:[{provider:'sr.skills',name:'run_skill_script'}]});
-  expect(yaml.load(latest().tools[0]!.description).available_scripts).toEqual([script]);
-  await rt.execute({...req,providers:[owner],tools:[{provider:'sr.skills',name:'read_skill'}],skills:[ref]});
-  expect(latest().tools.map(t=>t.name)).toEqual(['read_skill__sr_d38b132b3c5b5de5139ea83a']);
-  expect(yaml.load(latest().tools[0]!.description).available_skills).toBeUndefined();
-  expect(JSON.stringify(latest().messages)).toContain('scripts/quote.js');
+  for(const limits of [{skills:[]},{providers:[]},{tools:[]},{skills:[{provider:owner,name:'unknown'}]}])
+    await expect(rt.execute({...req,...limits})).rejects.toThrow();
+  expect(tools.map(t=>t.name)).toEqual(['read_skill','run_skill_script']);
   expect(rows()).toEqual(before);
   const saved=presets.details(agentId);
-  expect(saved.revision).toBe(1);
-  expect(saved.definition.plugins).toEqual({});
-  expect(presets.resolve(agentId).skills).toEqual([ref,receipt]);
-  expect((await rt.run({...req,tools:[],skills:[receipt,ref]},observer)).status).toBe('completed');
-  const contexts=rows().filter(e=>e.type==='context');
-  expect(contexts.map(e=>e.type==='context'&&e.payload.title)).toEqual(['receipt','menu-pricing']);
-  expect(rows().at(-2)).toMatchObject({type:'message',payload:{message:{content:req.input}}});
+  presets.update(agentId,{...saved.definition,plugins:[]},{expectedRevision:saved.revision});
+  await rt.execute(req);
+  expect(latest().tools).toHaveLength(0);
+  expect(rows()).toEqual(before);
 });
+
 it('rejects unlisted paths, preserves duplicates and keeps executable source separate from isolated execution',async()=>{
   const {open,batches,results,plugins,rows}=await setup();
   await plugins.install(await replacement({
@@ -120,17 +112,16 @@ it('rejects unlisted paths, preserves duplicates and keeps executable source sep
   expect(invalid.status).toBe('unavailable');
   const entries=rows().filter(e=>e.type==='message').filter(e=>e.role==='toolResult');
   expect(entries[0]?.payload.references).toHaveLength(5);
-  expect(entries[1]?.payload.references?.[0]?.ref_id).toContain('skill-script');
+  expect(entries[1]?.payload.references?.[0]?.refId).toContain('skill-script');
   expect(entries[2]?.payload.references??[]).toHaveLength(0);
 });
 it('skips changed files independently and retains original files after same-version replacement',async()=>{
   const {open,plugins,deps,latest,results,batches,opts}=await setup();
   await writeFile(join(deps.root,'plugins',owner,'1.0.0',menu,'SKILL.md'),header);
-  await open().execute({...req,skills:[ref,receipt]});
-  expect(JSON.stringify(latest().messages)).toContain('Print the item names');
+  batches.push([read(main)]);
+  await open().execute(req);
+  expect(results()[0].items[0].status).toBe('unavailable');
   expect(JSON.stringify(latest().messages)).not.toContain('Follow the menu');
-  await open().execute({...req,skills:[ref]});
-  expect(latest().tools).toHaveLength(0);
   await plugins.install(await demo());
   opts.before=async q=>{if(q.phase==='initial')await plugins.install(await replacement());};
   batches.push([read(main),run()]);
@@ -175,25 +166,23 @@ it('does not let a task with missing files follow a later installation of the sa
   expect(results()[0].items[0].status).toBe('unavailable');
   expect(results()[1].status).toBe('unavailable');
 });
-it('retains exceptions without writing during execution and enables new skills',async()=>{
-  const {open,plugins,presets}=await setup();
-  const first=presets.update(agentId,{...presets.details(agentId).definition,plugins:{[owner]:{disabledSkills:['receipt']}}},{expectedRevision:1});
+it('retains global skill switches without mutating definitions and enables newly declared skills',async()=>{
+  const {open,plugins,presets,latest}=await setup();
+  const first=presets.details(agentId);
   const copy=presets.copy(agentId);
-  await plugins.install(await replacement({'skills/extra/SKILL.md':header}));
-  await Promise.all([open().execute({...req,skills:[]}),open().execute({...req,providers:[]})]);
-  const changed=presets.details(agentId);
-  expect(changed).toEqual(first);
-  expect(presets.resolve(agentId).skills.map(s=>s.name)).toEqual(['extra','menu-pricing']);
-  const saved=presets.update(agentId,first.definition,{expectedRevision:first.revision});
-  await plugins.enabled(owner,false);
-  await plugins.retry(owner);
-  expect(presets.details(agentId)).toEqual({...saved,requiredProviders:[]});
-  await plugins.enabled(owner,true);
-  await plugins.install(await replacement({'skills/receipt/SKILL.md':header}));
+  const installationRevision=plugins.list()[0]!.installationRevision;
+  await plugins.capability(owner,{kind:'skills',name:ref.name,enabled:false,installationRevision});
   await open().execute(req);
-  expect(presets.resolve(agentId).skills).toEqual([ref]);
-  expect(presets.details(agentId).definition.plugins).toEqual(first.definition.plugins);
-  presets.remove(agentId,{expectedRevision:presets.details(agentId).revision});
+  expect(latest().tools).toHaveLength(0);
+  await plugins.install(await replacement({'skills/extra/SKILL.md':header}));
+  await open().execute(req);
+  expect(yaml.load(latest().tools[0]!.description).available_skills?.map(s=>s.name)).toEqual(['extra']);
+  expect(presets.details(agentId)).toEqual(first);
+  await plugins.enabled(owner,false);
+  await open().execute(req);
+  expect(latest().tools).toHaveLength(0);
+  await plugins.enabled(owner,true);
+  presets.remove(agentId,{expectedRevision:first.revision});
   await plugins.retry(owner);
   expect(()=>presets.details(agentId)).toThrow('PRESET_MISSING');
   await plugins.install(await demo());
@@ -242,7 +231,7 @@ it('compacts a prior batch when 150 KiB reads are split and retains the original
 it('rolls back the plugin record, files, instance and edited preset if the install transaction fails',async()=>{
   let fail=false;
   const {plugins,presets,services,open,requests}=await mounted(()=>{if(fail)throw Error('WRITE_FAILED');});
-  const original=await plugins.install(await demo());
+  const original=await installAndEnable(plugins,await demo());
   services.resolve=presets.resolve;
   const old=presets.details(agentId);
   const edited=presets.update(agentId,{...old.definition,name:'mine'},{expectedRevision:1});
@@ -250,36 +239,32 @@ it('rolls back the plugin record, files, instance and edited preset if the insta
   await expect(plugins.install(await author(owner,undefined,'',{[menu+'SKILL.md']:header},{...edited.definition,id:'story',name:'new'}))).rejects.toThrow('WRITE_FAILED');
   expect(plugins.list()).toEqual([original]);
   expect(presets.details(agentId)).toEqual(edited);
-  await open().execute({...req,skills:[ref]});
-  expect(JSON.stringify(requests[0]!.messages)).toContain('scripts/quote.js');
+  await open().execute(req);
+  expect(requests[0]!.tools.map(t=>t.name)).toContain('run_skill_script');
   expect(plugins.requireActive(owner)).toBe(original.instanceId);
 });
 it('isolates equally named skills, binds one mixed source and separates identically named ordinary and internal tools',async()=>{
   const {open,plugins,presets,latest,rows}=await setup();
   const other='studio/other';
-  await plugins.install(await author(other,{context:true,tools:[{name:'read_skill',title:'conflict',description:'Ordinary'}]},
-    '({provider:{context(){throw Error("off")},tools:{read_skill(){return {text:"ordinary"}}}}})',{[menu+'SKILL.md']:header}));
-  const defs=presets.details(agentId).definition;
-  const def=presets.update(agentId,{...defs,plugins:{[other]:{disabledTools:['read_skill'],context:false}}},{expectedRevision:1});
-  await open().execute(req);
-  expect(yaml.load(latest().tools[0]!.description).available_skills!.map(s=>s.location)).toEqual(['/skills/studio/other/menu-pricing/SKILL.md',main]);
-  await open().execute({...req,providers:[other]});
-  expect(latest().tools.map(t=>t.name)).toEqual(['read_skill__sr_d38b132b3c5b5de5139ea83a']);
-  expect(yaml.load(latest().tools[0]!.description).available_skills!.map(s=>s.location)).toEqual(['/skills/studio/other/menu-pricing/SKILL.md']);
-  presets.update(agentId,{...def.definition,plugins:{}},{expectedRevision:2});
+  await installAndEnable(plugins,await author(other,{dynamicContext:true,tools:[{name:'read_skill',title:'conflict',description:'Ordinary'}]},
+    '({dynamicContext(){return []},tools:{read_skill(){return {text:"ordinary"}}}})',{[menu+'SKILL.md']:header}));
+  const saved=presets.details(agentId);
+  presets.update(agentId,{...saved.definition,plugins:[other,owner]},{expectedRevision:saved.revision});
   expect((await open().run(req,observer)).status).toBe('completed');
-  expect(latest().tools.map(t=>t.name)).toEqual(['read_skill_studio_other','read_skill__sr_d38b132b3c5b5de5139ea83a','run_skill_script__sr_fb9102d6af88be62bd080882']);
-  expect(rows().at(-1)?.role).toBe('assistant');
+  expect(latest().tools.map(t=>t.name)).toEqual(['read_skill_studio_other','read_skill','run_skill_script']);
+  expect(yaml.load(latest().tools[1]!.description).available_skills!.map(s=>s.location)).toEqual(['/skills/studio/other/menu-pricing/SKILL.md',main]);
+  expect(rows().at(-1)).toMatchObject({role:'assistant'});
+  expect(rows().filter(row=>row.type==='context')).toEqual([]);
 });
-it('retains an explicit document while waiting for the model and keeps the input',async()=>{
+it('retains pinned tool metadata while waiting for the model and keeps the input',async()=>{
   const {plugins,open,services,rows,latest}=await setup();
   const bind=services.bindText;
   services.bindText=async(...args)=>{
     await plugins.install(await replacement());
     return bind(...args);
   };
-  expect((await open().run({...req,skills:[ref]},observer)).status).toBe('completed');
-  expect(rows().filter(e=>e.type==='context')).toHaveLength(1);
+  expect((await open().run(req,observer)).status).toBe('completed');
+  expect(rows().filter(e=>e.type==='context')).toHaveLength(0);
   expect(latest().tools).toHaveLength(2);
   expect(latest().messages.at(-1)?.content).toBe(req.input);
 });
@@ -304,9 +289,9 @@ it('enforces validation, device limits, script errors and interruption separatel
 it('omits oversized explicit instructions from both the request and history',async()=>{
   const {plugins,open,rows,latest}=await setup();
   await plugins.install(await replacement({[menu+'SKILL.md']:header+'A'.repeat(300*1024)}));
-  expect((await open().run({...req,skills:[ref]},observer)).status).toBe('completed');
+  expect((await open().run(req,observer)).status).toBe('completed');
   expect(rows().filter(e=>e.type==='context')).toEqual([]);
-  expect(latest().tools).toHaveLength(0);
+  expect(latest().tools).toHaveLength(1);
 });
 it('records catalog changes and explicit skip decisions without copying file contents or local paths',async()=>{
   const model=await modelServer('ok');
@@ -314,14 +299,14 @@ it('records catalog changes and explicit skip decisions without copying file con
   const {session,runs}=await setup();
   await installZip(call,await demo());
   await writeFile(join(options.dataRoot,'plugins',owner,'1.0.0',menu,'SKILL.md'),'private replacement');
-  const result=await call(runs,'POST',{...req,skills:[ref,receipt]},{'X-SR-Trace':'1'});
+  const result=await call(runs,'POST',req,{'X-SR-Trace':'1'});
   const path=session+'/traces/'+result.runId;
   await expect.poll(async()=> (await call(path)).execution.status).toBe('completed');
   const init=(await call(path)).items.find((node:{kind:string})=>node.kind==='initialize');
   const part=async(key:string)=>JSON.parse((await call(path+'/nodes/'+init.nodeId+'/payload?part='+key)).content);
   const observations=await part('skills');
-  expect(observations).toMatchObject([{...ref,stage:'load',reason:'unavailable',explicit:true},{...receipt,reason:'loaded'}]);
-  expect(await part('catalog')).toMatchObject([{provider:'sillyrealms/world',status:'selected'},{provider:owner,status:'selected'}]);
+  expect(observations).toMatchObject([{provider:{providerType:'plugin',providerId:owner},name:ref.name}]);
+  expect(await part('sources')).toMatchObject({useWorld:false,plugins:[[owner,'active']]});
   expect(JSON.stringify(observations)).not.toContain(options.dataRoot);
   expect(JSON.stringify(observations)).not.toContain('private replacement');
 });

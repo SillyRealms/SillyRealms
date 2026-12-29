@@ -1,4 +1,5 @@
-import {worldProviderId} from '@sillyrealms/contracts/session-events';
+import {sameProvider,type ProviderRef} from '@sillyrealms/contracts/plugin';
+
 import {useEffect,useState,useMemo,type ReactNode} from 'react';
 import {SR,type StoryItem} from '@sillyrealms/sdk';
 import {OwnerContext,useOwner} from '@sillyrealms/sdk/runtime';
@@ -27,7 +28,7 @@ function expand(template:string,m:MessageMatch,remaining:number){
   }
   if(append(template.slice(cursor)))return {text:parts.join(''),remaining};
 }
-export function Body({message,runId,ui,rules,matcher}:StoryItem&{ui:Directory;rules:BoundRule[];matcher:MessageMatcher}){
+export function Body({message,runId,ui,worldId,rules,matcher}:StoryItem&{ui:Directory;worldId:string|undefined;rules:BoundRule[];matcher:MessageMatcher}){
   const {content,role,status}=message;
   const owner=useOwner(),{t}=useTranslation('stage');
   const input=useMemo(()=>({content,role,status,rules,runId,id:message.id}),[content,role,status,rules,runId,message.id]);
@@ -43,33 +44,33 @@ export function Body({message,runId,ui,rules,matcher}:StoryItem&{ui:Directory;ru
     });
     return ()=>{remove();controller.abort();};
   },[input,matcher]);
-  function owned(node:ReactNode,key:string,provider:string=worldProviderId){
-    const source=ui[provider],world=source?.kind==='world'?source.viewData?.id:null;
-    const origin=source?{...owner,ownerKind:source.kind,ownerId:source.kind==='plugin'?provider:typeof world==='string'?world:''}:owner;
+  function owned(node:ReactNode,key:string,provider?:ProviderRef){
+    const ref=provider??(worldId?{providerType:'world' as const,providerId:worldId}:undefined);
+    const origin=ref?{...owner,...ref}:owner;
     return <OwnerContext.Provider key={key} value={origin}>{node}</OwnerContext.Provider>;
   }
   if(done?.input!==input||!done.matches.length)return <>
     {done?.input===input&&done.error&&<small role="alert">{t(done.error)}</small>}
     {owned(<SR.MessageBody message={message} runId={runId}/>,'body')}
   </>;
-  function document(text:string,key:string,provider?:string,format:'markdown'|'html'='markdown'){
+  function document(text:string,key:string,provider?:ProviderRef,format:'markdown'|'html'='markdown'){
     return owned(<SR.Document text={text} role={role} format={format}/>,key,provider);
   }
   const parts:ReactNode[]=[];
   let cursor=0,remaining=1024*1024;
   for(const m of done.matches){
-    const {providerId,id}=rules[Number(m.ruleId)]!,version=ui[providerId]!.version;
+    const {providerType,providerId,id}=rules[Number(m.ruleId)]!,ref={providerType,providerId},version=ui.find(d=>sameProvider(d,ref))!.version;
     const {start,end,replacement:r}=m;
-    const key=JSON.stringify([providerId,id,version,start,end]);
+    const key=JSON.stringify([providerType,providerId,id,version,start,end]);
     if(start>cursor)parts.push(document(content.slice(cursor,start),'text'+cursor));
     const original=document(m.match,key);
     if(r.type==='component'){
-      parts.push(<Dynamic key={key} id={r.component} providerId={providerId} contribution={{kind:'rule',providerId,id,version}}
-        props={{message,runId,providerId,ruleId:id,match:m.match,start,end,groups:m.groups,namedGroups:m.namedGroups}} fallback={original}/>);
+      parts.push(<Dynamic key={key} id={r.component} {...ref} contribution={{kind:'rule',...ref,id,version}}
+        props={{message,runId,...ref,ruleId:id,match:m.match,start,end,groups:m.groups,namedGroups:m.namedGroups}} fallback={original}/>);
     }else{
       const result=expand(r.text,m,remaining);
       if(result)remaining=result.remaining;
-      parts.push(result?document(result.text,key,providerId,r.type):original);
+      parts.push(result?document(result.text,key,ref,r.type):original);
     }
     cursor=end;
   }

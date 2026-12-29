@@ -7,14 +7,14 @@ import {installZip,pack,manifest,script} from '../fixtures/plugins/index.js';
 it('loads just the selected call, bounds long results and arguments, and keeps the story in place',async()=>{
   const args={item:'argument'.repeat(300)};
   const invocation={name:'note_demo_test',args};
-  const {page,frame,setup,enter,call,requests,errors}=await browser([invocation,invocation,'unicode'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,setup,enter,call,requests,errors}=await browser([invocation,invocation,'unicode'],resolve('apps/server/dist/bootstrap'));
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   const {sessionId,runs}=await setup();
   const extension=structuredClone(manifest);
-  extension.runtime.provider.tools[0]!.arguments={item:'string'};
+  extension.runtime.tools[0]!.arguments={item:'string'};
   await installZip(call,await pack(extension,script.replace("text:'saved-'+(prior?.version??0)",
     "text:'saved-'+(prior?.version??0)+'\\n'+('很长的一段测试正文。'.repeat(900))"),{
-      'agents/story.json':JSON.stringify({...standard,id:'story',context:{maxContextTokens:90000,maxOutputTokens:128}})
+      'agents/story.json':JSON.stringify({...standard,id:'story',plugins:[manifest.id],context:{maxContextTokens:90000,maxOutputTokens:128}})
     }));
   await call(runs,'POST',{input:'go',agentId:'plugin:demo/test#story'});
   await enter(sessionId);

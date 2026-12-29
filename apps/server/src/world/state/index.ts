@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {StateValidationError} from '../content/state-validation.js';
+import {StateValidationError} from './schema/definition.js';
 import type {WorldStore} from '../store/index.js';
 import type {StateWriteResult,StateEvent,StateQueryRow} from './types.js';
 import {parseStatePath,prepareStatePatch,readSnapshotPath} from './paths.js';

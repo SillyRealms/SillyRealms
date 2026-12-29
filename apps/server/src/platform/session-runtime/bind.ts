@@ -1,13 +1,17 @@
+import {pluginIdPattern} from '@sillyrealms/contracts/plugin';
+import {dependencies} from '../../infra/templates/compiler.mjs';
+import type {Services} from './invoke.js';
+import type {WriteLease} from '../threads/index.js';
 import type {Target} from '@sillyrealms/contracts/session';
-import {restrict,type AgentDefinition,type CapabilitySelection} from '../agent/definition.js';
-import type {CapabilityProvider} from '../agent/provider.js';
+import {type AgentDefinition} from '../agent/definition.js';
+import type {CapabilityProvider} from '../agent/capabilities.js';
 import type {Span,Participant} from '@sillyrealms/contracts/observation';
-import {composeSkills,internal,type BoundSkill} from '../skills/index.js';
+import {composeSkills,type BoundSkill} from '../skills/index.js';
 import type {Binding,CompletedHook} from './extension.js';
 import {snapshot,type Registry} from './hooks.js';
 
 export type CompletionSource=Readonly<{
-  id:string;kind:'world'|'plugin'|'unknown';participant:Participant;namespace:string;signal:AbortSignal;revision?:string|number;handle:CompletedHook;
+  id:string;participant:Participant;namespace:string;signal:AbortSignal;revision?:string|number;handle:CompletedHook;
 }>;
 type Phase='variables'|'context';
 type Data=NonNullable<Binding['runData']>;
@@ -33,107 +37,102 @@ function phaseData(data:Data,instance:AbortSignal){
     }finally{active=undefined;}
   }};
 }
-type Skills={skills?:CapabilitySelection['tools']};
-export type Resolved=AgentDefinition & Skills & {
-  participants:readonly {id:string;variables:boolean;context:boolean;completion:boolean}[];
+
+export type Resolved=AgentDefinition;
+export type WorldCall={
+  binding:NonNullable<Binding['world']>;
+  sessionId:string;threadId:string;input:string;history:WriteLease['history']['reader'];signal:AbortSignal;
+  runData:WriteLease['history']['runData'];paths:readonly (readonly (string|number)[])[];
 };
-export function selectExecution(reg:Registry,target:Target|undefined,base:Resolved,limits:Partial<CapabilitySelection> & Skills,initial?:Span){
-  const {skills=[],participants,...ordinary}=base;
-  const selected=restrict(ordinary,limits);
-  const allow=limits.providers&&new Set(limits.providers);
-  const ids=target?participants.filter(p=>!allow||allow.has(p.id)).map(p=>p.id):[];
-  const acquired=reg.acquire(ids,target);
-  initial?.put('sources',participants.map(p=>({...p,status:allow&&!allow.has(p.id)?'filtered':acquired.bound.has(p.id)?'bound':'unavailable'})));
-  return {...acquired,selected,limits,participants,skills,schedule:reg.schedule};
-}
-function bySource(refs:CapabilitySelection['tools']){
-  const groups=new Map<string,{provider:string;name:string}[]>();
-  for(const ref of refs){
-    const group=groups.get(ref.provider);
-    if(group)group.push(ref);
-    else groups.set(ref.provider,[ref]);
+export function selectExecution(reg:Registry,target:Target|undefined,definition:Resolved,mode:Binding['mode'],s:Services,initial?:Span){
+  const owner=definition.id.includes('#')&&pluginIdPattern.test(definition.id.split('#')[0]!);
+  if(!target&&(definition.useWorld||definition.plugins.length||owner))throw Error('SESSION_REQUIRED');
+  const ids:string[]=[];
+  const dependencies=new Map<string,string>();
+  for(const [index,id] of definition.plugins.entries()){
+    const status=s.pluginStatus?.(id)??(reg.lookup(id)?'active':'missing');
+    dependencies.set(id,status);
+    if(status==='missing'||status==='failed'){
+      initial?.put('dependency',{index,id,status});
+      throw Object.assign(Error(status==='missing'?'PLUGIN_MISSING':'PLUGIN_UNAVAILABLE'),{index,pluginId:id,packageField:'plugins['+index+']/'+id});
+    }
+    if(status==='active')ids.push(id);
   }
-  return groups;
+  if(owner)ids.push(definition.id.split('#')[0]!);
+  initial?.put('sources',{useWorld:definition.useWorld,plugins:[...dependencies]});
+  const acquired=reg.acquire(ids,target,mode);
+  if(ids.some(id=>!acquired.bound.has(id))){acquired.release();throw Error('PLUGIN_UNAVAILABLE');}
+  return {...acquired,definition,ids,dependencies,schedule:reg.schedule,s};
 }
+
 export async function bind(plan:ReturnType<typeof selectExecution>,target:Target|undefined,call:Omit<Binding,'need'|'runData'|'variablesRunData'>,
-  data?: (namespace:string,provider:string,phase:Phase)=>NonNullable<Binding['runData']>,initial?:Span) {
-  const {selected,participants,limits,skills}=plan;
-  const explicit=limits.skills!==undefined;
-  const wanted=limits.skills??skills;
-  const key=(ref:{provider:string;name:string})=>JSON.stringify([ref.provider,ref.name]);
-  const enabled=new Set(skills.map(key));
-  const requested=bySource(wanted.filter(ref=>plan.bound.has(ref.provider)&&enabled.has(key(ref))));
-  const toolsBySource=bySource(selected.tools);
-  const bound=new Map<string,BoundSkill>();
-  const observations:object[]=[];
+  input:string,history?:WriteLease['history'],data?:(namespace:string,provider:string,phase:Phase)=>Data,initial?:Span){
+  const {definition,s}=plan;
+  const skills:BoundSkill[]=[];
   const providers:CapabilityProvider[]=[];
-  const candidates:(Omit<CompletionSource,'handle'> & {hooks:{'run.completed'?:CompletedHook}})[]=[];
-  const baseIds=new Set<string>();
-  const tools:{provider:string;name:string}[]=[];
+  const candidates:CompletionSource[]=[];
   const versions:Record<string,string|number>=Object.create(null);
-  if(target) for(const {id,variables:includeVariables,context:includeContext,completion} of participants) {
+  const paths=definition.instructions.filter(n=>n.enabled!==false).flatMap(n=>dependencies(n.content));
+  const binding=target&&(definition.useWorld||plan.bound.size)?s.world?.binding(target.sessionId):null;
+  if(definition.useWorld){
+    if(!target||!binding||!history||!s.world)throw Error('WORLD_UNAVAILABLE');
+    const world=await s.world.provide({binding,sessionId:target.sessionId,threadId:call.threadId,signal:call.signal,
+      input,history:history.reader,runData:history.runData,paths});
+    if(world.provider.providerType!=='world'||world.provider.providerId!==binding.worldId)throw Error('INVALID_PROVIDER');
+    providers.push({...world,variablePath:['world']});
+    for(const body of world.bodies??[])paths.push(...dependencies(body.prompt));
+  }
+  const requested=new Set<string>();
+  for(const [root,id,field] of paths){
+    if(root!=='variables'||typeof id!=='string')continue;
+    if(!plan.dependencies.has(id))throw Object.assign(Error('PLUGIN_DEPENDENCY_REQUIRED'),{pluginId:id,packageField:'variables['+id+']'});
+    const source=plan.bound.get(id)?.source;
+    if(source&&(!source.variableNames?.length||typeof field==='string'&&!source.variableNames.includes(field)))
+      throw Object.assign(Error('INVALID_VARIABLE'),{pluginId:id,field,packageField:'variables['+id+'].'+field});
+    requested.add(id);
+  }
+  initial?.put('dependencies',paths);
+  // Lease union also includes the package defining the Agent and notification-only plugins.
+  if(target)for(const id of new Set([...definition.plugins,...plan.bound.keys()])){
     call.signal.throwIfAborted();
-    const instance=plan.bound.get(id);
-    const source=instance?.source;
+    const instance=plan.bound.get(id),source=instance?.source;
     if(!instance||!source?.bind)continue;
-    const refs=toolsBySource.get(id)?.filter(t=>instance.tools.has(t.name))??[];
-    const skillNames=requested.get(id)?.map(r=>r.name)??[];
-    if(!refs.length&&!includeVariables&&!includeContext&&!skillNames.length&&!(completion&&call.mode==='run'))continue;
-    try {
-      const scope=(phase:Phase)=>(phase==='variables'?includeVariables:includeContext)&&source.runDataNamespace&&data?
-        phaseData(data(source.runDataNamespace,id,phase),instance.abort.signal):undefined;
-      const variables=scope('variables'),context=scope('context');
-      const need=snapshot({includeVariables,includeContext,toolNames:refs.map(r=>r.name),...skillNames.length&&{skillNames}});
-      const {provider,revision,skills:handles,hooks}=source.bind(target,Object.freeze({...call,need,instanceSignal:instance.abort.signal,
-        ...variables&&{variablesRunData:variables.access},...context&&{runData:context.access}}));
-      if(provider){
-        if(provider.id!==id)throw Error('INVALID_PROVIDER');
-        providers.push({id,
-          ...provider.bodies&&{bodies:provider.bodies},
-          ...includeVariables&&provider.variables&&{variables:s=>variables?variables.invoke(s.signal,()=>provider.variables!(s)):provider.variables!(s)},
-          ...includeContext&&provider.context&&{context:(s,...args)=>context?context.invoke(s.signal,()=>provider.context!(s,...args)):provider.context!(s,...args)},
-          ...refs.length&&provider.tools&&{tools:provider.tools.bind(provider)},
-          ...provider.current&&{current:provider.current.bind(provider)},
-          ...provider.acceptContext&&{acceptContext:provider.acceptContext.bind(provider)},
-        });
-        baseIds.add(id);
-        tools.push(...refs);
-      }
-      for(const s of handles??[])if(s.provider===id&&skillNames.includes(s.name)&&(explicit||!s.disableModelInvocation))
-        bound.set(key(s),{...s,signal:instance.abort.signal});
-      if(revision!==undefined) versions[id]=revision;
-      if(hooks&&completion&&call.mode==='run'&&source.runDataNamespace&&!instance.abort.signal.aborted){
-        baseIds.add(id);
-        candidates.push({id,kind:source.kind??'unknown',hooks,namespace:source.runDataNamespace,signal:instance.abort.signal,
-          participant:instance.participant??{id,name:source.title},...revision!==undefined&&{revision}});
-      }
-    } catch {
-      call.signal.throwIfAborted();
-      console.error({code:'SOURCE_FAILED',phase:'bind',id});
+    const flags=plan.settings.get(id)??source;
+    const enabled=plan.dependencies.get(id)==='active';
+    const includeVariables=enabled&&requested.has(id)&&!!flags.variables;
+    const includeContext=enabled&&!!flags.dynamicContext;
+    const completion=call.mode==='run'&&!!flags.completion;
+    const toolNames=enabled?flags.tools.map(t=>t.name):[];
+    const skillNames=enabled?flags.skills??[]:[];
+    if(!includeVariables&&!includeContext&&!completion&&!toolNames.length&&!skillNames.length)continue;
+    const scope=(phase:Phase)=>(phase==='variables'?includeVariables:includeContext)&&source.runDataNamespace&&data?
+      phaseData(data(source.runDataNamespace,id,phase),instance.abort.signal):undefined;
+    const variables=scope('variables'),context=scope('context');
+    const need=snapshot({includeVariables,includeContext,completion,toolNames,skillNames});
+    const {provider,revision,skills:handles,hooks}=source.bind(target,Object.freeze({...call,need,instanceSignal:instance.abort.signal,
+      ...binding&&{world:snapshot(binding)},...variables&&{variablesRunData:variables.access},...context&&{runData:context.access}}));
+    if(provider&&enabled){
+      if(provider.provider.providerType!=='plugin'||provider.provider.providerId!==id)throw Error('INVALID_PROVIDER');
+      providers.push({provider:provider.provider,variablePath:['variables',id],toolNames,
+        ...includeVariables&&provider.variables&&{variables:s=>variables?variables.invoke(s.signal,()=>provider.variables!(s)):provider.variables!(s)},
+        ...includeContext&&provider.dynamicContext&&{dynamicContext:(s,...args)=>context?context.invoke(s.signal,()=>provider.dynamicContext!(s,...args)):provider.dynamicContext!(s,...args)},
+        ...toolNames.length&&provider.tools&&{tools:provider.tools.bind(provider)},
+        ...provider.current&&{current:provider.current.bind(provider)},
+      });
+    }
+    for(const skill of handles??[])if(skill.provider===id&&skillNames.includes(skill.name)&&!skill.disableModelInvocation)
+      skills.push({...skill,signal:instance.abort.signal});
+    if(revision!==undefined)versions[id]=revision;
+    if(completion&&hooks?.['run.completed']&&source.runDataNamespace){
+      candidates.push({id,namespace:source.runDataNamespace,handle:hooks['run.completed'],signal:instance.abort.signal,
+        participant:instance.participant??{providerType:'plugin',providerId:id,name:source.title},...revision!==undefined&&{revision}});
     }
   }
-  const ordered=wanted.flatMap(({provider,name})=>{
-    const skill=bound.get(key({provider,name}));
-    if(!skill)observations.push({provider,name,explicit,stage:'bind',reason:'skipped'});
-    return skill?[skill]:[];
-  });
-  const allowed=(name:string)=>!limits.tools||limits.tools.some(r=>r.provider===internal&&r.name===name);
-  const extra=ordered.length?await composeSkills(ordered,explicit,allowed,plan.schedule,call.signal,({provider,name,revision},reason)=>{
-    observations.push({provider,name,revision,explicit,stage:'load',reason});
-  }):undefined;
-  if(observations.length)initial?.put('skills',observations);
-  const definition=restrict(selected,{providers:[...baseIds],tools});
-  if(extra){
-    providers.push(extra.provider);
-  }
-  return {providers,hasCandidates:candidates.length>0,
-    // A native implementation may register its handler during context preparation.
-    completed():CompletionSource[]{
-      return candidates.flatMap(({hooks,...source})=>{
-        const handle=hooks['run.completed'];
-        return handle&&!source.signal.aborted?[{...source,handle}]:[];
-      });
-    },definition:{...definition,providers:[...definition.providers,...extra?.context?[internal]:[]],
-      tools:[...definition.tools,...extra?.toolNames.map(name=>({provider:internal,name}))??[]]},versions,
-    check(){call.signal.throwIfAborted();}};
+  const builtinTools=skills.length?composeSkills(skills,plan.schedule):[];
+  initial?.put('skills',skills.map(({provider,name,revision})=>({provider:{providerType:'plugin',providerId:provider},name,revision})));
+  return {providers,builtinTools,hasCandidates:candidates.length>0,completed:()=>candidates,definition,versions,
+    check(){
+      call.signal.throwIfAborted();
+      if(providers.some(p=>p.current?.()===false))throw Error('SOURCE_REVOKED');
+    }};
 }

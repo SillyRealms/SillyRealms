@@ -13,7 +13,7 @@ import styles from './AppShell.module.css';
 const minWidth=208;
 // Both macOS architectures and Windows use the same staged Web bundle.
 const desktopPlatform=globalThis.window?.SRDesktopLaunch?.platform;
-const navItems=[{path:'/worlds',label:'worlds',Icon:BookOpen},{path:'/models',label:'models',Icon:Box},{path:'/presets',label:'presets:title',Icon:Layers3},{path:'/plugins',label:'plugins',Icon:Puzzle}];
+const navItems=[{path:'/worlds',label:'worlds',Icon:BookOpen},{path:'/models',label:'models',Icon:Box},{path:'/agent-definitions',label:'agents:title',Icon:Layers3},{path:'/plugins',label:'plugins',Icon:Puzzle}];
 function read(key:string){try{return localStorage.getItem(key);}catch{return null;}}
 function save(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* In-memory preferences still work. */}}
 function initialCollapse(){

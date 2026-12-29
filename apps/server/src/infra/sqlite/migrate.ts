@@ -25,7 +25,7 @@ export function checkIntegrity(db:Statements){
     throw Error('DATABASE_INTEGRITY');
 }
 
-// Compare the migrated layout with a fresh database only on upgrades.
+// Include table SQL so changes to CHECK clauses with identical columns are detected.
 function layout(db:Statements){
   const objects=db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").all();
   return objects.map(({type,name,sql})=>{
@@ -36,11 +36,11 @@ function layout(db:Statements){
       ...index,columns:db.prepare('SELECT * FROM pragma_index_xinfo(?) ORDER BY seqno').all(index.name!),
     }));
     const flags=db.prepare("SELECT wr,strict FROM pragma_table_list WHERE schema='main' AND name=?").get(name!);
-    return {name,columns,keys,indexes,flags};
+    return {name,sql,columns,keys,indexes,flags};
   });
 }
 
-function checkLayout(db:Statements,schemas:readonly string[]){
+export function checkLayout(db:Statements,schemas:readonly string[]){
   const fresh=new DatabaseSync(':memory:');
   try{
     for(const sql of schemas)fresh.exec(sql);

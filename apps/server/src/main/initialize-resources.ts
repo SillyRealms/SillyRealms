@@ -26,8 +26,7 @@ export async function openWorkspace(root:string,progress?:(phase:import('@sillyr
     await syncThemes(root,themes);
     const tasks=worklist(root);
     const preinstalled=manifest.preinstalledPlugins.map(p=>({...p,open:()=>files.stream('preinstall','plugins',p.file)}));
-    const packages=manifest.plugins.map(p=>({...p,open:()=>files.stream('builtin','plugins',p.file)}));
-    return {db,themes,preinstalled,packages,standard:template.standard,tasks,
+    return {db,themes,preinstalled,standard:template.standard,tasks,
       async install(plugin:(id:string)=>Promise<void>,world:{
         hasCandidate:(id:string,name:string)=>boolean;
         builtin:(input:{format:'zip';bytes:Buffer},expected:{id:string;name:string})=>Promise<unknown>;

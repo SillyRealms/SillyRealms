@@ -27,13 +27,13 @@
     ],
     "plugins": [
       {
+        "source": "sillyrealms--action-suggestions.zip",
         "repositoryId": "1510235143",
         "repository": "SillyRealms/action-suggestions",
-        "commit": "66ebfeef15a86dd4676c36fce32c864072e6c9c8",
+        "commit": "89cf7dd986e3577a03a264239a1f3c6f5bc185bb",
         "id": "sillyrealms/action-suggestions",
-        "version": "0.0.3",
-        "source": "sillyrealms--action-suggestions.zip",
-        "sha256": "2934f9a632512cf4990e645491be864faf1aca470febadf2e8cb43f10753e204"
+        "version": "0.0.5",
+        "sha256": "7d098a0b6fa54e4dec3fac7670a5dce35524704ef14619e02be3ced8277e8656"
       }
     ]
   }

@@ -1,3 +1,4 @@
+import {controls} from './controls.js';
 import {createContext,useImperativeHandle,type Ref,memo,useContext,useId,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {StoryRunAsideProps} from '@sillyrealms/sdk';
@@ -52,6 +53,9 @@ export function StoryRunAsideScope({items,initial,initialExpanded,children,revea
     expand(true);
     return 'accepted';
   });
+  useLayoutEffect(()=>controls.subscribe(msg=>{
+    if(msg.type==='ui.story.restore'&&msg.key==='storyRunAsideExpanded')expand(msg.expanded);
+  }),[]);
   function toggle(){
     expand(!expanded);
     send({type:'ui.story.expanded',key:'storyRunAsideExpanded',expanded:!expanded});
@@ -72,7 +76,7 @@ export function StoryRunAsideToggle(){
   const display=useContext(Aside),owner=useOwner(),runtime=useRuntime();
   const {t}=useTranslation('stage');
   useSyncExternalStore(runtime.historyWatch,()=>runtime.history().items.length);
-  if(!display?.available||owner.ownerKind!=='platform')return null;
+  if(!display?.available||owner.providerType!=='platform')return null;
   const label=t('ui.storyAsideLabel');
   const controls=runtime.history().items.map(run=>trackId(display.id,run.id)).join(' ');
   return <button type="button" data-story-aside-toggle="" aria-controls={controls||undefined} aria-expanded={display.expanded}

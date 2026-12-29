@@ -15,13 +15,13 @@ type Server=Pick<ReturnType<typeof createSessionRuntime>,'sessionTasks'|'execute
 export function agentRoutes(api:Hono,access:Access,server:Server,threads:Pick<Threads,'showRun'>,hub:Hub,track:Track,
   bindings:Bindings,plugin:(id:string)=>{name:string;version:string}){
   function caller(c:Context,sid?:string):(()=>Source)|undefined{
+    const binding=c.req.header('X-SR-Binding')!==undefined?bindings.read(c,sid):undefined;
+    if(binding&&!sid)throw Error('INVALID_BINDING');
     if(!sid||c.req.header('X-SR-Trace')!=='1')return;
     return ()=>{
-      if(!c.req.header('X-SR-Binding'))return {kind:'platform',id:'platform',name:'Platform'};
-      try{
-        const {ownerId,ownerKind,componentId}=bindings.read(c,sid);
-        return {id:ownerKind+':'+ownerId,kind:ownerKind,componentId,...ownerKind==='plugin'?plugin(ownerId):{name:ownerId}};
-      }catch{return {id:'unknown',kind:'unknown',name:'Unknown'};}
+      if(!binding)return {providerType:null,providerId:null,name:'Platform'};
+      const {providerId,providerType,componentId}=binding;
+      return {providerId,providerType,componentId,...providerType==='plugin'?plugin(providerId):{name:providerId}};
     };
   }
   api.post(base,async c=>{

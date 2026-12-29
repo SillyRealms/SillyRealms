@@ -1,8 +1,8 @@
-import {createRunState,createWorldSessions,createWorldStore,createWorldRead,createState,worldSchema,ImportConfirmation} from '@sillyrealms/server/testing';
+import {createWorldSessions,createWorldStore,createWorldRead,createState,worldSchema,ImportConfirmation} from '@sillyrealms/server/testing';
 import {fixture} from './model-credentials.js';
 
 export function card(id='demo',name=id){
-  return {specVersion:'1.0',data:{id,name,tags:['A','B'],extensions:{custom:1},publication:{authors:[{name:'A'}],
+  return {specVersion:'1.1',data:{id,name,tags:['A','B'],extensions:{custom:1},publication:{authors:[{name:'A'}],
     release:{version:'1.0.0',publishedAt:'2026-01-01T00:00:00Z',notes:''},updateUrl:'https://example.org/versions'},
     characters:[{id:'me',name:'Player',userSelectable:true},{id:'other',name:'Other',userSelectable:true}],
     openings:[{id:'first',name:'Start',userCharacterIds:['me'],content:'Hello {{user.name}}'}],
@@ -11,7 +11,7 @@ export function card(id='demo',name=id){
       global:[{id:'night',type:'boolean',value:false,description:'Night'}]}}};
 }
 export const json=(obj:unknown)=>({format:'json' as const,bytes:Buffer.from(JSON.stringify(obj))});
-export const choice={worldId:'demo',userCharacterId:'me',openingId:'first'};
+export const choice={expectedRevision:1,worldId:'demo',userCharacterId:'me',openingId:'first'};
 export const local={scope:'session' as const},global={scope:'global' as const};
 export async function conflict(work:Promise<unknown>){
   try {await work;}catch(error){if(error instanceof ImportConfirmation)return error.conflict;throw error;}
@@ -27,7 +27,7 @@ export async function world(fetcher?:Parameters<typeof createWorldSessions>[3]){
     existingModelId:models.existingModelId,publish:(name:string,data:Record<string,unknown>)=>{events.push({name,data});}};
   const {saves,library}=createWorldSessions(store,root,deps,fetcher);
   const state=createState(store,(target,e)=>events.push({name:e.event,data:{...target,...e.data}}));
-  return {...f,runState:createRunState(store,thread),saves,library,store,state,events,root,read:createWorldRead(store,root)};
+  return {...f,saves,library,store,state,events,root,read:createWorldRead(store,root)};
 }
 
 export function runCard(id='demo'){

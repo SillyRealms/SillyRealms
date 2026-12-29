@@ -36,12 +36,13 @@ it('keeps edited narrative on upgrade, uses the new read-only template for draft
   const index=join(options.assetRoot,'index.json'),data=await read(index);
   const file=join(options.assetRoot,'builtin/templates',data.template.file);
   const instructions=[{id:'new',content:'new release'}];
-  const body=JSON.stringify({...await read(file),version:'2.0.0',instructions});
+  const body=JSON.stringify({...await read(file),version:'2.0.0',useWorld:true,instructions});
   await writeFile(file,body);
   await writeFile(index,JSON.stringify({...data,template:{...data.template,version:'2.0.0',sha256:digest(body)}}));
   const b=await boot(options);
   const draft=await b.call(base+'template');
-  expect(Object.keys(draft).sort()).toEqual(['context','instructions','plugins','specVersion']);
+  expect(Object.keys(draft).sort()).toEqual(['context','instructions','plugins','specVersion','useWorld']);
+  expect(draft).toMatchObject({specVersion:'1.1',plugins:[],useWorld:true});
   expect(draft.instructions).toEqual(instructions);
   expect((await b.call('app-settings')).defaultAgentId).toBe(copy.definition.id);
   expect((await b.call(base+'items/'+copy.definition.id)).definition).toEqual(copy.definition);
@@ -167,4 +168,14 @@ it('leaves obsolete JSON layouts untouched across restarts',async()=>{
     await expect(stat(join(root,'1.0.0'))).rejects.toMatchObject({code:'ENOENT'});
     await next.close();
   }
+});
+
+it('does not rebuild a database over an existing initialization record',async()=>{
+  const options=await launch();
+  const record=join(options.dataRoot,'initialization.json');
+  await mkdir(options.dataRoot);
+  await writeFile(record,JSON.stringify(empty));
+  await expect(start(options)).rejects.toThrow('FOREIGN_DATA_ROOT');
+  expect(await read(record)).toEqual(empty);
+  await expect(stat(join(options.dataRoot,'application.sqlite'))).rejects.toMatchObject({code:'ENOENT'});
 });

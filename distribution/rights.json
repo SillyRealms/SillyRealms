@@ -1,8 +1,8 @@
 {
   "preinstall/worlds/driving": {
-    "status": "cleared",
-    "evidence": "项目维护者确认《教妹妹开车》由 SR 官方制作，world.json 署名 SR 世界创作组。保留 assets 中 THREE 与 CANNON 的许可及其他第三方声明。维护者确认随 SR 社区版发行。",
-    "sha256": "a579e19cd261c8dd5aedec362a9f85faaab2de5ae990a6b22bb9f9f07f0bb08e"
+    "status": "pending",
+    "evidence": "驾驶世界 1.2.2 的当前摘要待确认。上版记录为「项目维护者确认《教妹妹开车》由 SR 官方制作，world.json 署名 SR 世界创作组。保留 assets 中 THREE 与 CANNON 的许可及其他第三方声明。维护者确认随 SR 社区版发行。」",
+    "sha256": "484db06a115201863b55289808f277268efda839269401a228d370b70eb0d3ff"
   },
   "builtin/themes/neutral-gray": {
     "status": "cleared",
@@ -20,13 +20,13 @@
     "sha256": "55d6362bdc6521880a7c5089c5b09f2817e4c3824803c7891144e14bbb896fc9"
   },
   "builtin/templates/narrative-template.json": {
-    "status": "cleared",
-    "evidence": "项目维护者确认 narrative 是 SR 默认标准叙事预设，见 builtin/templates/narrative-template.json。维护者确认随 SR 社区版发行。",
-    "sha256": "8b2f6d128d4fbd661ea25822ef084a650b8ab975c8ffe8ee64ef9e2eabdfee54"
+    "status": "pending",
+    "evidence": "标准叙事模板 1.1.0 的当前摘要待确认。上版记录为「项目维护者确认 narrative 是 SR 默认标准叙事预设，见 builtin/templates/narrative-template.json。维护者确认随 SR 社区版发行。」",
+    "sha256": "8e940ecd244a7a41098cd4a1a27b2946a9563c20797dbe57db34ba789b7f0ebd"
   },
   "preinstall/plugins/sillyrealms--action-suggestions.zip": {
-    "status": "cleared",
-    "evidence": "项目维护者确认行动建议为 SR 官方插件。SillyRealms/action-suggestions 0.0.3，提交 66ebfeef15a86dd4676c36fce32c864072e6c9c8。保留 ZIP 内编辑器和图标声明。维护者确认随 SR 社区版发行。",
-    "sha256": "2934f9a632512cf4990e645491be864faf1aca470febadf2e8cb43f10753e204"
+    "status": "pending",
+    "evidence": "SillyRealms/action-suggestions 0.0.5，提交 89cf7dd986e3577a03a264239a1f3c6f5bc185bb 的当前摘要待确认。上版记录为「项目维护者确认行动建议为 SR 官方插件。SillyRealms/action-suggestions 0.0.3，提交 66ebfeef15a86dd4676c36fce32c864072e6c9c8。保留 ZIP 内编辑器和图标声明。维护者确认随 SR 社区版发行。」",
+    "sha256": "7d098a0b6fa54e4dec3fac7670a5dce35524704ef14619e02be3ced8277e8656"
   }
 }

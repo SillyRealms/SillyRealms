@@ -1,6 +1,6 @@
 export const sessionsZh = {
   context: "上下文",
-  contextHint: "查看插件注入的上下文",
+  contextHint: "按对话查看保留的上下文",
   ctxMain: "主线 · main",
   ctxThread: "Thread",
   ctxCounts: "{{sources}} 个来源 · {{total}} 条记录",

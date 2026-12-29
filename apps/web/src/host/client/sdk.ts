@@ -1,24 +1,24 @@
-import {dispatchAssets} from './assets.js';
-import {methods,type Method,type Identity} from '@sillyrealms/contracts/frame';
+import {dispatchAssets,type AssetCaller} from './assets.js';
+import {methods,type Method} from '@sillyrealms/contracts/frame';
 import {segment,query,type Client} from '../transport/http.js';
 import type {Receive} from '../transport/sse.js';
 import {infer} from './agent.js';
-export type Caller=Identity & {token?:string};
+export type Caller=AssetCaller & {token?:string};
 export function dispatch(client:Client,sid:string|null,caller:Caller,method:Method,value:unknown,signal:AbortSignal,progress:Receive,trace=false){
-  const {ownerId,ownerKind,token}=caller;
+  const {providerId,providerType,token}=caller;
   const opts={signal,...token&&{token}};
   const get=(path:string)=>client.call(path,'GET',undefined,opts);
   const post=(path:string,body:unknown)=>client.call(path,'POST',body,opts);
-  const pathId=()=>ownerId.split('/').map(segment).join('/');
+  const pathId=()=>providerId.split('/').map(segment).join('/');
   if(method==='assets.get'||method==='assets.read'||method==='assets.write')
     return dispatchAssets(client,sid,caller,method,value,opts);
   const input=methods[method].parse(value);
   if(method.startsWith('plugin.')){
-    if(ownerKind!=='plugin'||(sid&&!token))throw Error('PLUGIN_REQUIRED');
+    if(providerType!=='plugin'||(sid&&!token))throw Error('PLUGIN_REQUIRED');
     return post('/plugins/'+pathId()+'/data/'+method.slice(7)+query({sessionId:sid}),input);
   }
-  if(!sid&&ownerKind==='world'&&(method==='state.query'||method==='state.update'))
-    return post('/worlds/'+segment(ownerId)+'/state/'+method.slice(6),input);
+  if(!sid&&providerType==='world'&&(method==='state.query'||method==='state.update'))
+    return post('/worlds/'+segment(providerId)+'/state/'+method.slice(6),input);
   if(!sid&&!method.startsWith('models.'))throw Error('SESSION_REQUIRED');
   const S=sid?'/sessions/'+segment(sid):'',threads=S+'/threads';
   const T=(id='main')=>threads+'/'+segment(id);
@@ -38,13 +38,13 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
       return client.call(T(threadId)+'/runs/tail'+query({runId}),'DELETE',undefined,opts);
     }
     case 'contexts.list':case 'contexts.detail':{
-      if(ownerKind!=='platform'||caller.scope!=='platform')throw Error('INVALID_CALLER');
+      if(providerType!=='platform'||caller.scope!=='platform')throw Error('INVALID_CALLER');
       if(method==='contexts.list')return get(T(methods[method].parse(value).threadId)+'/contexts');
       const {threadId,entryId}=methods[method].parse(value);
       return get(T(threadId)+'/contexts/'+segment(entryId));
     }
     case 'runs.toolDetail':{
-      if(ownerKind!=='platform'||caller.scope!=='platform')throw Error('INVALID_CALLER');
+      if(providerType!=='platform'||caller.scope!=='platform')throw Error('INVALID_CALLER');
       const {threadId,runId,...query}=methods[method].parse(value);
       return post(R(threadId,runId)+'/tool-details',query);
     }

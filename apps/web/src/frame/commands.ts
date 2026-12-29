@@ -1,3 +1,4 @@
+import {sameProvider,type ProviderRef} from '@sillyrealms/contracts/plugin';
 import type {Runtime} from '@sillyrealms/sdk/runtime';
 import type {SessionCommand,CommandText} from '@sillyrealms/sdk';
 import type {Locale} from '@sillyrealms/contracts/frame';
@@ -5,25 +6,25 @@ export function label(value:CommandText|undefined,lang:Locale){
   return typeof value==='string'?value:value?.translations?.[lang]??value?.default??'';
 }
 export type PanelId='usage'|'status'|'context';
-type SystemCommand={group:'system';ownerId:'platform';item:Omit<SessionCommand,'execute'|'id'>&{id:PanelId}};
+type SystemCommand={group:'system';providerId:'platform';item:Omit<SessionCommand,'execute'|'id'>&{id:PanelId}};
 export function systemCommands(translate:(key:PanelId|`${PanelId}Hint`)=>string):SystemCommand[]{
-  return (['usage','status','context'] as const).map(id=>({group:'system',ownerId:'platform',item:{id,title:translate(id),description:translate(`${id}Hint`)}}));
+  return (['usage','status','context'] as const).map(id=>({group:'system',providerId:'platform',item:{id,title:translate(id),description:translate(`${id}Hint`)}}));
 }
-export type CommandToken=Readonly<{key:string;providerId:string}>;
-type ExtensionCommand={group:'plugin'|'world';ownerId:string;token:CommandToken;item:SessionCommand;execute:(text:string,signal:AbortSignal)=>Promise<void>;controller:AbortController};
+export type CommandToken=ProviderRef & Readonly<{key:string}>;
+type ExtensionCommand={group:'plugin'|'world';providerId:string;token:CommandToken;item:SessionCommand;execute:(text:string,signal:AbortSignal)=>Promise<void>;controller:AbortController};
 export type Command=SystemCommand|ExtensionCommand;
 function matchesToken(command:Command,token:CommandToken){
-  return command.group!=='system'&&command.token.providerId===token.providerId&&command.token.key===token.key;
+  return command.group!=='system'&&sameProvider(command.token,token)&&command.token.key===token.key;
 }
 
 export function commands(onChange:()=>void){
   let list:ExtensionCommand[]=[];
   const register:Runtime['register']=(owner,item,execute)=>{
-    if(owner.ownerKind==='platform')throw Error('PACKAGE_REQUIRED');
+    if(owner.providerType==='platform')throw Error('PACKAGE_REQUIRED');
     if(!/^[a-z][a-z0-9_-]*$/.test(item.id)||!label(item.title,'zh-CN')||typeof item.execute!=='function')throw Error('INVALID_COMMAND');
-    const token={key:'/'+item.id,providerId:owner.providerId};
+    const token={key:'/'+item.id,providerType:owner.providerType,providerId:owner.providerId};
     if(list.some(c=>matchesToken(c,token)))throw Error('INVALID_COMMAND');
-    const entry={group:owner.ownerKind,ownerId:owner.ownerId,token,item,execute,controller:new AbortController()};
+    const entry={group:owner.providerType,providerId:owner.providerId,token,item,execute,controller:new AbortController()};
     list=[...list,entry];onChange();
     return ()=>{list=list.filter(c=>c!==entry);entry.controller.abort();onChange();};
   };

@@ -9,7 +9,7 @@ import {author} from '../fixtures/extensions/index.js';
 
 const edit=(label:string,hp:number)=>`
 import {useState} from 'react'
-import {useSRStateAPI,useSRSession} from '@sillyrealms/sdk'
+import {useSRStateAPI,useSRSession,useSRWorld} from '@sillyrealms/sdk'
 export default function Edit(){
  const api=useSRStateAPI(),{runtimeConfig:c}=useSRSession()
  const [label,set]=useState('${label}')
@@ -18,7 +18,7 @@ export default function Edit(){
    await api.update(local,[{path:'hp',value:${hp}}])
    set('${label} '+(await api.query(local,['hp']))[0].value)
  }
- if(c.ui.components.length!==2||c.provider['sillyrealms/world'].worldId!=='demo'||['worldId','openingId','userCharacterId','characters','apiKey'].some(k=>k in c))throw Error('unexpected binding')
+ if(c.ui.slots.length!==0||useSRWorld().id!=='demo'||['provider','observationEnabled','storyAfterExpanded','storyRunAsideExpanded','worldId','openingId','userCharacterId','characters','apiKey'].some(k=>k in c))throw Error('unexpected binding')
  return <button onClick={apply}>{label}</button>
 }`;
 it('lets both same-named components commit state while a model stream is held, with no inference dependencies',async()=>{
@@ -39,8 +39,8 @@ it('lets both same-named components commit state while a model stream is held, w
   await page.setViewportSize({width:390,height:844});
   await enter(sessionId);
   const view=await call(session);
-  expect(view.runtimeConfig.provider['sillyrealms/world']).toEqual(choice);
-  for(const key of ['worldId','userCharacterId','openingId','world','characters','apiKey']){
+  expect(view.world).toMatchObject({id:choice.worldId,revision:choice.expectedRevision,userCharacterId:choice.userCharacterId,openingId:choice.openingId});
+  for(const key of ['worldId','userCharacterId','openingId','provider','characters','apiKey']){
     expect(view).not.toHaveProperty(key);
     expect(view.runtimeConfig).not.toHaveProperty(key);
   }
@@ -56,14 +56,14 @@ it('lets both same-named components commit state while a model stream is held, w
       await frame.getByRole('button',{name:label,exact:true}).click();
       await frame.getByText(label+' '+hp,{exact:true}).waitFor();
       expect(await saved()).toEqual(before);
-      expect((await call(session)).main.activeRun.status).toBe('running');
+      expect((await call(session+'/threads/main/runs')).items[0].status).toBe('running');
     }
     expect(requests.filter(r=>r.path===session+'/world/state/update')).toHaveLength(2);
-    expect(requests.filter(r=>r.path.endsWith('/providers/components')).map(r=>JSON.parse(r.body!).components[0].id).sort())
+    expect(requests.filter(r=>r.path.endsWith('/ui/components')).map(r=>JSON.parse(r.body!).components[0].id).sort())
       .toEqual(['Edit','Edit']);
     expect(requests.filter(r=>r.path.startsWith('/world-sessions'))).toHaveLength(0);
   }finally{model.release();}
-  await expect.poll(async()=>(await call(session)).main.activeRun).toBeNull();
+  await expect.poll(async()=>(await call(session+'/threads/main/runs')).activeRunId).toBeNull();
   expect(model.requests).toHaveLength(1);
   expect(errors).toEqual([]);
 },30000);

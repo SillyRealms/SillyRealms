@@ -1,7 +1,7 @@
 import type {ProviderEvent} from '@sillyrealms/contracts/session-events';
 
 type Data=Readonly<Record<string,unknown>>;
-type Notice=ProviderEvent | {provider:'platform';event:string;data:Data} | {control:'trace.changed'|'session.deleted'|'plugins.changed';data:Data};
+type Notice=ProviderEvent | {provider:null;event:string;data:Data} | {control:'trace.changed'|'session.deleted'|'plugins.changed'|'world.changed';data:Data};
 type Listener=(notice:Notice)=>void;
 export function subscriptions(){
   const rooms=new Map<string,Set<Listener>>();
@@ -20,10 +20,11 @@ export function subscriptions(){
     if(!group.size&&rooms.get(id)===group)rooms.delete(id);
   }
   function deliver(id:string,event:string,data:Data){
-    dispatch(id,{provider:'platform',event,data});
+    dispatch(id,{provider:null,event,data});
   }
   return {
     listen,deliver,
+    worldChanged(id:string){dispatch(id,{control:'world.changed',data:{sessionId:id}});},
     pluginsChanged(){for(const id of rooms.keys())dispatch(id,{control:'plugins.changed',data:{}});},
     publish(event:string,data:Data){
       if(typeof data.sessionId!=='string')return;

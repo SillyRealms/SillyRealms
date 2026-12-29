@@ -9,11 +9,15 @@ import {ok} from '../response.js';
 const path='/plugins/:publisher/:name';
 const key=(c:Context)=>id(c,'publisher')+'/'+id(c,'name');
 export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pick<ReturnType<typeof createPlugins>,
-  'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'update'|'list'|'data'|'enabled'|'retry'|'setting'>,track:Track){
+  'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'capability'|'list'|'data'|'enabled'|'retry'|'setting'>,track:Track){
   api.get('/plugins',()=>ok({items:plugins.list()}));
   api.get('/plugins/updates',c=>events(c.req.raw.signal,send=>plugins.observe(info=>send('updates',info))));
-  api.get(path+'/update',c=>ok(plugins.update(key(c))));
+  api.patch(path+'/capabilities',async c=>{
+    management(c);
+    return ok(await plugins.capability(key(c),await json(c,4096)));
+  });
   async function inspect(c:Context,target?:string){
+    management(c);
     const type=c.req.header('content-type')?.split(';')[0];
     if(type==='application/json'){
       const input=await json(c,4096);
@@ -28,10 +32,12 @@ export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pi
   api.post('/plugins/inspect',c=>inspect(c));
   api.post(path+'/inspect',c=>inspect(c,key(c)));
   api.delete('/plugins/inspect/:installId',async c=>{
+    management(c);
     await plugins.cancel(id(c,'installId'));
     return ok({});
   });
   api.post('/plugins/install',async c=>{
+    management(c);
     const {installId}=z.strictObject({installId:z.string().uuid()}).parse(await json(c,4096));
     return ok({item:await plugins.confirm(installId,c.req.raw.signal)},201);
   });
@@ -42,8 +48,11 @@ export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pi
     return ok({});
   });
   api.get(path+'/setting',c=>ok(plugins.setting(key(c))));
-  api.post(path+'/retry',async c=>ok(await plugins.retry(key(c))));
-  api.patch(path+'/enabled',async c=>ok(await plugins.enabled(key(c),z.strictObject({enabled:z.boolean()}).parse(await json(c)).enabled)));
+  api.post(path+'/retry',async c=>{management(c);return ok(await plugins.retry(key(c)));});
+  api.patch(path+'/enabled',async c=>{
+    management(c);
+    return ok(await plugins.enabled(key(c),z.strictObject({enabled:z.boolean()}).parse(await json(c)).enabled));
+  });
   for(const op of ['get','set','list','delete'] as const)api.post(path+'/data/'+op,async c=>{
     const plugin=key(c);
     const session=c.req.query('sessionId');
@@ -51,7 +60,7 @@ export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pi
     if(session!==undefined||c.req.header('x-sr-binding')){
       const binding=bindings.read(c,session);
       await access.check(c,binding.sessionId);
-      if(binding.ownerKind!=='plugin'||binding.ownerId!==plugin)throw Error('INVALID_BINDING');
+      if(binding.providerType!=='plugin'||binding.providerId!==plugin)throw Error('INVALID_BINDING');
       instance=binding.instance;
     }
     const db=plugins.data(plugin,instance);

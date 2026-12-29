@@ -27,27 +27,8 @@ function summaryCost(definition:AgentDefinition,history:Message[],previousSummar
   return cost([{role:'system',content:definition.context.summaryPrompt??prompt,timestamp:0},
     {role:'user',content:JSON.stringify({previousSummary,history}),timestamp:0}]);
 }
-export function admit(prepared:Prepared,definition:AgentDefinition,model:ModelInfo,options:GenerationOptions,
-  providers:ReadonlyMap<string,{current?():boolean;acceptContext?(index:number,fits:boolean):boolean}>,diagnostics:Diagnostic[],history?:HistoryWindow){
-  prepared.contributions=prepared.contributions.filter(c=>providers.get(c.provider)?.current?.()!==false);
-  prepared.contextProviders=prepared.contextProviders.filter(id=>providers.get(id)?.current?.()!==false);
+export function admit(prepared:Prepared,diagnostics:Diagnostic[],history?:HistoryWindow){
   deduplicate(prepared,history,diagnostics);
-  const optional=(p:string)=>providers.get(p)?.acceptContext;
-  if(!prepared.contextProviders.some(id=>optional(id)))return;
-  const {input}=limits(model,definition,options);
-  const required=prepared.contributions.filter(c=>!optional(c.provider)).map(c=>c.entry.payload.message);
-  const fixed=[...required,prepared.input];
-  prepared.contributions=prepared.contributions.filter(c=>{
-    const accept=optional(c.provider);
-    if(!accept)return true;
-    const messages=[...fixed,c.entry.payload.message];
-    const fits=cost(prepared.instructions)+cost(messages)<=input&&summaryCost(definition,messages)<model.contextWindow;
-    if(accept(c.index,fits)){fixed.push(c.entry.payload.message);return true;}
-    diagnostics.push({event:'context.skipped',provider:c.provider,index:c.index,reason:fits?'source_replaced':'too_large',
-      key:c.entry.payload.key});
-    return false;
-  });
-  prepared.contextProviders=prepared.contextProviders.filter(id=>!optional(id)||prepared.contributions.some(c=>c.provider===id));
 }
 interface BudgetInput {
   trace?:Observation|undefined;

@@ -23,7 +23,7 @@ function fixture(platform:Desktop|'android-arm64'=build.platform,version='0.1.1'
     name,id:i+1,browser_download_url:rootUrl+name,size:payload.length}))};
   const manifest=JSON.stringify({schema:2,repository:'SillyRealms/SillyRealms',releaseId:11,
     commit:'a'.repeat(40),tag:row.tag_name,version,notesHash:hash(row.body),
-    minVersion:'0.1.0',minSchema:8,maxSchema:8,targets:[{appId:android?'com.sillyrealms.next':'com.sillyrealms.next.desktop',platform,name:file,id:1,size:payload.length,
+    minVersion:'0.1.0',minSchema:9,maxSchema:9,targets:[{appId:android?'com.sillyrealms.next':'com.sillyrealms.next.desktop',platform,name:file,id:1,size:payload.length,
       sha256:hash(payload),...android&&{versionCode:5}}]});
   const files:Record<string,string>={[file]:payload,'sr-update.json':manifest,
     'sr-update.sig':sign('sha256',Buffer.from(manifest),privateKey).toString('base64')};
@@ -223,10 +223,10 @@ it('checks pending deletion hooks at both upgrade gates and rejects tail writes 
     if(String(url).endsWith(file)){started=true;await downloading;}
     return transport(url,{signal:init.signal!});
   });
-  const {options,setup,call,running}=await service(model.url,true,undefined,undefined,{update:{build,install}});
+  const {options,setup,call,running}=await service(model.url,undefined,undefined,{update:{build,install}});
   const {runs}=await setup();
   const id='demo/gate';
-  await installZip(call,await pack({id,name:id,specVersion:'0.1',version:'1.0.0',
+  await installZip(call,await pack({id,name:id,specVersion:'0.2',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.deleted']}},
     `({hooks:{async 'run.deleted'(input,ctx){
       const key={scope:'gate',scopeId:'',key:input.deletedRunId}
@@ -234,8 +234,8 @@ it('checks pending deletion hooks at both upgrade gates and rejects tail writes 
       while((await ctx.pluginData.get(key)).value==='busy'){}
       await ctx.pluginData.set({...key,value:'done'})
     }}})`));
-  const first=await call(runs,'POST',{input:'first'});
-  const last=await call(runs,'POST',{input:'last'});
+  const first=await call(runs,'POST',{agentId:'narrative',input:'first'});
+  const last=await call(runs,'POST',{agentId:'narrative',input:'last'});
   running.ready();
   const {candidate}=await call('/app-update?wait=1');
   const upgrade=()=>call('/app-update/upgrade','POST',{candidate:candidate.id,requestId:randomUUID()});

@@ -1,16 +1,15 @@
-import {worldProviderId} from '@sillyrealms/contracts/plugin';
 import type {Content} from '../content/card.js';
 import type {WorldStore} from '../store/index.js';
-import type {Dependencies} from './create.js';
 
-export function checkReplacement(store:WorldStore,d:Dependencies,id:string,next:Content){
+export function checkReplacement(store:WorldStore,id:string,next:Content){
   const {data:current}=store.worlds.content(id);
-  const linked=store.saves.ids(id);
-  const configs=d.sessions.providerData(worldProviderId,linked);
+  const linked=store.saves.characters(id);
+  const openings=new Map(next.openings.map(o=>[o.id,o]));
   const selectable=new Set(next.characters.filter(c=>c.userSelectable).map(c=>c.id));
-  for(const sid of linked) {
-    const user=configs.get(sid)?.userCharacterId;
-    if(typeof user!=='string'||!selectable.has(user)) throw Error('WORLD_UPDATE_INCOMPATIBLE');
+  for(const {userCharacterId,openingId} of linked) {
+    const opening=openings.get(openingId);
+    if(!selectable.has(userCharacterId)||!opening||opening.userCharacterIds&&!opening.userCharacterIds.includes(userCharacterId))
+      throw Error('WORLD_UPDATE_INCOMPATIBLE');
   }
   for(const scope of ['global','session','run'] as const){
     if(scope!=='global'&&!linked.length) continue;

@@ -1,24 +1,23 @@
 import {it,expect,vi} from 'vitest';
 import {complete,execute,run} from '@sillyrealms/server/testing';
 import {modelServer,proxyServer} from './fixtures/model-server.js';
-import {fixture,textConfig,standard as preset,group} from './fixtures/model-credentials.js';
+import {fixture,textConfig,standard} from './fixtures/model-credentials.js';
 
-const standard={id:preset.id,name:preset.name,context:preset.context,instructions:preset.instructions,providers:[],tools:[]};
+const provider={providerType:'plugin' as const,providerId:'demo/p'};
 it('sends one summary, a streamed tool and a continuation using current credentials',async()=>{
   const {url,requests}=await modelServer('ok','tool','ok','ok','ok');
-  const {models,thread,target,presets,vault,catalog}=await fixture(url);
+  const {models,thread,target,presets,vault}=await fixture(url);
   const c=await models.create(textConfig);
   const model=await models.bindText(c.id);
-  catalog.extensions=()=>[group('demo/p',['probe'],false)];
-  const saved=presets.create(preset);
-  const definition={...standard,id:saved.definition.id,tools:presets.resolve(saved.definition.id).tools};
+  const saved=presets.create({...standard,plugins:['demo/p']});
+  const definition=presets.resolve(saved.definition.id);
   expect(vault.reads).toBe(0);
   thread.seed(target,{agentId:definition.id,content:'a'.repeat(3100)});
   const controller=new AbortController();
   const l=thread.acquire(target,'run',controller.signal);
   const delta=vi.fn();
   const result=await run({history:l.history,record:l.record,executionId:l.runId,signal:controller.signal,
-    input:'Hello',definition,model,options:{temperature:0.3},providers:[{id:'demo/p',tools:()=>[{
+    input:'Hello',definition,model,options:{temperature:0.3},providers:[{provider,tools:()=>[{
       name:'probe',description:'probe',parameters:{type:'object',properties:{}},async execute(){
         await models.patch(c.id,{apiKey:'second-value'});
         return {text:'data'};
@@ -83,12 +82,12 @@ it('retains accepted data on credential store failure and permits a fresh indepe
   vault.failure=true;
   const control=new AbortController();
   const l=thread.acquire(target,'r',control.signal);
-  const result=await run({definition:{...standard,providers:['demo/p']},model,record:l.record,executionId:'r',history:l.history,
-    signal:control.signal,input:'test',providers:[{id:'demo/p',context:()=>[{key:'example',title:'Example',retention:'history',content:'history'}]}]}, {accepted(){}});
+  const result=await run({definition:{...standard,plugins:['demo/p']},model,record:l.record,executionId:'r',history:l.history,
+    signal:control.signal,input:'test',providers:[{provider,dynamicContext:()=>[{key:'example',title:'Example',retention:'history',content:'history'}]}]}, {accepted(){}});
   l.release();
   expect(result.stopReason).toBe('CREDENTIAL_STORE_ERROR');
   expect(requests).toHaveLength(0);
-  expect(thread.history(target).reader.page({view:'full'}).items.map(m=>m.role)).toEqual(['demo/p','user']);
+  expect(thread.history(target).reader.page({view:'full'}).items.map(m=>m.type==='context'?m.provider:m.role)).toEqual([provider,'user']);
   vault.failure=false;
   expect((await execute({model,input:'new',definition:standard})).text).toBe('Okay');
   expect(requests).toHaveLength(1);
@@ -101,8 +100,8 @@ it('changes both key and proxy while the first request is in flight',async()=>{
   const c=await models.create({...textConfig,useProxy:true});
   settings.patch({proxyUrl:a.url});
   const model=await models.bindText(c.id);
-  const pending=execute({input:'go',model,definition:{...standard,tools:[{provider:'demo/p',name:'probe'}]},
-    providers:[{id:'demo/p',tools:()=>[{name:'probe',description:'probe',parameters:{type:'object',properties:{}},execute:()=>({text:'ok'})}]}]});
+  const pending=execute({input:'go',model,definition:{...standard,plugins:['demo/p']},
+    providers:[{provider,tools:()=>[{name:'probe',description:'probe',parameters:{type:'object',properties:{}},execute:()=>({text:'ok'})}]}]});
   try {
     await vi.waitFor(()=>expect(origin.requests).toHaveLength(1));
     await models.patch(c.id,{apiKey:'new-key'});
@@ -147,21 +146,21 @@ it('round-trips a 64-character tool name through the local chat adapter after fi
   const {url,requests}=await modelServer('ok',answer,'ok');
   const {models}=await fixture(url);
   const model=await models.bindText((await models.create(textConfig)).id);
-  const ids=['a_b/c','a/b_c','sr.skills','sr/skills','other/tools'];
+  const ids=['a_b/c','a/b_c','sr-1/skills','sr/skills','other/tools'];
   const calls:string[]=[];
   const refs=ids.map((provider,i)=>({provider,name:i===4?'search'.repeat(20):'search'}));
-  const providers=refs.map(({provider:id,name})=>({id,tools:()=>[{
+  const providers=refs.map(({provider:id,name})=>({provider:{providerType:'plugin' as const,providerId:id},tools:()=>[{
     name,description:'search',parameters:{type:'object',properties:{}},
     execute(){calls.push(id);return {text:'exact match'};},
   }]}));
-  const definition={...standard,context:{maxContextTokens:8000,maxOutputTokens:128},tools:refs};
+  const definition={...standard,context:{maxContextTokens:8000,maxOutputTokens:128},plugins:ids};
   await execute({model,input:'list',providers,definition});
   const names=requests[0]!.payload.tools!.map(t=>t.function.name);
   expect(new Set(names).size).toBe(refs.length);
   for(const name of names)expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   answer.name=names.at(-1)!;
   expect(answer.name).toHaveLength(64);
-  await execute({model,input:'call',providers,definition:{...definition,tools:refs.slice(-1)}});
+  await execute({model,input:'call',providers:providers.slice(-1),definition:{...definition,plugins:ids.slice(-1)}});
   expect(calls).toEqual(['other/tools']);
   expect(requests[2]!.payload.tools!.map(t=>t.function.name)).toEqual([answer.name]);
   expect(requests[2]!.payload.messages.slice(-2)).toMatchObject([

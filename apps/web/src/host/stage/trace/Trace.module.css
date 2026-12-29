@@ -28,7 +28,7 @@
 .tags span{min-width:0;height:22px;line-height:22px;padding-inline:6px;border-radius:var(--radius-sm);
   text-overflow:ellipsis;overflow:hidden}
 .tags [data-tag=thread]{flex:none;max-width:34%;background:color-mix(in srgb,var(--accent) 15%,transparent)}
-.tags [data-tag=preset]{background:color-mix(in srgb,var(--success) 15%,transparent)}
+.tags [data-tag=agent]{background:color-mix(in srgb,var(--success) 15%,transparent)}
 .tags [data-tag=mode]{flex:none;max-width:48%;background:color-mix(in srgb,var(--warning) 20%,transparent)}
 .identifier{font-family:ui-monospace,monospace;font-size:var(--font-11);color:var(--text-muted);overflow-wrap:anywhere;user-select:text}
 @container (max-width:315px){

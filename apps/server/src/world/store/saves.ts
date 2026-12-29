@@ -1,5 +1,6 @@
 import type {Storage} from '../../infra/sqlite/connection.js';
-import type {Json,StoredScope,StateScope,StateSchema} from '../content/state-validation.js';
+import type {Json,StoredScope,StateScope,StateSchema} from '../state/schema/definition.js';
+type Binding={worldId:string;userCharacterId:string;openingId:string};
 type State=Record<string,Json>;
 
 export function saves(db:Storage){
@@ -25,14 +26,18 @@ export function saves(db:Storage){
   function ids(worldId:string){
     return db.prepare('SELECT session_id FROM world_sessions WHERE world_id=? ORDER BY session_id').all(worldId).map(r=>String(r.session_id));
   }
-  function associate(sessionId:string,worldId:string,state:State) {
-    db.prepare('INSERT INTO world_sessions(session_id,world_id,state) VALUES(?,?,?)').run(sessionId,worldId,JSON.stringify(state));
+  function associate(sessionId:string,{worldId,userCharacterId,openingId}:Binding,state:State) {
+    db.prepare('INSERT INTO world_sessions(session_id,world_id,user_character_id,opening_id,state) VALUES(?,?,?,?,?)')
+      .run(sessionId,worldId,userCharacterId,openingId,JSON.stringify(state));
   }
-  function capture(sessionId:string,worldId:string){
-    const row=db.prepare(`SELECT w.state AS global,b.state AS local,w.revision FROM world_sessions b JOIN worlds w ON w.id=b.world_id
-      WHERE b.session_id=? AND w.id=?`).get(sessionId,worldId);
-    if(!row) throw Error('WORLD_SESSION_NOT_FOUND');
-    return {revision:Number(row.revision),global:JSON.parse(String(row.global)) as State,session:JSON.parse(String(row.local)) as State};
+  function binding(sessionId:string){
+    const row=db.prepare('SELECT world_id AS worldId,user_character_id AS userCharacterId,opening_id AS openingId FROM world_sessions WHERE session_id=?')
+      .get(sessionId);
+    return row?row as Binding:null;
+  }
+  function characters(worldId:string){
+    return db.prepare('SELECT DISTINCT user_character_id AS userCharacterId,opening_id AS openingId FROM world_sessions WHERE world_id=?')
+      .all(worldId) as Pick<Binding,'userCharacterId'|'openingId'>[];
   }
   function resolve(target:string|{worldId:string},scope:StoredScope){
     if(scope!=='session'&&scope!=='global')throw Error('INVALID_STATE');
@@ -76,5 +81,5 @@ export function saves(db:Storage){
   function candidates(worldId?:string){
     return worldId?ids(worldId):db.prepare('SELECT session_id FROM world_sessions').all().map(row=>String(row.session_id));
   }
-  return {resolve,associate,candidates,ids,owner,owners,worldNames,members,capture,state,definition,write};
+  return {resolve,associate,candidates,ids,owner,owners,worldNames,members,binding,characters,state,definition,write};
 }

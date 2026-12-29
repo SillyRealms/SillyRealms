@@ -16,7 +16,7 @@ if(!location.hash){
   const args=new URLSearchParams(location.search);
   const page=args.has('sessionId')||args.get('page')==='session'?'sessions':args.get('page')||'worlds';
   const id=args.get('sessionId')||args.get('id');
-  const detail=page==='presets'&&id?'?id='+encodeURIComponent(id):id?'/'+id.split('/').map(encodeURIComponent).join('/'):'';
+  const detail=page==='agent-definitions'&&id?'?id='+encodeURIComponent(id):id?'/'+id.split('/').map(encodeURIComponent).join('/'):'';
   const search=args.has('sidebar')?'?sidebar='+encodeURIComponent(args.get('sidebar')!):'';
   history.replaceState(null,'','/'+search+'#/'+encodeURIComponent(page)+detail);
 }

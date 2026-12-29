@@ -6,14 +6,14 @@ import {modelServer} from './fixtures/model-server.js';
 it('authorizes a bodyless tail deletion, publishes only on success and uses remaining history on the next run',async()=>{
   const model=await modelServer('unicode','ok');
   let allowed=true;
-  const {setup,call,request}=await service(model.url,true,async()=>allowed);
+  const {setup,call,request}=await service(model.url,async()=>allowed);
   const {session,sessionId,runs}=await setup();
   const path=runs+'/tail';
   const opening=await call(runs);
   const watch=platformStream(await request(session+'/events'));
   expect((await request(path,'DELETE')).status).toBe(400);
   const input='/a\n  第二行  ';
-  const first=await call(runs,'POST',{input});
+  const first=await call(runs,'POST',{agentId:'narrative',input});
   expect(first.text).toContain('去🏠');
   const usage=session+'/threads/main/usage';
   const previous=await call(usage);
@@ -37,10 +37,10 @@ it('authorizes a bodyless tail deletion, publishes only on success and uses rema
   expect(await watch.until('run.deleted')).toEqual(data);
   expect((await request(path+'?runId='+first.runId,'DELETE')).status).toBe(409);
   expect(await call(runs)).toEqual(opening);
-  expect((await call(session)).main).toMatchObject({latestRunId:data.latestRunId,tipEntryId:data.tipEntryId});
+  expect((await call(runs)).items[0].id).toBe(data.latestRunId);
   expect(await call(usage)).toMatchObject({totalTokens:previous.totalTokens,latestContext:null});
   expect((await request(runs+'/'+first.runId)).status).toBe(404);
-  const second=await call(runs,'POST',{input});
+  const second=await call(runs,'POST',{agentId:'narrative',input});
   expect(second.runId).not.toBe(first.runId);
   expect(model.requests[1]!.payload.messages).toEqual(model.requests[0]!.payload.messages);
   await call(session+'/threads','POST',{id:'another'});
@@ -56,7 +56,7 @@ it('rejects busy and empty secondary threads and can delete a cancelled run with
   const other=session+'/threads/other/runs';
   await call(session+'/threads','POST',{id:'other'});
   expect((await request(other+'/tail','DELETE')).status).toBe(400);
-  const job=stream(await request(other,'POST',{input:'stop'},sse));
+  const job=stream(await request(other,'POST',{agentId:'narrative',input:'stop'},sse));
   const {runId}=await job.until('accepted');
   expect((await request(other+'/tail','DELETE')).status).toBe(409);
   await call(other+'/'+runId+'/stop','POST',{});
@@ -72,7 +72,7 @@ it('rejects busy and empty secondary threads and can delete a cancelled run with
 it('rolls back both activity timestamps and publishes no deletion if the session write fails',async()=>{
   const {runtime,open,add,services,sessions,events,thread,target}=await environment();
   add();
-  const {runId}=await open().run({input:'keep'},observer);
+  const {runId}=await open().run({agentId:'story',input:'keep'},observer);
   const before=sessions.get(target.sessionId);
   const threads=thread.list(target.sessionId);
   const tip=thread.tip(target);

@@ -76,30 +76,28 @@ test('Web starts after a port failure, streams events, and returns to the same s
   assert.equal((await fetch(host+'/api/v1/worlds',{headers:{origin:frame}})).status,403);
   const {preinstalledPlugins}=JSON.parse(await readFile('apps/server/dist/bootstrap/index.json','utf8'));
   const plugins=(await api('/plugins')).items;
-  const expected=preinstalledPlugins.map(p=>[p.id,'github',p.version,p.repository,p.commit,true,null]).sort();
+  const expected=preinstalledPlugins.map(p=>[p.id,'github',p.version,p.repository,p.commit,false,null]).sort();
   assert.deepEqual(plugins.map(p=>[p.id,p.source,p.version,p.github?.repository,p.github?.commit,p.enabled,p.error]),
-    [['sillyrealms/world','builtin','1.0.0',undefined,undefined,true,null],...expected]);
-  const {sessionId}=await api('/world-sessions',{worldId:'sr-world-driving-lesson',userCharacterId:'brother',openingId:'harbor'});
+    expected);
+  const {sessionId}=await api('/world-sessions',{expectedRevision:1,worldId:'sr-world-driving-lesson',userCharacterId:'brother',openingId:'harbor'});
   const session='/sessions/'+sessionId;
   const runs=session+'/threads/main/runs';
   const before=await api(runs);
   const controller=new AbortController();
   const stream=await fetch(host+'/api/v1'+session+'/events',{signal:controller.signal});
   assert.match(stream.headers.get('content-type'),/event-stream/);
-  assert.deepEqual((await api(session)).runtimeConfig.ui,{components:[],messageRules:[]});
-  const view=await api(session+'/ui/prepare',{});
+  assert.deepEqual((await api(session)).runtimeConfig.ui,{slots:[],messageRules:[],messageRuleOrder:[]});
+  const view=await api(session+'/ui');
   assert.deepEqual(view.uiErrors,[]);
-  assert.deepEqual(view.ui['sillyrealms/world'].slots.map(s=>s.id),['driving']);
-  assert.deepEqual(view.runtimeConfig.ui.components.map(c=>[c.providerId,c.id]),[
-    ['sillyrealms/world','driving'],
-    ...plugins.slice(1).flatMap(p=>(p.manifest.ui?.slots??[]).map(slot=>[p.id,slot.id]))]);
+  assert.deepEqual(view.ui.find(row=>row.providerType==='world'&&row.providerId==='sr-world-driving-lesson').slots.map(s=>s.id),['driving']);
+  assert.equal(view.ui.length,1);
   controller.abort();
   first.child.kill('SIGKILL');
   await first.exit;
   const second=boot();
   await second.ready();
   assert.deepEqual(await api(runs),before);
-  assert.deepEqual((await api(session)).runtimeConfig.ui,view.runtimeConfig.ui);
+  assert.deepEqual((await api(session)).runtimeConfig.ui,{slots:[],messageRules:[],messageRuleOrder:[]});
   assert.equal(before.items.length,1);
   second.child.kill('SIGTERM');
   assert.equal((await second.exit)[0],0);

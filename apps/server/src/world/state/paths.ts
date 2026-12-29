@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   StateValidationError, statePathParts, validateStateDefinition, validateStateJson,
   validateStateValue, type StateScope,
-} from '../content/state-validation.js';
-import type {Json as JsonValue} from '../content/state-validation.js';
+} from './schema/definition.js';
+import type {Json as JsonValue} from './schema/definition.js';
 type JsonObject=Record<string,JsonValue>;
 import type { PreparedStatePatch, StateUpdate } from './types.js';
 

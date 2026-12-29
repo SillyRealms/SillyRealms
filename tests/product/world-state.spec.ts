@@ -3,7 +3,7 @@ import {expect, it} from 'vitest';
 import {browser,bundle} from '../fixtures/browser.js';
 
 it.each([[1360,'neutral-gray'],[390,'warm-white']] as const)('shows run state descriptions and nested rules before a session exists at %i px', async (width,theme) => {
-  const {page, webOrigin, errors, call} = await browser([], true, resolve('apps/server/dist/bootstrap'));
+  const {page, webOrigin, errors, call} = await browser([], resolve('apps/server/dist/bootstrap'));
   await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width, height: 850});
   await page.addInitScript(id => localStorage.setItem('sr:appearance', JSON.stringify({id})), theme);
@@ -16,7 +16,7 @@ it.each([[1360,'neutral-gray'],[390,'warm-white']] as const)('shows run state de
   const info=group.getByRole('button',{name:'查看轮次状态说明'});
   await info.click();
   await group.getByRole('tooltip').waitFor();
-  expect(await group.getByRole('tooltip').innerText()).toContain('每轮独立记录');
+  expect(await group.getByRole('tooltip').innerText()).toContain('建档时按开局保存一次');
   for (const field of ['money', 'orders', 'inventory', 'reputation', 'isOpen', 'businessDay']) {
     expect(await group.getByText(field, {exact: true}).isVisible()).toBe(true);
   }

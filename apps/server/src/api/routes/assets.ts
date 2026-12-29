@@ -1,7 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {Hono} from 'hono';
-import {assetQuery,assetRead} from '@sillyrealms/contracts/assets';
-import {worldProviderId} from '@sillyrealms/contracts/plugin';
+import {assetGetRequest,assetReadRequest} from '@sillyrealms/contracts/assets';
 import type {AssetService} from '../../platform/assets/index.js';
 import {parseAssetRequestPath} from '../../infra/files/package-path.js';
 import {fileResponse} from '../../infra/files/response.js';
@@ -16,16 +15,16 @@ function resource(path:string){
 }
 export function assetRoutes(api:Hono,access:Access,bindings:Bindings,assets:AssetService){
   const tickets=assetTickets();
-  const check=(caller:Binding)=>bindings.verify(caller,caller.ownerKind==='world'?worldProviderId:caller.ownerId);
+  const check=(caller:Binding)=>bindings.verify(caller);
   api.post('/sessions/:id/assets/get',async c=>{
     const caller=bindings.read(c,await access.check(c));
-    const result=await assets.get(caller,assetQuery.parse(await json(c)),tickets.issue(caller),c.req.raw.signal);
+    const result=await assets.get(caller,assetGetRequest.parse(await json(c)),tickets.issue(caller),c.req.raw.signal);
     check(caller);
     return ok(result);
   });
   api.post('/sessions/:id/assets/read',async c=>{
     const caller=bindings.read(c,await access.check(c));
-    const input=assetRead.parse(await json(c));
+    const input=assetReadRequest.parse(await json(c));
     const ticket=input.url?tickets.read(input.url):undefined;
     if(ticket&&!isDeepStrictEqual(ticket.caller,caller))throw Error('INVALID_BINDING');
     const result=await assets.read(caller,input,ticket?.selection);
@@ -41,19 +40,19 @@ export function assetRoutes(api:Hono,access:Access,bindings:Bindings,assets:Asse
     const {caller,selection}=tickets.read(resolved+id(c,'ticket'));
     await access.check(c,caller.sessionId);
     check(caller);
-    const result=await assets.read(caller,{source:selection.source,uri:selection.path},selection);
+    const result=await assets.read(caller,{...selection.provider,expectedVersion:selection.version,uri:selection.path},selection);
     return fileResponse(c.req.raw,result.file,undefined,stat=>{check(caller);result.verify(stat);});
   });
   api.get('/assets/*',async c=>{
     const v=resource(new URL(c.req.url).pathname);
-    const file=await assets.display({ownerId:v.id,ownerKind:v.type==='plugins'?'plugin':'world'},v.path);
+    const file=await assets.display({providerId:v.id,providerType:v.type==='plugins'?'plugin':'world'},v.path);
     return fileResponse(c.req.raw,file.path,undefined,file.verify);
   });
   api.post('/assets/*',async c=>{
     const caller=bindings.read(c);
     await access.check(c,caller.sessionId);
     const v=resource(new URL(c.req.url).pathname);
-    if(v.id!==caller.ownerId||v.type!==caller.ownerKind+'s'||!c.req.raw.body)throw Error('INVALID_BINDING');
+    if(v.id!==caller.providerId||v.type!==caller.providerType+'s'||!c.req.raw.body)throw Error('INVALID_BINDING');
     const result=await assets.write(caller,v.path,c.req.raw.body,c.req.raw.signal,()=>check(caller),tickets.issue(caller));
     return ok(result,result.created?201:200);
   });

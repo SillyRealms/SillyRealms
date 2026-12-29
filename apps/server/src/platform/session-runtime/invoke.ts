@@ -1,7 +1,7 @@
 import type {Capture} from './execution.js';
 import type {Execution} from '@sillyrealms/contracts/observation';
 import {randomUUID} from 'node:crypto';
-import {temporary,direct,type RunRequest,type TemporaryRequest,type DirectRequest} from '@sillyrealms/contracts/agent-ui';
+import {temporary,direct,type TemporaryRequest,type DirectRequest} from '@sillyrealms/contracts/agent-ui';
 export {formal,type RunRequest,type TemporaryRequest,type DirectRequest} from '@sillyrealms/contracts/agent-ui';
 import type {Target} from '@sillyrealms/contracts/session';
 import type {BoundModel,GenerationOptions,DeltaObserver} from '../agent/model.js';
@@ -10,15 +10,24 @@ import type {Sessions} from '../sessions/index.js';
 import type {Threads,WriteLease,RunDataReader} from '../threads/index.js';
 import {execute,complete} from '../agent/index.js';
 import {executionHooks,type Registry} from './hooks.js';
-import type {PublishProvider} from './provider-events.js';
-import {bind,selectExecution,type Resolved} from './bind.js';
+import type {PublishProvider} from './plugin-events.js';
+import {bind,selectExecution,type Resolved,type WorldCall} from './bind.js';
 import {mainThreadId} from './selection.js';
 
 export interface Services {
+  pluginStatus?:(id:string)=>'missing'|'disabled'|'failed'|'active';
+  world?:{
+    provide(args:WorldCall):Promise<import('../agent/capabilities.js').CapabilityProvider>;
+    binding(sessionId:string):{worldId:string;userCharacterId:string;openingId:string}|null;
+    display(sessionId:string):import('@sillyrealms/contracts/session').WorldDisplay|null;
+    directory(id:string,styleFailed:()=>void):Promise<import('@sillyrealms/contracts/stage').DirectoryItem|undefined>;
+    revision(id:string):number;
+    components(id:string,ids:readonly string[]):Promise<readonly import('@sillyrealms/contracts/stage').ComponentSource[]>;
+  };
   displayOrder?:(a:string,b:string)=>number;
   capture?:Capture;
-  uiStatus?:(saved:Set<string>,registered:Set<string>)=>{removed:Set<string>;failed:string[]};
-  sessions:Pick<Sessions,'get'|'updateUI'|'updatePreference'|'update'|'touch'|'transaction'>;
+  uiFailures?:(registered:ReadonlySet<string>)=>string[];
+  sessions:Pick<Sessions,'get'|'requireSession'|'updateUI'|'updatePreference'|'update'|'touch'|'transaction'>;
   threads:Pick<Threads,'acquire'|'markStopping'|'tip'|'active'|'history'|'create'|'remove'|'deleteTail'|'runData'>;
   resolve(id:string,report?:(changes:object[])=>void):Resolved;
   requireAvailable(id:string):void;
@@ -28,7 +37,7 @@ export interface Services {
   publish?(name:string,data:Readonly<Record<string,unknown>>):void;
   publishProvider?:PublishProvider;
 }
-type Options=Pick<RunRequest,'options'|'modelConfigId'>;
+type Options=Pick<DirectRequest,'options'|'modelConfigId'>;
 export function modelChoice(req:Options,target?:Target) {
   const config=target?.runtimeConfig;
   const id=req.modelConfigId??config?.apiModelConfigId;
@@ -39,7 +48,6 @@ export function modelChoice(req:Options,target?:Target) {
     ...(req.options?.temperature!==undefined&&{temperature:req.options.temperature})};
   return {id,options};
 }
-export const limits=(req:RunRequest)=>({...req.providers&&{providers:req.providers},...req.tools&&{tools:req.tools},...req.skills&&{skills:req.skills}});
 export function taskSignal(signal:AbortSignal,timeout?:number) {
   return timeout?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):signal;
 }
@@ -63,7 +71,7 @@ export function temporaryCalls(s:Services,reg:Registry,taskTarget?:()=>Target) {
       const req=temporary.parse(raw);
       const signal=taskSignal(connection,req.timeoutMs);
       signal.throwIfAborted();
-      if(!target && (req.threadId||req.skills?.length)) throw Error('SESSION_REQUIRED');
+      if(!target && (req.threadId)) throw Error('SESSION_REQUIRED');
       const {executionId,observer:trace,initial}=execution;
       const threadId=target?req.threadId??mainThreadId:'';
       trace?.update({threadId,agentId:req.agentId});
@@ -72,14 +80,14 @@ export function temporaryCalls(s:Services,reg:Registry,taskTarget?:()=>Target) {
       trace?.update({agentName:definition.name,modelId:choice.id});
       const identity=target && {threadId,executionId,sessionId:target.sessionId,agentId:definition.id};
       const history=identity && s.threads.history(identity,{kind:'latest'},signal);
-      const plan=selectExecution(reg,target,definition,limits(req),initial);
+      const plan=selectExecution(reg,target,definition,'execute',s,initial);
       try{
-        const selected=await bind(plan,target,{threadId,executionId,mode:'execute',signal},history?.runData,initial);
+        const selected=await bind(plan,target,{threadId,executionId,mode:'execute',signal},req.input,history,history?.runData,initial);
         const model=await s.bindText(choice.id,signal);
         selected.check();
-        initial?.put('selection',{choice,threadId,agentId:definition.id,providers:selected.definition.providers,model:model.id});
+        initial?.put('selection',{choice,threadId,agentId:definition.id,providers:selected.providers.map(p=>p.provider),model:model.id});
         initial?.end();
-        return await execute({executionId,...trace&&{trace},model,definition:selected.definition,providers:selected.providers,options:choice.options,
+        return await execute({executionId,...trace&&{trace},model,definition:selected.definition,providers:selected.providers,builtinTools:selected.builtinTools,options:choice.options,
           input:req.input,signal,...(identity && history && {history,hooks:executionHooks(plan,identity,'execute',temporaryData(s.threads,identity,history.target.throughEntryId),trace)})},observer);
       }finally{plan.release();}
     },

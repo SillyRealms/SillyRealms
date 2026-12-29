@@ -1,5 +1,5 @@
-import type {Json as JsonValue} from '../content/state-validation.js';
-import type { StoredScope,StateScope } from '../content/state-validation.js';
+import type {Json as JsonValue} from './schema/definition.js';
+import type { StoredScope,StateScope } from './schema/definition.js';
 
 export type StateQueryRow = { path: string; value?: JsonValue };
 export type StateUpdate = { path: string; value: JsonValue };

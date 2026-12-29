@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {ZipFile} from '@sillyrealms/server/testing';
 import {buffer} from 'node:stream/consumers';
 import {card,choice,conflict,local} from '../fixtures/world.js';
-import {setup,accepted,system} from '../fixtures/world-provider/index.js';
+import {setup,accepted,system} from '../fixtures/world-capabilities/index.js';
 
 function edition(name:string) {
   const zip=new ZipFile(),bytes=buffer(zip.outputStream);
@@ -26,15 +26,15 @@ it('reopens the single installed card with current UI and variables but literal 
   const target={sessionId,threadId:'main'};
   const history=()=>thread.history(target).reader.page({view:'full'}).items;
   const source=async()=>{
-    const rt=current(),view=await rt.prepare();
-    const row=view.ui['sillyrealms/world']!.components[0]!;
+    const rt=current(),view=await rt.directory();
+    const row=view.ui[0]!.components[0]!;
     expect(row.path).toBe('components/Scene.tsx');
-    return (await rt.components('sillyrealms/world',[row]))[0]!.files[row.path];
+    return (await rt.components({providerType:'world',providerId:'demo',version:view.ui[0]!.version,components:[row]}))[0]!.files[row.path];
   };
   expect(await source()).toContain('Original');
-  const prompt='<%- providers["sillyrealms/world"].user.name %> <%- providers["sillyrealms/world"].system.language %> <%- providers["sillyrealms/world"].characters.map(c=>c.prompt).join(" ") %>';
+  const prompt='<%- world.user.name %> <%- world.system.language %> <%- world.characters.map(c=>c.prompt).join(" ") %>';
   definition.instructions=[{id:'first',content:prompt},{id:'disabled',enabled:false,content:'not active'}];
-  await current().run({input:'visit'},accepted);
+  await current().run({agentId:'narrative',input:'visit'},accepted);
   expect(system(requests[0]!)).toContain('Original 中文 body Original second');
   expect(system(requests[0]!)).not.toContain('not active');
   const previous=history();
@@ -44,11 +44,11 @@ it('reopens the single installed card with current UI and variables but literal 
   await library.import(incoming,{token,action:'replace',targetId:'demo'});
   expect(await source()).toContain('Latest');
   params.language='English';
-  await current().run({input:'visit'},accepted);
+  await current().run({agentId:'narrative',input:'visit'},accepted);
   expect(system(requests[1]!)).toContain('Latest English body Latest second');
   expect(history().slice(0,previous.length)).toEqual(previous);
   expect(history().filter(r=>r.type==='context')).toHaveLength(1);
-  Object.assign(definition,{providers:[],tools:[],instructions:[]});
+  Object.assign(definition,{useWorld:false,plugins:[],instructions:[]});
   state.update(sessionId,{target:local,updates:[{path:'hp',value:7}]});
   expect(state.query(sessionId,{target:local,paths:['hp']})).toEqual([{path:'hp',value:7}]);
   expect(await source()).toContain('Latest');

@@ -21,6 +21,7 @@
   ],
   "plugins": [
     "deleted",
+    "disabled_capabilities",
     "enabled",
     "id",
     "metadata",
@@ -46,8 +47,10 @@
     "updated_at"
   ],
   "world_sessions": [
+    "opening_id",
     "session_id",
     "state",
+    "user_character_id",
     "world_id"
   ],
   "run_data": [

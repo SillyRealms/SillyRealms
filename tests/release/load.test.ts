@@ -84,12 +84,12 @@ print(sqlite3.sqlite_version,count)
     }
     const n=order('bind').length;
     begin=performance.now();
-    const result=await open().run({input:'next'},observer);
+    const result=await open().run({agentId:'story',input:'next'},observer);
     expect(result.status).toBe('completed');
     expect(order('bind').slice(n)).toEqual(['demo/p1','demo/p2','demo/p3']);
   }
   expect(requests.length).toBe(2);
-  expect(order('variables')).toEqual(['demo/p1','demo/p2','demo/p1','demo/p2']);
+  expect(order('variables')).toEqual([]);
   samples.sort((a,b)=>a-b);
   console.log('history sample',JSON.stringify({count,rows,bytes,n:20,p50:samples[9],p95:samples[18],
     first,requests:requests.length,variableCalls:order('variables').length,peakRSS:process.resourceUsage().maxRSS,plans:[...plans]}));

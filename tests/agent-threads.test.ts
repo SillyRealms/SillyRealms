@@ -2,7 +2,7 @@ import {expect,it,onTestFinished} from 'vitest';
 import {run,createScratch,openDatabase,createSessions,sessionSchema,modelsSchema,settingsSchema,presetsSchema,createThreads,schema} from '@sillyrealms/server/testing';
 
 const target={sessionId:'s',threadId:'main'};
-const definition={id:'story',name:'Story',instructions:[],providers:['demo/p'],tools:['A','B'].map(name=>({provider:'demo/p',name})),
+const definition={id:'story',name:'Story',instructions:[],specVersion:'1.1' as const,useWorld:false,plugins:['demo/p'],
   context:{maxContextTokens:900,maxOutputTokens:128}};
 it('drives real SQLite admission, compaction, two batches, restart and failed budget',async()=>{
   const dir=await createScratch();
@@ -10,7 +10,7 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
   onTestFinished(async()=>{db.close();await dir.dispose();});
   db.exec(modelsSchema+presetsSchema+settingsSchema+sessionSchema+schema);
   const sessions=createSessions(db);
-  sessions.create({id:'s',runtimeConfig:{provider:{},apiModelConfigId:null,agentId:'story'}});
+  sessions.create({id:'s',runtimeConfig:{apiModelConfigId:null,agentId:'story'}});
   const threads=createThreads(db);
   threads.create(target);
   threads.seed(target,{agentId:'story',content:'x'.repeat(3200)});
@@ -19,10 +19,10 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
   const order:string[]=[];
   let i=0;
   const outcome=await run({executionId:lease.runId,signal:control.signal,history:lease.history,record:lease.record,
-    definition,input:'input',providers:[{id:'demo/p',variables(){order.push('variables');return {};},
-      context(){order.push('context');return [{content:'keep',key:'example',title:'Example',retention:'history'},{content:'temporary',key:'example',title:'Example',retention:'temporary'}];},
+    definition,input:'input',providers:[{provider:{providerId:'demo/p',providerType:'plugin'},variables(){order.push('variables');return {};},
+      dynamicContext(){order.push('context');return [{content:'keep',key:'example',title:'Example',retention:'history'},{content:'temporary',key:'example',title:'Example',retention:'temporary'}];},
       tools(){order.push('tools');return ['A','B'].map(name=>({name,parameters:{type:'object',properties:{}},description:name,
-        execute(){order.push(name);return {text:'result',references:[{source:'demo/p',ref_id:name}]};}}));}}],
+        execute(){order.push(name);return {text:'result',references:[{providerType:'plugin',providerId:'demo/p',refId:name}]};}}));}}],
     model:{id:'mock',contextWindow:4096,maxTokens:200,reasoning:false,async request(q) {
       order.push(q.phase);
       expect(q.maxRetries).toEqual(0);
@@ -34,7 +34,7 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
         usage:{inputTokens:10,outputTokens:2,totalTokens:12,cacheReadTokens:0,cacheWriteTokens:0,complete:true}};
     }}},{accepted(){order.push('accept');}});
   lease.release();
-  expect(order).toEqual(['variables','context','accept','tools','compaction','initial','A','continuation','B','continuation']);
+  expect(order).toEqual(['tools','variables','context','accept','compaction','initial','A','continuation','B','continuation']);
   expect(outcome).toMatchObject({status:'completed',throughSeq:9,usage:{totalTokens:48}});
   db.close();
   db=openDatabase(dir);

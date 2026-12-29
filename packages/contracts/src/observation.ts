@@ -1,7 +1,7 @@
 // Execution producers only know this optional, synchronous notification surface.
 export type Mode='run'|'execute'|'complete';
-export type Participant={id:string;name:string;version?:string;componentId?:string};
-export type Source=Participant & {kind:'platform'|'world'|'plugin'|'unknown'};
+export type Participant=import('./plugin.js').ProviderRef & {name:string;version?:string;componentId?:string};
+export type Source=Participant|{providerType:null;providerId:null;name:string};
 export type Status='running'|'completed'|'failed'|'cancelled'|'stopped';
 export type NodeStatus=Status|'partialFailure';
 export type Totals=Readonly<{inputTokens:number;outputTokens:number;cacheReadTokens:number;cacheWriteTokens:number;totalTokens:number;complete:boolean}>;

@@ -3,13 +3,13 @@ import {resolve} from 'node:path';
 import {bundle,browser} from '../fixtures/browser.js';
 
 async function openSession(width:number,height:number,theme?:string){
-  const env=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const env=await browser([],resolve('apps/server/dist/bootstrap'));
   const {call,page,enter}=env;
   await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width,height});
   if(theme)await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
 
-  const {sessionId}=await call('/world-sessions','POST',{
+  const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,
     worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper',title:'早市'
   });
   await enter(sessionId);

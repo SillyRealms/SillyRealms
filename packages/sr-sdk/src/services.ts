@@ -1,5 +1,5 @@
-import type {Asset,AssetSource} from '@sillyrealms/contracts/assets';
-import type {PluginDataAPI} from '@sillyrealms/contracts/plugin';
+import type {Asset} from '@sillyrealms/contracts/assets';
+import {sameProvider,type PluginDataAPI,type ProviderRef} from '@sillyrealms/contracts/plugin';
 import type {Method} from '@sillyrealms/contracts/frame';
 import {eventFilter} from '@sillyrealms/contracts/session-events';
 import type {AgentProgress} from '@sillyrealms/contracts/stream';
@@ -44,11 +44,11 @@ export function services(runtime:Runtime,{scope,signal}:Owner){
       const single=typeof input==='function';
       const listener=single?input:callback;
       if(typeof listener!=='function'||single&&callback!==undefined)throw Error('INVALID_LISTENER');
-      const filter=eventFilter.parse(single?{}:Array.isArray(input)?{provider:'platform',events:input}:input);
+      const filter=eventFilter.parse(single?{}:Array.isArray(input)?{provider:null,events:input}:input);
       const names=filter.events&&new Set(filter.events);
       if(signal.aborted)return ()=>{};
       const off=runtime.subscribe(e=>{
-        if(filter.provider!==undefined&&filter.provider!==e.provider)return;
+        if(filter.provider!==undefined&&(filter.provider&&e.provider?!sameProvider(filter.provider,e.provider):filter.provider!==e.provider))return;
         if(!names||names.has(e.event))listener(e);
       });
       signal.addEventListener('abort',off,{once:true});
@@ -71,23 +71,23 @@ export function services(runtime:Runtime,{scope,signal}:Owner){
   function session():SessionView{
     const {view,status,latestRunId}=runtime.read();
     if(!view)throw Error('SESSION_REQUIRED');
-    return Object.freeze({...api,sessionId:view.sessionId,runtimeConfig:view.runtimeConfig,
+    const {agentId,apiModelConfigId,thinkingLevel,fontSize,ui}=view.runtimeConfig;
+    return Object.freeze({...api,sessionId:view.sessionId,runtimeConfig:{agentId,apiModelConfigId,thinkingLevel,fontSize,ui},
       effectiveAgentId:view.effectiveAgentId,status,latestRunId});
   }
   return {agent,models,capabilities,session,state,plugin:{pluginData}};
 }
 
-export function assetService(runtime:Runtime,{scope,signal,ownerKind}:Owner,world?:{id:string;version:string}):SRAssets{
-  const expected=(source?:AssetSource)=>world&&(source??ownerKind)==='world'?{expectedWorld:world}:{};
+export function assetService(runtime:Runtime,{scope,signal}:Owner):SRAssets{
   return {
-    get<T>(query?:{source?:AssetSource;uri?:string;cursor?:string}){
-      const input=query?{...query,...expected(query.source)}:{};
-      return runtime.invoke<T>(scope,'assets.get',input,{signal});
+    get<T>(query?:object){
+      return runtime.invoke<T>(scope,'assets.get',query??{},{signal});
     },
-    read(input:Asset|string,source?:AssetSource){
+    read(input:Asset|string,source?:ProviderRef){
       if(typeof input!=='string'&&!input.url)throw Error('INVALID_ASSET');
-      const ref=typeof input==='string'?{uri:input,source}:{source:input.source,uri:input.uri,url:input.url};
-      return runtime.invoke<Blob>(scope,'assets.read',{...ref,...expected(ref.source)},{signal});
+      const ref=typeof input==='string'?{...source,uri:input}:
+        {providerType:input.providerType,providerId:input.providerId,uri:input.uri,url:input.url};
+      return runtime.invoke<Blob>(scope,'assets.read',ref,{signal});
     },
     async write(path,file){
       return runtime.invoke<Asset>(scope,'assets.write',{path,bytes:await file.arrayBuffer()},{signal});

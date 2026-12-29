@@ -1,32 +1,37 @@
 import {it,expect} from 'vitest';
-import {mergeUI,applyUI} from './ui-selection.js';
-import type {Directory,UIContribution} from '@sillyrealms/contracts/stage';
+import {applyUI} from './ui-selection.js';
+import {resolveUI,type Directory,type UIContribution} from '@sillyrealms/contracts/stage';
 
-const key=(providerId:string,id='shared')=>({providerId,id});
-const row=(providerId:string,enabled=true,id='shared')=>({...key(providerId,id),enabled});
-const directory=(...ids:string[]):UIContribution=>({
-  kind:'plugin',name:'package',version:'1',components:[{id:'X',path:'X.tsx'}],
+const key=(providerId:string,id='shared')=>({providerType:'world' as const,providerId,id});
+const directory=(providerId:string,...ids:string[]):UIContribution=>({
+  providerType:'world',providerId,name:'package',version:'1',components:[{id:'X',path:'X.tsx'}],
   slots:ids.map(id=>({id,name:id,slot:'floating',component:'X'})),
   messageRules:ids.map(id=>({id,name:id,description:id,roles:['assistant'],pattern:'x',replacement:{type:'markdown',text:'Y'}}))
 });
-it('only removes choices for complete directories or confirmed removals and preserves absent positions',()=>{
-  const rows=[row('a',false),row('b'),row('c'),row('empty'),row('gone'),row('a',true,'old')];
-  const dir:Directory={a:directory('new','shared'),c:directory('shared'),empty:directory(),d:directory('shared')};
-  const first=mergeUI({components:rows,messageRules:rows},dir,new Set(['gone']));
-  const expected=[row('a',false),row('b'),row('c'),row('a',true,'new'),row('d')];
-  expect(first).toEqual({components:expected,messageRules:expected});
-  const result=applyUI(first,{op:'rules.order',order:[key('c'),key('b'),key('a'),key('a','new'),key('d')]});
-  expect(result.messageRules).toEqual([row('c'),row('b'),row('a',false),...expected.slice(3)]);
-  expect(result.components).toBe(first.components);
-  expect(mergeUI(result,{...dir,b:directory('shared')},new Set())).toEqual(result);
-  for(const order of [[],[key('a')],expected.map(()=>key('a')),[...expected.slice(1),key('unknown')]])
-    expect(()=>applyUI(first,{op:'rules.order',order})).toThrow('INVALID_REQUEST');
+const empty={slots:[],messageRules:[],messageRuleOrder:[]};
+it('stores only disabled exceptions and keeps distinct slots for a shared component',()=>{
+  const ui:Directory=[directory('a','main','aside'),directory('b','main')];
+  const target=key('a','main');
+  const next=applyUI(empty,{op:'slot.enabled',target,enabled:false},ui);
+  expect(next).toEqual({...empty,slots:[{...target,enabled:false}]});
+  expect(resolveUI(ui,next).slots.map(row=>row.enabled)).toEqual([false,true,true]);
+  expect(applyUI(next,{op:'slot.enabled',target,enabled:true},ui)).toEqual(empty);
+  expect(()=>applyUI(next,{op:'slot.enabled',target:key('a','unknown'),enabled:true},ui)).toThrow('CONFIG_CONFLICT');
+});
+it('preserves hidden positions and appends new declarations without mutating order',()=>{
+  const saved={...empty,messageRuleOrder:[key('a'),key('b'),key('c')]};
+  const ui=[directory('a','shared'),directory('c','shared'),directory('d','shared')];
+  expect(resolveUI(ui,saved).messageRules.map(r=>r.providerId)).toEqual(['a','c','d']);
+  const next=applyUI(saved,{op:'messageRules.order',order:[key('d'),key('a'),key('c')]},ui);
+  expect(next.messageRuleOrder).toEqual([key('d'),key('b'),key('a'),key('c')]);
+  expect(applyUI(next,{op:'messageRules.order',order:[]},ui)).toEqual(empty);
+  expect(()=>applyUI(next,{op:'messageRules.order',order:[key('d')]},ui)).toThrow('CONFIG_CONFLICT');
 });
 it.each([50,500])('visits each of %i saved identities once per list',count=>{
   const ids=Array.from({length:count},(_,i)=>String(i));
   let reads=0;
-  const rows=ids.map(id=>({providerId:'p',enabled:false,get id(){reads++;return id;}}));
-  const result=mergeUI({components:rows,messageRules:rows},{p:directory(...ids)},new Set());
+  const rows=ids.map(id=>({providerType:'world' as const,providerId:'p',enabled:false as const,get id(){reads++;return id;}}));
+  const result=resolveUI([directory('p',...ids)],{...empty,slots:rows,messageRules:rows});
   expect(reads).toBe(2*count);
   expect(result.messageRules).toHaveLength(count);
 });

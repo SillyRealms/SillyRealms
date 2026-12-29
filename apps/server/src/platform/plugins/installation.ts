@@ -4,17 +4,17 @@ import {stagePackage} from './archive.js';
 import {download,latest,repository,type Origin} from './github.js';
 import {compareVersion} from './manifest.js';
 import type {Install} from './update.js';
-import type {CatalogEntry,PresetImpact} from '../presets/index.js';
+import type {CatalogEntry} from './files.js';
+import type {PresetImpact} from '../agent-definitions/index.js';
 
 export type Stage=Awaited<ReturnType<typeof stagePackage>>;
 type Input=(()=>Promise<Parameters<typeof stagePackage>[1]>)|string|undefined;
 type Progress=(phase:'checking'|'downloading'|'verifying',bytes?:number)=>void;
 type Prior={version:string;source:string;enabled:boolean;install:Install};
-type Candidate={stage:Stage;prior:Prior|undefined;github:Origin|undefined;preset:PresetImpact|undefined};
+type Candidate={stage:Stage;prior:Prior|undefined;github:Origin|undefined;impacts:(PresetImpact|undefined)[]};
 type Service={
   current:(id:string)=>Prior|undefined;
   extension:(id:string)=>CatalogEntry|undefined;
-  protect:(id:string)=>void;
   retained:(id:string)=>boolean;
   inUse:(id:string)=>boolean;
   preset:((id:string,owner:string)=>PresetImpact)|undefined;
@@ -59,7 +59,6 @@ export function installations(root:string,service:Service,closing:AbortSignal){
     busy++;
     let stage:Stage|undefined;
     try{
-      if(target)service.protect(target);
       const installed=target?service.current(target):undefined;
       if(target&&!installed)throw Error('PLUGIN_NOT_FOUND');
       const remote=typeof input==='string'||input===undefined;
@@ -71,7 +70,6 @@ export function installations(root:string,service:Service,closing:AbortSignal){
       const release=repo?await latest(repo,signal,target&&bound?{id:target,github:bound,verified:installed?.install.verified}:undefined):undefined;
       if(release&&!release.manifest)throw Error('PLUGIN_INCOMPATIBLE');
       const github=release?.github;
-      if(release?.manifest)service.protect(release.manifest.id);
       // Reserve a slot before buffering a multipart upload or starting a download.
       if(github)progress?.('downloading');
       const bytes=typeof input==='function'?await input():await download(github!,signal);
@@ -79,14 +77,13 @@ export function installations(root:string,service:Service,closing:AbortSignal){
         onDownload:size=>progress('downloading',size),onVerify:()=>progress('verifying'),
       }});
       signal.throwIfAborted();
-      const {manifest,catalogInfo:info,preset:agent}=stage.candidate;
+      const {manifest,catalogInfo:info,presets}=stage.candidate;
       const {id,version}=manifest;
-      service.protect(id);
       if(target&&target!==id)throw Error('PLUGIN_ID_MISMATCH');
       if(release&&!isDeepStrictEqual(release.manifest,manifest))throw Error('PLUGIN_RELEASE_CONFLICT');
       const prior=service.current(id);
       if(target&&installed!==prior)throw Error('PLUGIN_INSTALL_CONFLICT');
-      const preset=agent?service.preset?.(agent.id,id):undefined;
+      const impacts=presets.map(agent=>service.preset?.(agent.id,id));
       const previous=service.extension(id);
       const additions=(key:'tools'|'skills')=>info[key].filter(t=>!previous?.[key].some(old=>old.name===t.name)).map(t=>t.name);
       const removed=(key:'tools'|'skills')=>previous?.[key].filter(t=>!info[key].some(now=>now.name===t.name)).map(t=>t.name)??[];
@@ -97,15 +94,16 @@ export function installations(root:string,service:Service,closing:AbortSignal){
           commit:prior.install.github?.commit}:null,
         repository:github?.repository,commit:github?.commit,notes:release?.update.notes,
         versionChange:prior?Math.sign(compareVersion(version,prior.version)):0,
-        preset:agent?{...preset,name:agent.name}:null,hasPreset:!!agent,
-        variables:info.variables.filter(v=>!previous?.variables.includes(v)),context:info.context&&!previous?.context,
+        agentChanges:presets.map(({name,id:agentId},i)=>({name,agentId,revision:impacts[i]?.revision??null,
+          references:impacts[i]?.referenceCount??0})),
+        variables:info.variables.filter(v=>!previous?.variables.includes(v)),dynamicContext:info.dynamicContext&&!previous?.dynamicContext,
         tools:additions('tools'),skills:additions('skills'),hooks:info.hooks.filter(h=>!previous?.hooks.includes(h)),
         completion:info.hooks.includes('run.completed'),
         removed:{tools:removed('tools'),skills:removed('skills'),hooks:previous?.hooks.filter(h=>!info.hooks.includes(h))??[],
-          variables:previous?.variables.filter(v=>!info.variables.includes(v))??[],context:!!previous?.context&&!info.context}};
+          variables:previous?.variables.filter(v=>!info.variables.includes(v))??[],dynamicContext:!!previous?.dynamicContext&&!info.dynamicContext}};
       const timer=setTimeout(()=>{void cancel(installId).catch(()=>console.error({code:'PLUGIN_CLEANUP_FAILED'}));},ttl);
       timer.unref();
-      pending.set(installId,{candidate:{stage,prior,github,preset},timer,expiresAt});
+      pending.set(installId,{candidate:{stage,prior,github,impacts},timer,expiresAt});
       stage=undefined;
       return result;
     }finally{busy--;await stage?.cleanup();}

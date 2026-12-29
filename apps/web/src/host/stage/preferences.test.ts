@@ -6,7 +6,7 @@ it('isolates each side and viewport and bounds saved layouts by age and count',(
   vi.useFakeTimers();
   vi.stubGlobal('localStorage',{getItem:()=>data,setItem:(_:string,v:string)=>{data=v;}});
   expect(readLayouts('a')).toEqual([]);
-  const row={side:'left' as const,narrow:false,open:true,selected:'["demo/test","x"]',width:280};
+  const row={side:'left' as const,narrow:false,open:true,selected:'["plugin","demo/test","x"]',width:280};
   for(let i=0;i<256;i++)saveLayout(String(i),row);
   saveLayout('a',row);
   expect(readLayouts('0')).toEqual([]);
@@ -25,7 +25,7 @@ it('remembers only valid story-after identities per session, independently of si
   const store=new Map<string,string>();
   vi.useFakeTimers();
   vi.stubGlobal('localStorage',{getItem:(k:string)=>store.get(k),setItem:(k:string,v:string)=>store.set(k,v)});
-  const a='["demo/a","one"]',b='["demo/b","one"]';
+  const a='["plugin","demo/a","one"]',b='["plugin","demo/b","one"]';
   expect(readStoryAfter('a')).toBe('');
   saveStoryAfter('a',a);
   saveStoryAfter('b',b);

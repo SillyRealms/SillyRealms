@@ -4,7 +4,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState,type CSSProperties
 import {ComponentPanel,type Management} from './ComponentPanel.js';
 import {Activity,Settings2,Blocks,Regex,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
-import type {Prepared} from '@sillyrealms/contracts/session';
+import type {HostView} from '../client/session.js';
 import {Button,IconButton} from '../../ui/components/ui/Button.js';
 import {useNotify} from '../../ui/components/ui/Notifications.js';
 import {Input} from '../../ui/components/ui/Field.js';
@@ -37,7 +37,7 @@ export function useSessionPanel(){
 
 type Props={
   panel:ReturnType<typeof useSessionPanel>;
-  view:Prepared;
+  view:HostView;
   write:(change:object)=>Promise<unknown>;
 };
 export function SessionPanel({panel,view,write,trace,...management}:Props&{trace:TraceClient}&Management){
@@ -107,7 +107,7 @@ export function SessionPanel({panel,view,write,trace,...management}:Props&{trace
         {visible&&<Configuration panel={panel} view={view} write={write}/>}
       </div>
       <div hidden={tab!=='observations'} id="panel-observations" role="tabpanel" aria-labelledby="tab-observations" className={styles.settings+' sr-tab-panel'}>
-        {open&&tab==='observations'&&<ObservationPanel trace={trace} enabled={view.observationEnabled} source={source} filter={filter}
+        {open&&tab==='observations'&&<ObservationPanel trace={trace} enabled={view.runtimeConfig.observationEnabled} source={source} filter={filter}
           saving={savingObservation} toggle={toggleObservation}/>}
       </div>
       <div role="separator" aria-controls="session-panel" aria-orientation="vertical" aria-label={t('panelWidth')}

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {mkdir,mkdtemp,rm,lstat,readdir} from 'node:fs/promises';
 import {mkdirSync,mkdtempSync,rmdirSync,lstatSync,existsSync,renameSync,createWriteStream} from 'node:fs';
 import {join} from 'node:path';
@@ -123,7 +124,11 @@ export async function stagePackage(root:string,bytes:Uint8Array|Readable,signal:
       try{
         renameSync(stage,dest);moved=true;
         if(old){renameSync(old,retired);relocated=true;}
-        commit(packageAt(dest,candidate.skills));
+        // Bind the confirmation and script inspection to the definitions actually published.
+        const bundle=packageAt(dest,candidate.skills);
+        if(bundle.script!==candidate.script||!isDeepStrictEqual(bundle.manifest,candidate.manifest)||
+          !isDeepStrictEqual(bundle.agents,candidate.agents))throw Error('PLUGIN_INSTALL_CONFLICT');
+        commit(bundle);
         return old?retired:previous?backup:undefined;
       }catch(error){
         try {if(relocated&&old)renameSync(retired,old);if(moved)renameSync(dest,stage);if(previous)renameSync(backup,dest);}

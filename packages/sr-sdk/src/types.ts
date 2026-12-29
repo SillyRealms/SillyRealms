@@ -1,9 +1,10 @@
-import type {Asset,AssetSource,AssetSources,AssetPage} from '@sillyrealms/contracts/assets';
-import type {Json,JsonObject} from '@sillyrealms/contracts/stage';
-import type {RuntimeConfig} from '@sillyrealms/contracts/session';
+import type {ProviderRef} from '@sillyrealms/contracts/plugin';
+import type {Asset,AssetSources,AssetPage} from '@sillyrealms/contracts/assets';
+import type {Json} from '@sillyrealms/contracts/stage';
+import type {ComponentConfig} from '@sillyrealms/contracts/session';
 import type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
 import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeleted,RunDataKey,RunDataRow,SessionEventData,SessionEvent,
-  PlatformEvent,ProviderEvent,ProviderId,ThreadUsage} from '@sillyrealms/contracts/session-events';
+  PlatformEvent,ProviderEvent,ThreadUsage} from '@sillyrealms/contracts/session-events';
 import type {AgentProgress,TextResult,RunResult} from '@sillyrealms/contracts/stream';
 import type {ImageInput,ImageResult,TtsInput,TtsResult,TtsDescription} from '@sillyrealms/contracts/media';
 import type {Locale} from '@sillyrealms/contracts/frame';
@@ -12,16 +13,16 @@ export type ReadOptions={signal?:AbortSignal}
 export type ImageControls=ReadOptions & {timeoutMs?:number}
 export type TtsControls=ReadOptions & {timeoutMs?:number}
 export type SetDraftResult = { ok: true } | { ok: false, reason: 'session_closed' | 'draft_too_long' }
-export type SessionEventFilter = Readonly<{provider?:string;events?:readonly [string,...string[]]}>
+export type SessionEventFilter = Readonly<{provider?:ProviderRef|null;events?:readonly [string,...string[]]}>
 export interface SessionEvents {
   subscribe(listener:(event:SessionEvent)=>void):()=>void
   subscribe<K extends keyof SessionEventData>(
-    names:readonly [K,...K[]] | {provider:'platform';events:readonly [K,...K[]]}, listener:(event:PlatformEvent<K>)=>void
+    names:readonly [K,...K[]] | {provider:null;events:readonly [K,...K[]]}, listener:(event:PlatformEvent<K>)=>void
   ):()=>void
-  subscribe(filter:SessionEventFilter & {provider:'platform'},listener:(event:PlatformEvent)=>void):()=>void
-  subscribe<const K extends string>(filter:{provider:ProviderId;events:readonly [K,...K[]]},listener:(event:ProviderEvent<K>)=>void):()=>void
-  subscribe(filter:SessionEventFilter & {provider:ProviderId},listener:(event:ProviderEvent)=>void):()=>void
-  subscribe<const K extends string>(filter:{provider?:string;events:readonly [K,...K[]]},listener:(event:SessionEvent<K>)=>void):()=>void
+  subscribe(filter:SessionEventFilter & {provider:null},listener:(event:PlatformEvent)=>void):()=>void
+  subscribe<const K extends string>(filter:{provider:ProviderRef;events:readonly [K,...K[]]},listener:(event:ProviderEvent<K>)=>void):()=>void
+  subscribe(filter:SessionEventFilter & {provider:ProviderRef},listener:(event:ProviderEvent)=>void):()=>void
+  subscribe<const K extends string>(filter:{provider?:ProviderRef|null;events:readonly [K,...K[]]},listener:(event:SessionEvent<K>)=>void):()=>void
   subscribe(filter:SessionEventFilter,listener:(event:SessionEvent)=>void):()=>void
 }
 
@@ -41,7 +42,7 @@ export type StoryAfterProps = Readonly<{ threadId: 'main' } & (
 
 export interface SessionView {
   readonly sessionId: string
-  readonly runtimeConfig: RuntimeConfig | null
+  readonly runtimeConfig: ComponentConfig | null
   readonly effectiveAgentId: string | null
   readonly status: 'unknown' | 'idle' | 'generating'
   readonly latestRunId: string | null
@@ -91,32 +92,17 @@ export type SessionCommand={
   placeholder?: CommandText, disabledReason?: CommandText, color?: string
   execute(call: CommandCall): void | Promise<void>
 }
-export type WorldView = {
-  id: string, name: string, cover?: string
-  characters: readonly { id: string, name: string, avatar?: string }[]
-  resources: readonly {
-    type: string
-    items: readonly {
-      id: string, asset: string
-      characterIds?: readonly string[]
-      metadata?: JsonObject
-    }[]
-  }[]
-}
-type StoredStateTarget = { scope: 'session' | 'global' }
-export type RunStateTarget = { scope:'run', threadId?:'main', runId?:string }
-export type StateTarget = StoredStateTarget | RunStateTarget
-export type StateWriteTarget = StoredStateTarget | (RunStateTarget & {runId:string,expectedVersion:number})
-export type RunField = {path:string,value:Json,exists:boolean,runId:string|null,version:number|null}
-export type RunWriteResult = {path:string,scope:'run',runId:string,version:number,success:true,errorCode:null,errorMessage:''}
-export type Field = { path: string, value?: Json }
-export type WriteResult<T extends StateTarget=StateTarget> = T extends RunStateTarget ? RunWriteResult : StoredStateTarget & {
+export type WorldView=import('@sillyrealms/contracts/session').WorldPresentation & {openingId?:string;userCharacterId?:string};
+export type StateTarget={scope:'global'|'session'};
+export type StateWriteTarget=StateTarget;
+export type Field={path:string;value?:Json};
+export type WriteResult=StateTarget & {
   path: string, success: boolean, errorCode: string | null, errorMessage: string | null
   stateScope?: 'global' | 'session', statePath?: string, rulePath?: string
 }
 export interface StateAPI {
-  query<T extends StateTarget>(t:T, paths?: readonly string[], opts?: ReadOptions): Promise<readonly (T extends RunStateTarget?RunField:Field)[]>
-  update<T extends StateWriteTarget>(t:T, updates: readonly { path: string, value: Json }[]): Promise<readonly WriteResult<T>[]>
+  query(t:StateTarget, paths?:readonly string[],opts?: ReadOptions):Promise<readonly Field[]>
+  update(t:StateWriteTarget,updates:readonly {path:string,value:Json}[]):Promise<readonly WriteResult[]>
 }
 export type ModelConnection = {
   id: string, name: string, providerId: string, modelId: string, taskTags: readonly string[]
@@ -134,9 +120,9 @@ export interface SRCapabilities {
 
 export interface SRAssets {
   get(): Promise<AssetSources>
-  get(query: { source?: AssetSource, uri: string, cursor?: never }): Promise<Asset | null>
-  get(query: { source: AssetSource, cursor?: string, uri?: never }): Promise<AssetPage>
+  get(query: (ProviderRef|{providerId?:never;providerType?:never}) & {uri:string;cursor?:never}): Promise<Asset | null>
+  get(query: ProviderRef & {cursor?:string;uri?:never}): Promise<AssetPage>
   read(asset: Asset): Promise<Blob>
-  read(uri: string, source?: AssetSource): Promise<Blob>
+  read(uri: string, source?: ProviderRef): Promise<Blob>
   write(path: string, file: Blob): Promise<Asset>
 }

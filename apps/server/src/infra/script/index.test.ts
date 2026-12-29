@@ -64,3 +64,27 @@ it('keeps independent invocations out of the regular queue with CPU and cancella
   await stopped;
   expect(vm.pending).toBe(0);
 });
+
+it('rejects accessor exports and non-JSON variable values before serialization',async()=>{
+  const signal=new AbortController().signal;
+  const getter=createScript('({ get variables(){return ()=>({})} })');
+  try{
+    await expect(getter.call({path:[],signal})).rejects.toThrow('SCRIPT_FAILED');
+  }finally{await getter.close();}
+  const vm=createScript(`({
+    variables(key){
+      const shared={list:[1,false,'',null]};
+      if(key==='getter')return {get label(){return 'hidden'}};
+      if(key==='cycle')shared.self=shared;
+      if(key==='prototype')return {nested:{['__proto__']:'hidden'}};
+      if(key==='number')return {count:NaN};
+      if(key==='undefined')return {field:undefined};
+      return {a:shared,b:shared};
+    }
+  })`);
+  try{
+    const query=(key:string)=>vm.call({path:['variables'],signal,args:[key]});
+    for(const key of ['getter','cycle','prototype','number','undefined'])await expect(query(key)).rejects.toThrow('SCRIPT_FAILED');
+    expect(await query('shared')).toEqual({a:{list:[1,false,'',null]},b:{list:[1,false,'',null]}});
+  }finally{await vm.close();}
+});

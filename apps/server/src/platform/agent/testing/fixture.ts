@@ -1,10 +1,10 @@
 import type {AgentDefinition} from '../definition.js';
 import type {Admission,AssistantSnapshot,Compaction,HistoryEntry,HistoryWindow,RunRecorder,ToolRecord} from '../history.js';
 import type {Assistant,BoundModel,ModelRequest} from '../model.js';
-import type {ToolCandidate} from '../provider.js';
+import type {ToolCandidate} from '../capabilities.js';
 import {emptyUsage} from '../inference/usage.js';
 
-export const definition:AgentDefinition={id:'story',name:'A',instructions:[],context:{maxContextTokens:1000,maxOutputTokens:128},tools:[],providers:[]};
+export const definition:AgentDefinition={id:'story',name:'A',instructions:[],context:{maxContextTokens:1000,maxOutputTokens:128},specVersion:'1.1',useWorld:false,plugins:[]};
 export const text=(text='OK'):Assistant=>({role:'assistant',timestamp:2,stopReason:'stop',content:[{type:'text',text}]});
 export const call=(...names:string[]):Assistant=>({...text(),stopReason:'toolUse',
   content:names.map((name,i)=>({type:'toolCall',name,arguments:{},id:'call'+i}))});
@@ -32,8 +32,9 @@ export function fixture(pages:HistoryEntry[][]=[]) {
   const items=structuredClone(pages.flat());
   const target={threadId:'one',throughEntryId:items.at(-1)?.entryId??null};
   const history:HistoryWindow={target,reader:{
+    seen:(p,key)=>items.some(e=>e.type==='context'&&e.payload.key===key&&e.provider.providerId===p.providerId),
+    successfulReferences:()=>new Set(),
     page:()=>({items}),recent:()=>[],run:()=>({status:'completed',stopReason:null,messages:[]})},
-    contextIdentities:()=>items.flatMap(e=>e.type==='context'&&e.payload.key?[{provider:e.role,key:e.payload.key}]:[]),
     effective(){log.push('history');return {pages};},
   };
   const record:RunRecorder={

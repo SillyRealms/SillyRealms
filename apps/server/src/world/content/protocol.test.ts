@@ -7,7 +7,7 @@ const data={
   openings:[{id:'start',name:'Start',content:'hello'}],
 };
 it('requires the current declaration and rejects mixed fields and obsolete modes',()=>{
-  const current={specVersion:'1.0',data};
+  const current={specVersion:'1.1',data};
   expect(parseCard(current)).toEqual(current);
   for(const raw of [{spec_version:'0.9',data},{...current,spec_version:'0.9'},{...current,specVersion:1},
     {...current,specVersion:'01.0'},{...current,data:{...data,extensions:{cover_mosaic_enabled:true}}},
@@ -15,7 +15,7 @@ it('requires the current declaration and rejects mixed fields and obsolete modes
     {...current,data:{...data,characters:[{...data.characters[0],load:{mode:'on_demand'}}]}}]){
     expect(()=>parseCard(raw)).toThrow('INVALID_WORLD_CARD');
   }
-  for(const specVersion of ['0.8','0.9','1.1']){
+  for(const specVersion of ['0.8','0.9','1.0','1.2']){
     expect(()=>parseCard({specVersion,data})).toThrow('WORLD_SPEC_UNSUPPORTED');
   }
   let deep:unknown={};
@@ -25,7 +25,7 @@ it('requires the current declaration and rejects mixed fields and obsolete modes
 
 it('links resources to playable characters and NPCs without changing opening eligibility',()=>{
   const item={id:'duo',asset:'sr-asset://assets/duo.png',prompt:'Two friends'};
-  const parse=(fields:object,opening=data.openings[0]!)=>parseCard({specVersion:'1.0',data:{
+  const parse=(fields:object,opening=data.openings[0]!)=>parseCard({specVersion:'1.1',data:{
     ...data,characters:[...data.characters,{id:'npc',name:'Friend'}],openings:[opening],
     resources:[{type:'sprite',items:[{...item,...fields}]}],
   }}).data.resources![0]!.items[0];

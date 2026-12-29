@@ -1,20 +1,20 @@
 import {test,expect} from 'vitest';
 import {service,platformStream,sse,stream} from './fixtures/server.js';
 import {modelServer} from './fixtures/model-server.js';
-import {installZip,manifest,pack,script} from './fixtures/plugins/index.js';
+import {installZip,manifest,pack,noHooks} from './fixtures/plugins/index.js';
 
 test('thread usage separates the latest model request, last settled run and lifetime after reopening',async()=>{
   const model=await modelServer('ok','note','cached','hold','note','missing');
   const {setup,call,request,server,options}=await service(model.url);
   const {session,runs}=await setup();
   const usage=()=>call(session+'/threads/main/usage');
-  await call(runs,'POST',{input:'first'});
-  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${script}.provider})`));
+  await call(runs,'POST',{agentId:'narrative',input:'first'});
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:undefined}},noHooks()));
   await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'continue'});
   const latest={inputTokens:20,outputTokens:4,cacheReadTokens:6,cacheWriteTokens:0,totalTokens:24,complete:true};
   const latestContext={inputTokens:10,outputTokens:2,cacheReadTokens:6,cacheWriteTokens:0,totalTokens:12};
   expect(await usage()).toMatchObject({inputTokens:30,cacheReadTokens:6,latestRunUsage:latest,latestContext});
-  const pending=stream(await request(runs,'POST',{input:'waiting'},sse));
+  const pending=stream(await request(runs,'POST',{agentId:'narrative',input:'waiting'},sse));
   await pending.until('accepted');
   expect(await usage()).toMatchObject({latestRunUsage:latest,latestContext});
   model.release();
@@ -29,7 +29,7 @@ test('thread usage separates the latest model request, last settled run and life
   });
   await call(runs+'/tail','DELETE');
   await server.close();
-  const reopened=await service(model.url,true,undefined,undefined,options);
+  const reopened=await service(model.url,undefined,undefined,options);
   expect(await reopened.call(session+'/threads/main/usage')).toMatchObject({
     inputTokens:50,cacheReadTokens:6,complete:false,latestRunUsage:latest,latestContext,
   });
@@ -44,7 +44,7 @@ test('through loopback request/observation share admission, deltas and authorita
   expect(mock.requests).toHaveLength(0);
   const watch=platformStream(await request(session+'/events'));
   const message='下午🍲'.repeat(150);
-  const job=stream(await request(runs,'POST',{input:message},sse));
+  const job=stream(await request(runs,'POST',{agentId:'narrative',input:message},sse));
   const accepted=await job.until('accepted');
   expect(accepted).toMatchObject({sessionId,threadId:'main',userEntryId:accepted.tipEntryId});
   const result=await job.until('result');
@@ -55,8 +55,8 @@ test('through loopback request/observation share admission, deltas and authorita
   expect(deltas(job)).toEqual(deltas(watch));
   expect(deltas(job).length).toBeGreaterThan(0);
   expect((await call(runs+'/'+accepted.runId)).messages.map((m:{content:string})=>m.content)).toEqual([message,'Okay']);
-  expect((await call(session)).main.latestRunId).toEqual(accepted.runId);
-  expect((await call('/agent/execute','POST',{sessionId,agentId:'narrative',input:'临时',providers:[]})).text).toBe('Okay');
+  expect((await call(runs)).items[0].id).toEqual(accepted.runId);
+  expect((await call('/agent/execute','POST',{sessionId,agentId:'narrative',input:'临时'})).text).toBe('Okay');
   expect((await call('/agent/complete','POST',{sessionId,messages:[{role:'user',content:'direct'}]})).text).toBe('Okay');
   expect((await call(runs)).items).toHaveLength(2);
   await call(session+'/threads','POST',{id:'friend'});
@@ -75,26 +75,26 @@ test('plugin UI, settings, source-bound private rows and stale instances',async(
   await installZip(call,await pack());
   const setting=await call(P+'/setting');
   expect(setting.entry).toBeTruthy();
-  const view=await call(session+'/ui/prepare','POST',{});
-  const source=view.ui['demo/test'];
-  expect(source.kind).toBe('plugin');
-  const [item]=await call(session+'/providers/components','POST',{providerId:'demo/test',version:source.version,components:source.components});
+  const view=await call(session+'/ui');
+  const source=view.ui.find((row:{providerId:string})=>row.providerId==='demo/test');
+  expect(source.providerType).toBe('plugin');
+  const [item]=await call(session+'/ui/components','POST',{providerType:'plugin',providerId:'demo/test',version:source.version,components:source.components});
   const headers={'X-SR-Binding':item.binding.token};
   expect(item.files['components/Scene.tsx']).toContain('Widget');
   const key={key:'a',scope:'notes',scopeId:''};
   await call(P+'/data/set','POST',{...key,value:'hello'},headers);
   expect((await call(P+'/data/get','POST',key,headers)).value).toBe('hello');
-  const data=runs+'/'+view.main.latestRunId+'/data/';
+  const data=runs+'/'+(await call(runs)).items[0].id+'/data/';
   expect((await request(data+'get','POST',{key:'k',namespace:'world'})).status).toBe(403);
   await call(data+'set','POST',{key:'k',value:123,version:0},headers);
   expect(await call(data+'get','POST',{key:'k'},headers)).toEqual({key:'k',version:1,value:123});
   expect(item.version).toBe(source.version);
   await call(P+'/retry','POST');
-  const stale=await request(session+'/providers/components','POST',{providerId:'demo/test',version:source.version,components:source.components});
+  const stale=await request(session+'/ui/components','POST',{providerType:'plugin',providerId:'demo/test',version:source.version,components:source.components});
   expect(await stale.json()).toMatchObject({success:false,errorCode:'STALE_COMPONENT'});
   expect((await request(data+'get','POST',{key:'k'},headers)).status).toBe(403);
   await call(P+'/enabled','PATCH',{enabled:false});
-  expect((await call(session+'/ui/prepare','POST',{})).ui['demo/test']).toBeUndefined();
+  expect((await call(session+'/ui')).ui.find((row:{providerId:string})=>row.providerId==='demo/test')).toBeUndefined();
 });
 
 test('both channels use UTF-16 offsets and terminal reasoning snapshot, temporary compaction has no entry',async()=>{
@@ -102,7 +102,7 @@ test('both channels use UTF-16 offsets and terminal reasoning snapshot, temporar
   const {call,request,setup}=await service(mock.url);
   const {runs,session,sessionId}=await setup();
   const watch=platformStream(await request(session+'/events'));
-  const job=stream(await request(runs,'POST',{input:'饭'.repeat(640)},sse));
+  const job=stream(await request(runs,'POST',{agentId:'narrative',input:'饭'.repeat(640)},sse));
   const result=await job.until('result');
   await watch.until('run.completed');
   const row=(await call(runs+'/'+result.runId)).messages.at(-1);
@@ -115,7 +115,7 @@ test('both channels use UTF-16 offsets and terminal reasoning snapshot, temporar
   expect(await temp.until('run.summarized')).toEqual({entryId:null});
   await temp.until('result');
   expect((await call(runs)).items).toHaveLength(2);
-  const formal=stream(await request(runs,'POST',{input:'问'.repeat(635)},sse));
+  const formal=stream(await request(runs,'POST',{agentId:'narrative',input:'问'.repeat(635)},sse));
   const summary=await formal.until('run.summarized');
   expect(summary.entryId).toBeTruthy();
   await formal.until('result');
@@ -166,7 +166,7 @@ test('management operations retain revisions, availability, ownership, and a sin
   const clone=await call(story+'/copy','POST',{});
   expect((await call(def+'/options?id='+clone.definition.id)).items[0].id).toBe(clone.definition.id);
   await call(def+'/items/'+clone.definition.id,'DELETE',{expectedRevision:clone.revision});
-  expect((await call(def+'/extensions')).providers[0].id).toBe('sillyrealms/world');
+  expect((await call('/plugins')).items).toEqual([]);
   expect((await request('/api-model-configs?task=text-generation')).status).toBe(400);
   expect((await request('/api-model-configs?id='+modelConfigId)).status).toBe(400);
   expect((await call('/api-model-configs?limit=1')).items[0].id).toBe(modelConfigId);
@@ -181,7 +181,7 @@ test('management operations retain revisions, availability, ownership, and a sin
   const zip=Buffer.from(await (await request('/worlds/demo/export')).arrayBuffer());
   expect(zip.toString('ascii',0,2)).toBe('PK');
   expect((await request(session,'PATCH',{stage:{kind:'world'}})).status).toBe(400);
-  expect((await call(session)).runtimeConfig.ui).toEqual({components:[],messageRules:[]});
+  expect((await call(session)).runtimeConfig.ui).toEqual({slots:[],messageRules:[],messageRuleOrder:[]});
   expect((await request('/worlds/demo','DELETE',{expectedSessionCount:0})).status).toBe(409);
   await call('/worlds/demo','DELETE',{expectedSessionCount:1,deleteSessions:true});
   expect((await request(session)).status).toBe(404);

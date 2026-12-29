@@ -7,8 +7,9 @@ import { isReleaseVersion } from './release-version.js';
 import { parseSRAssetUri, validateExternalAsset } from '../../infra/files/package-path.js';
 import {
   validateStateSchema,
-  type StateSchema,
-} from './state-validation.js';
+  type StateSchema, type Json, StateValidationError,
+} from '../state/schema/definition.js';
+import {openingValues} from '../state/schema/run.js';
 import {WorldError} from './error.js';
 import { invalidUserNameReference, userNameReferenceHint } from './prompt-template.js';
 import { compileTemplate } from '../../infra/templates/compiler.mjs';
@@ -73,7 +74,12 @@ const presentationSchema=z.discriminatedUnion('type', [
 const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),prompt:authorContent.optional(),avatar:z.string().optional(),userSelectable:z.boolean().optional(),load:load.optional()}).strict().superRefine((item, ctx) => {
   if (item.load?.mode === 'onDemand' && !item.prompt?.trim()) ctx.addIssue({code:'custom', path:['prompt'], message:'Expected on-demand material content'});
 });
-export const openingSchema=z.object({id,name:nonblank,userCharacterIds:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),presentation:presentationSchema.optional()}).strict();
+// Preserve all own properties until state validation, including unsafe keys such as __proto__.
+const openingOverrides=z.custom<Record<string,Json>>(v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+  &&(Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null));
+export const openingSchema=z.object({id,name:nonblank,
+  state:z.strictObject({run:openingOverrides}).optional(),
+  userCharacterIds:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),presentation:presentationSchema.optional()}).strict();
 const lore=z.object({id,title:z.string().optional(),prompt:authorLoreContent,enabled:z.boolean().optional(),load:load.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
@@ -185,6 +191,13 @@ export function validateCard(raw: unknown): WorldCard {
   validatePresentationReferences(card.data);
   const selectableIds = new Set(card.data.characters.filter(character => character.userSelectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {
+    if (opening.state) {
+      try { openingValues(card.data.state?.run,opening.state.run); }
+      catch (error) {
+        if (!(error instanceof StateValidationError)) throw error;
+        throw new CardError('$.data.openings[' + index + '].state.run.' + error.path,error.message);
+      }
+    }
     if (opening.userCharacterIds) checkCharacterIds(opening.userCharacterIds, selectableIds,
       `$.data.openings[${index}].userCharacterIds`, 'Expected a selectable character from this world');
   });

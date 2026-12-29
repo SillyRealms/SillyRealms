@@ -20,25 +20,26 @@ it('initializes only existing configuration IDs without requiring the catalog or
 
 it('fills an empty selection only on entry and preserves an existing choice across default changes',async()=>{
   const credentials=new Vault();
-  const {call}=await service(undefined,true,undefined,undefined,{credentials});
+  const {call}=await service(undefined,undefined,undefined,{credentials});
   await call('/worlds/import','POST',card());
   const {sessionId}=await call('/world-sessions','POST',choice);
-  const prepare=(options={})=>call('/sessions/'+sessionId+'/ui/prepare','POST',options);
-  expect((await prepare({enter:true})).runtimeConfig.apiModelConfigId).toBeNull();
+  const path='/sessions/'+sessionId;
+  const selectDefault=()=>call(path,'PATCH',{onlyIfModelUnset:true});
+  expect((await selectDefault()).runtimeConfig.apiModelConfigId).toBeNull();
   const {id}=await call('/api-model-configs','POST',textConfig);
   credentials.values.clear(); // Simulate a missing system credential without editing the connection.
   const other=await call('/api-model-configs','POST',{...textConfig,name:'Second'});
-  expect((await prepare()).runtimeConfig.apiModelConfigId).toBeNull();
-  expect((await prepare({enter:true})).runtimeConfig.apiModelConfigId).toBe(id);
+  expect((await call(path)).runtimeConfig.apiModelConfigId).toBeNull();
+  expect((await selectDefault()).runtimeConfig.apiModelConfigId).toBe(id);
   await call('/app-settings','PATCH',{defaultApiModelConfigId:other.id});
-  expect((await prepare({enter:true})).runtimeConfig.apiModelConfigId).toBe(id);
+  expect((await selectDefault()).runtimeConfig.apiModelConfigId).toBe(id);
   expect(await call('/api-model-configs/'+id+'/selection')).toEqual({name:textConfig.name,thinkingLevels:expect.any(Array)});
   expect(credentials.reads+credentials.probes).toBe(0);
 });
 
 it('keeps or replaces a saved key and rejects attempts to clear it through PATCH',async()=>{
   const credentials=new Vault();
-  const {call,request}=await service(undefined,true,undefined,undefined,{credentials});
+  const {call,request}=await service(undefined,undefined,undefined,{credentials});
   const {id}=await call('/api-model-configs','POST',textConfig);
   const path='/api-model-configs/'+id;
   await call(path,'PATCH',{name:'Renamed'});
@@ -56,7 +57,7 @@ it('keeps or replaces a saved key and rejects attempts to clear it through PATCH
 
 it('previews and removes the exact default and session references, retaining history and unrelated settings',async()=>{
   const credentials=new Vault();
-  const {call,request,setup}=await service(undefined,true,undefined,undefined,{credentials});
+  const {call,request,setup}=await service(undefined,undefined,undefined,{credentials});
   const {session,sessionId,modelConfigId,runs}=await setup();
   const model='/api-model-configs/'+modelConfigId;
   const second=await call('/world-sessions','POST',{...choice,title:'Other',runtimeConfig:{thinkingLevel:'high',fontSize:19}});
@@ -84,7 +85,7 @@ it('previews and removes the exact default and session references, retaining his
   expect((await call('/sessions/'+independent.sessionId)).runtimeConfig.apiModelConfigId).toBe(other.id);
   expect(await call(runs)).toEqual(before);
   expect((await request(model)).status).toBe(404);
-  expect((await call(session+'/ui/prepare','POST',{enter:true})).runtimeConfig.apiModelConfigId).toBeNull();
+  expect((await call(session,'PATCH',{onlyIfModelUnset:true})).runtimeConfig.apiModelConfigId).toBeNull();
 });
 
 it('detects a different session even at an unchanged count and applies a remaining default only on re-entry',async()=>{
@@ -103,16 +104,16 @@ it('detects a different session even at an unchanged count and applies a remaini
   const stale=await request(model,'DELETE',{expectedRevision:earlier.revision});
   expect(stale.status).toBe(409);
   expect(await stale.json()).toMatchObject({errorCode:'MODEL_DELETE_CONFLICT'});
-  const path='/sessions/'+sessionId+'/ui/prepare';
-  expect((await call(path,'POST',{})).runtimeConfig.apiModelConfigId).toBe(modelConfigId);
+  const path='/sessions/'+sessionId;
+  expect((await call(path)).runtimeConfig.apiModelConfigId).toBe(modelConfigId);
   await call(model,'DELETE',{expectedRevision:(await preview()).revision});
-  expect((await call(path,'POST',{})).runtimeConfig.apiModelConfigId).toBeNull();
-  expect((await call(path,'POST',{enter:true})).runtimeConfig.apiModelConfigId).toBe(other.id);
+  expect((await call(path)).runtimeConfig.apiModelConfigId).toBeNull();
+  expect((await call(path,'PATCH',{onlyIfModelUnset:true})).runtimeConfig.apiModelConfigId).toBe(other.id);
 });
 
 it('checks access at preview and confirmation and never leaks protected session titles',async()=>{
   let allowed=true;
-  const {call,request,setup}=await service(undefined,true,async()=>allowed);
+  const {call,request,setup}=await service(undefined,async()=>allowed);
   const {modelConfigId}=await setup();
   const model='/api-model-configs/'+modelConfigId;
   const preview=await call(model+'/references');

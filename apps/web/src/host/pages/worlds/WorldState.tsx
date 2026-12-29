@@ -5,7 +5,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {ChevronLeft, ChevronRight} from 'lucide-react';
 import type {StateSchema, StateScope} from './state-validation.js';
 import {Button, RowButton} from '../../../ui/components/ui/Button.js';
-import {describeWorldState, shouldEnterStateDetail, stateDescriptionLabel, type StateDescriptionGroup, type StateDescriptionNode} from './state-description.js';
+import {openingValues, describeWorldState, shouldEnterStateDetail, stateDescriptionLabel, type StateDescriptionGroup, type StateDescriptionNode} from './state-description.js';
 import {InfoHelp} from '../../../ui/components/ui/InfoHelp.js';
 import {useStateNavigation} from './StateBrowser.js';
 import styles from './StateBrowser.module.css';
@@ -87,4 +87,16 @@ export function WorldState({state}: {state: StateSchema | undefined}) {
   if (result.error) return <ErrorNotice message={t('stateDescriptionsForThisWorldAreCurrently')+' · '+errorMessage(result.error.reason,'worlds:couldNotValidateState')}/>;
   if (!result.groups.length) return <p>{t('thisWorldHasNoStateToDisplay')}</p>;
   return <StateBrowser groups={result.groups}/>;
+}
+
+export function OpeningState({schema,opening}:{schema:StateSchema|null;opening:import('./api/worlds.js').Opening}){
+  const {t}=useTranslation('worlds');
+  if(!schema?.run?.length)return null;
+  try{
+    const fields=openingValues(schema,opening.state?.run);
+    return <details className={styles.stateScope}>
+      <summary>{t('openingState')}</summary>
+      {fields.map(({id,value})=><p key={id} className={styles.description}>{id} · <code>{JSON.stringify(value)}</code></p>)}
+    </details>;
+  }catch{return <ErrorNotice message={t('couldNotValidateState')}/>;}
 }

@@ -35,7 +35,7 @@ test('two working directories, isolated temp paths, legacy data unchanged, faile
 test('compiled template worker loads the correct resources in an external process',async()=>{
   const moduleURL=new URL('../apps/server/dist/infra/templates/index.js',import.meta.url);
   const program="import {renderTemplates} from "+JSON.stringify(moduleURL.href)+
-    ";console.log(await renderTemplates({nodes:[{id:'n',prompt:'<%- providers.a.x %>'}],data:{providers:{a:{x:'compiled'}}},bodies:[]}))";
+    ";console.log(await renderTemplates({nodes:[{id:'n',prompt:'<%- world.a.x %>'}],data:{world:{a:{x:'compiled'}}},bodies:[]}))";
   const {stdout}=await promisify(execFile)(process.execPath,['--input-type=module','-e',program],{cwd:tmpdir(),timeout:10000});
   assert.match(stdout,/compiled/);
 });

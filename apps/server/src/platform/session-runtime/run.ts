@@ -9,7 +9,7 @@ import {bind,selectExecution,type CompletionSource} from './bind.js';
 import {captureNarrative,type Narrative} from './analysis.js';
 import type {completionTasks} from './run-completed.js';
 import {executionHooks,type Registry,type Acquired,type Identity,snapshot} from './hooks.js';
-import {formal,limits,modelChoice,taskSignal,type RunRequest,type Services} from './invoke.js';
+import {formal,modelChoice,taskSignal,type RunRequest,type Services} from './invoke.js';
 import {mainThreadId} from './selection.js';
 
 export function publish(s:Services,name:string,data:Record<string,unknown>) {
@@ -28,21 +28,21 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
 
   async function start(target:Target,input:RunRequest,observer:RunObserver,connection:AbortSignal,controller:AbortController,authorize:()=>void,execution:Execution) {
     const req=formal.parse(input);
-    const {sessionId,runtimeConfig}=target;
+    const {sessionId}=target;
     connection.throwIfAborted();
     authorize();
     const threadId=req.threadId??mainThreadId;
     const {executionId:runId,observer:trace,initial}=execution;
-    trace?.update({threadId,agentId:req.agentId??runtimeConfig.agentId});
+    trace?.update({threadId,agentId:req.agentId});
     const choice=modelChoice(req,target);
     trace?.update({modelId:choice.id});
-    const definition=s.resolve(req.agentId??runtimeConfig.agentId,initial?changes=>initial.put('catalog',changes):undefined);
+    const definition=s.resolve(req.agentId,initial?changes=>initial.put('catalog',changes):undefined);
     trace?.update({agentName:definition.name});
     const identity={executionId:runId,agentId:definition.id,sessionId,threadId};
     const common={...identity,mode:'run' as const,runId};
     const thread={sessionId,threadId};
     const signal=taskSignal(controller.signal,req.timeoutMs);
-    const plan=selectExecution(reg,target,definition,limits(req),initial);
+    const plan=selectExecution(reg,target,definition,'run',s,initial);
     try {
       const lease=s.threads.acquire(thread,runId,signal);
       const {hookData}=lease;
@@ -64,14 +64,14 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
       let versions:Record<string,string|number>={};
       try {
         plan.dispatch('UserPromptSubmit',{...identity,mode:'run',timestamp:Date.now(),input:req.input},trace,hookData);
-        const selected=await bind(plan,target,{threadId,executionId:runId,mode:'run',signal},lease.runData,initial);
+        const selected=await bind(plan,target,{threadId,executionId:runId,mode:'run',signal},req.input,lease.history,lease.runData,initial);
         versions=selected.versions;
         const model=await s.bindText(choice.id,signal);
         modelId=model.id;provider=model.provider??null;
         const narrativeModel=selected.hasCandidates?
           captureNarrative(model,selected.definition,()=>completed.some(source=>!source.signal.aborted),value=>{narrative=value;}):model;
-        const toolTitle=(ref:{provider:string;name:string})=>
-          plan.bound.get(ref.provider)?.source?.tools.find(tool=>tool.name===ref.name)?.title || ref.name;
+        const toolTitle=(ref:import('@sillyrealms/contracts/plugin').UsedTool)=>
+          'builtin' in ref?ref.name:plan.bound.get(ref.providerId)?.source?.tools.find(tool=>tool.name===ref.name)?.title || ref.name;
         const original=lease.record;
         const text=new Map<string,ReturnType<typeof content>>();
         let userTimestamp=0;
@@ -112,17 +112,17 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
           }),
         };
         const hooks=executionHooks(plan,identity,'run',hookData,trace,()=>event('run.summarizing'));
-        initial?.put('selection',{choice,threadId,agentId:definition.id,providers:selected.definition.providers,model:model.id});
+        initial?.put('selection',{choice,threadId,agentId:definition.id,providers:selected.providers.map(p=>p.provider),model:model.id});
         initial?.end();
         settlement=await run({executionId:runId,...trace&&{trace},model:narrativeModel,signal,input:req.input,options:choice.options,history:lease.history,record,
-          definition:selected.definition,providers:selected.providers,hooks},{
+          definition:selected.definition,providers:selected.providers,builtinTools:selected.builtinTools,hooks},{
           accepted(receipt) {
             accepted=true;
             saved.add(receipt.userEntryId);
             active.set(runId,{plan,identity,controller,trace,hookData});
             connection.removeEventListener('abort',disconnect);
             plan.dispatch('RunAccepted',{...common,...receipt,timestamp:Date.now()},trace,hookData);
-            event('run.created',{tipEntryId:receipt.tipEntryId,messages:[{id:receipt.userEntryId,role:'user',status:'complete',
+            event('run.created',{agentId:definition.id,tipEntryId:receipt.tipEntryId,messages:[{id:receipt.userEntryId,role:'user',status:'complete',
               content:req.input,timestamp:userTimestamp}]});
             if(!connection.aborted) observer.accepted(receipt);
           },

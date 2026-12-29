@@ -22,6 +22,7 @@ function defer<T>() {
 async function paused() {
   const env=await environment();
   const {services}=env;
+  env.definition.plugins=[];
   const pause=defer<void>(),request=defer<Query>();
   const original=services.bindText;
   services.bindText=async(id,signal)=>{
@@ -45,17 +46,17 @@ it('commits once before inference, reuses bindings for compaction and tool loops
   thread.seed(target,{agentId:'story',content:'x'.repeat(3200)});
   script.push('','t1_demo_p1','t4_demo_p3');
   let receipt:string[]=[];
-  const result=await open().run({input:input.input},{accepted(r){receipt=r.contextIds;}});
-  expect(receipt).toHaveLength(2);
+  const result=await open().run(input,{accepted(r){receipt=r.contextIds;}});
+  expect(receipt).toHaveLength(3);
   expect(result.status).toBe('completed');
   expect(names).toEqual(['prompt','accepted','user','preCompact','pre','post','postCompact',
     'pre','post','assistant','tool','result','toolResult','pre','post','assistant','tool','result','toolResult','pre','post','assistant','stop']);
   expect(held).toEqual([false]);
-  expect(stops[0]).toMatchObject({throughSeq:10,versions:{'demo/p1':1,'demo/p2':1,'demo/p3':1},status:'completed',usage:{totalTokens:28}});
+  expect(stops[0]).toMatchObject({throughSeq:11,versions:{'demo/p1':1,'demo/p2':1,'demo/p3':1},status:'completed',usage:{totalTokens:28}});
   expect(events.map(e=>e.name)).toContain('run.summarized');
   expect(events.at(-1)?.name).toBe('run.completed');
   expect(order('bind')).toEqual(['demo/p1','demo/p2','demo/p3']);
-  expect(order('context')).toEqual(['demo/p1','demo/p2']);
+  expect(order('context')).toEqual(['demo/p1','demo/p2','demo/p3']);
   expect(order('ui')).toEqual([]);
   expect(log).toHaveBeenCalledTimes(2);
   log.mockRestore();
@@ -68,7 +69,7 @@ it('holds the credential before async work and separates observer disconnect, st
   const q=await request.promise;
   controller.abort();
   expect(q.signal.aborted).toBe(false);
-  const active=(await open().describe()).main.activeRun!;
+  const active=thread.active(target)!;
   expect(active.status).toBe('running');
   expect(thread.history(target).reader.recent(1)[0]?.content).toBe('test');
   expect(()=>runtime.removeThread('s','main')).toThrow('MAIN_THREAD_REQUIRED');
@@ -77,15 +78,15 @@ it('holds the credential before async work and separates observer disconnect, st
   await expect(open().stop('other',active.runId)).rejects.toThrow();
   const first=open().stop('main',active.runId);
   const again=open().stop('main',active.runId);
-  const view=open().describe();
+  const view=thread.active(target);
   await Promise.all([first,again]);
-  expect((await view).main.activeRun?.status).toBe('stopping');
+  expect(view?.status).toBe('stopping');
   expect((await run).status).toBe('stopped');
   pause.resolve();
   expect((await second).status).toBe('completed');
   expect(stops.map(s=>s.status)).toEqual(['stopped','completed']);
   expect(names.filter(n=>n==='interrupt')).toHaveLength(1);
-  expect((await open().describe()).main.activeRun).toBeNull();
+  expect(thread.active(target)).toBeNull();
   await expect(open().stop('main',active.runId)).rejects.toThrow();
   runtime.removeThread('s','other');
 });
@@ -94,10 +95,10 @@ it('does not switch running targets when settings change and scopes duplicate th
   const rt=open();
   const first=rt.run(input,observer);
   await request.promise;
-  sessions.create({id:'b',runtimeConfig:{apiModelConfigId:id,agentId:'b',provider:{}}});
+  sessions.create({id:'b',runtimeConfig:{apiModelConfigId:id,agentId:'b'}});
   thread.create({...target,sessionId:'b'});
-  const second=runtime.getSessionRuntime('b').run({input:'another'},observer);
-  runtime.patch('s',{agentId:'new',expectedAgentId:'story'});
+  const second=runtime.getSessionRuntime('b').run({input:'another',agentId:'b'},observer);
+  await runtime.patch('s',{agentId:'new',expectedAgentId:'story'});
 
   pause.resolve();
   await Promise.all([first,second]);
@@ -141,7 +142,7 @@ it('rolls back failed settlement and recovers once without emitting a false term
   expect(thread.host.recover(t=>original(t.sessionId))).toHaveLength(1);
   expect(thread.host.recover()).toEqual([]);
   expect(thread.fact(target,runId)?.status).toBe('stopped');
-  expect(thread.history(target).reader.page({view:'effective'}).items.filter(i=>i.type==='context')).toHaveLength(2);
+  expect(thread.history(target).reader.page({view:'effective'}).items.filter(i=>i.type==='context')).toHaveLength(3);
   expect(stops).toEqual([]);
 });
 it('allows deletion during generation and refuses late writes',async()=>{
@@ -162,10 +163,11 @@ it('reads the latest thread for temporary inference and writes a separate run na
   add();
   await open().run(input,observer);
   const first=thread.tip(target)!;
-  await open().run({input:'later',threadId:'main'},observer);
+  await open().run({...input,input:'later',threadId:'main'},observer);
   const before=sessions.get('s');
   calls.length=names.length=0;
-  const answer=await open().execute({...input,tools:[]});
+  env.definition.plugins=[];
+  const answer=await open().execute(input);
   expect(order('tools')).toEqual([]);
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain('later');
   expect(names).toEqual(['pre','post']);
@@ -200,18 +202,18 @@ it.each(['execute','complete'])('cancels %s on disconnect',async mode=>{
 it('scopes native draft handles to their phase and rejects late operations before admission',async()=>{
   const {open,definition,runtime,target,thread}=await environment();
   const id='demo/source';
-  Object.assign(definition,{providers:[id],tools:[],instructions:[]});
+  Object.assign(definition,{plugins:[id],instructions:[{id:'read',content:"<%- variables['demo/source'].n %>"}]});
   let late!:()=>void,earlier!:()=>void;
   const checks:string[]=[];
-  runtime.register(id,{source:{id,title:id,tools:[],runDataNamespace:id,available:()=>true,
+  runtime.register(id,{source:{id,title:id,tools:[],runDataNamespace:id,variables:true,variableNames:['n'],dynamicContext:true,
     bind(_,binding){
       const a=binding.variablesRunData!,b=binding.runData!;
       if(!('set' in a&&'set' in b))throw Error();
-      return {provider:{id,variables(){
+      return {provider:{provider:{providerType:'plugin',providerId:id},variables(){
         a.set('count',1);
         earlier=()=>a.set('count',0);
-        return {};
-      },context(){
+        return {n:1};
+      },dynamicContext(){
         try{earlier();}catch{checks.push('variables expired');}
         b.set('count',2,1);
         late=()=>b.delete('count');
@@ -227,7 +229,8 @@ it('scopes native draft handles to their phase and rejects late operations befor
 });
 
 it('expires ordinary hook storage on return and retains the old binding across replacement, independently of the original request',async()=>{
-  const {runtime,open,thread,target}=await environment();
+  const {runtime,open,thread,target,definition}=await environment();
+  definition.plugins=[];
   const id='demo/retained',source={id,title:id,tools:[],available:()=>true,runDataNamespace:'plugin/'+id};
   let write!:()=>void,late!:()=>void;
   const gate=defer<void>();

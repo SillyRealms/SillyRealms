@@ -132,7 +132,7 @@ it.each([
   {width:1360,theme:'neutral-gray',name:undefined},
   {width:390,theme:'warm-white',name:'晚市开张'},
 ])('offers an editable session title immediately at $width px',async({width,theme,name})=>{
-  const {page,call,webOrigin,requests,errors}=await browser([],true,dist);
+  const {page,call,webOrigin,requests,errors}=await browser([],dist);
   await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width,height:844});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
@@ -146,10 +146,10 @@ it.each([
 },20000);
 
 it('enters the imported and built-in worlds, edits settings without a session and opens a save without a model',async()=>{
-  const {page,webOrigin,frame,requests,call,model,errors}=await browser([],true,dist);
+  const {page,webOrigin,frame,requests,call,model,errors}=await browser([],dist);
   await call('/worlds/import','POST',await bundle('inn'));
-  expect((await call('/plugins')).items).toMatchObject([{id:'sillyrealms/world',source:'builtin'},...await shippedGithub()]);
-  const settings={id:'demo/settings',name:'设置示例',version:'1.0.0',specVersion:'0.1',settings:manifest.settings};
+  expect((await call('/plugins')).items).toMatchObject(await shippedGithub());
+  const settings={id:'demo/settings',name:'设置示例',version:'1.0.0',specVersion:'0.2',settings:manifest.settings};
   await installZip(call,await pack(settings,'',{'components/Setting.tsx':'export default ()=> <button>配置示例</button>;'}));
   await page.goto(webOrigin);
   await page.getByText('教妹妹开车',{exact:true}).click();
@@ -184,7 +184,7 @@ it('enters the imported and built-in worlds, edits settings without a session an
   expect(await input.textContent()).toBe('开门');
   expect(model.requests).toHaveLength(0);
   expect(requests.filter(r=>r.path==='/world-sessions'&&r.method==='POST').map(r=>JSON.parse(r.body!))).toEqual([
-    {worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper',title:'开张'}]);
+    {expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper',title:'开张'}]);
   const from=requests.length;
   await page.getByLabel('打开导航').first().click();
   const folder=page.locator('#sr-sidebar').getByRole('button',{name:/小饭馆/});
@@ -207,31 +207,21 @@ it('enters the imported and built-in worlds, edits settings without a session an
 },50000);
 
 it('updates preset dependencies from a five-tool catalog and resets a renamed standard definition',async()=>{
-  const {page,call,webOrigin,errors}=await browser([],true,dist);
+  const {page,call,webOrigin,errors}=await browser([],dist);
   for(const [name,names] of [['p1',['t1','t2']],['p2',['t3']],['p3',['t4','t5']]] as const){
-    const meta={id:'demo/'+name,specVersion:"0.1",name,version:'1.0.0',runtime:{
-      entry:'quickjs',path:manifest.runtime.path,provider:{tools:names.map(name=>({name,title:name,description:'demo'}))}}};
-    const code='({provider:{tools:{'+names.map(n=>n+':()=>({text:"OK"})').join(',')+'}}})';
+    const meta={id:'demo/'+name,specVersion:"0.2",name,version:'1.0.0',runtime:{
+      entry:'quickjs',path:manifest.runtime.path,tools:names.map(name=>({name,title:name,description:'demo'}))}};
+    const code='({tools:{'+names.map(n=>n+':()=>({text:"OK"})').join(',')+'}})';
     await installZip(call,await pack(meta,code));
   }
-  await page.goto(webOrigin+'/?page=presets&id=narrative');
+  await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
   await page.locator('input[data-definition]').fill('故事');
-  const panel=page.locator('h3 button[aria-expanded]');
-  await panel.click();
-  expect(await page.locator('[data-provider="sillyrealms/world"]').getByRole('switch').count()).toBe(0);
-  for(const [name,tool] of [['p1','t1'],['p2','t3'],['p3','t4']] as const){
-    await page.locator('[data-provider="demo/'+name+'"]').getByRole('button',{name,exact:true}).click();
-    expect(await page.getByLabel('demo/'+name+' '+tool).isChecked()).toBe(true);
-  }
-  await page.getByLabel('demo/p1 t2').uncheck();
-  await page.getByLabel('demo/p3 t5').uncheck();
-  const third=page.locator('[data-provider="demo/p3"]');
-  expect(await third.innerText()).not.toContain('t4');
-  await third.getByRole('button',{name:'查看t4的说明'}).click();
-  expect(await third.getByText('t4',{exact:true}).count()).toBe(1);
+  expect(await page.getByRole('switch',{name:'使用世界能力'}).isChecked()).toBe(true);
+  for(const id of ['demo/p1','demo/p3'])await page.locator('[data-plugin="'+id+'"]').getByRole('switch').click();
+  expect(await page.locator('[data-plugin]').getByRole('checkbox').count()).toBe(0);
   await page.getByText('添加指令').click();
   await page.getByLabel('指令名称').fill('片段');
-  await page.getByLabel('指令正文').fill('**固定** <%- providers["sillyrealms/world"]?.user?.name %>');
+  await page.getByLabel('指令正文').fill('**固定** <%- world.user.name %>');
   await expect.poll(()=>page.locator('.cm-content [data-ejs=output]').count()).toBe(1);
   await page.getByText('应用',{exact:true}).click();
   for(const [row,action] of [[3,'上移'],[2,'复制'],[3,'删除']] as const){
@@ -244,14 +234,13 @@ it('updates preset dependencies from a five-tool catalog and resets a renamed st
   await expect.poll(async()=>(await call('/agent-definitions/items/narrative')).definition.name).toBe('故事');
   const path='/agent-definitions/items/narrative';
   const saved=await call(path);
-  expect(saved.definition.plugins).toEqual({'demo/p1':{disabledTools:['t2']},'demo/p3':{disabledTools:['t5']}});
-  expect(saved.requiredProviders).toEqual((await call('/plugins')).items.map((p:{id:string})=>p.id).sort());
+  expect(saved.definition.plugins).toEqual(['demo/p1','demo/p3']);
+  expect(saved).not.toHaveProperty('requiredProviders');
   expect(saved.definition.instructions[2].name).toBe('片段');
   expect(saved.definition.instructions[0].enabled).toBe(false);
   await call('/plugins/demo/p3/enabled','PATCH',{enabled:false});
-  await page.reload();await panel.click();
-  await page.getByRole('button',{name:/暂不可用/}).click();
-  await page.locator('[data-provider="demo/p3"]').getByText('已全局停用').waitFor();
+  await page.reload();
+  await page.locator('[data-plugin="demo/p3"]').getByText('已全局停用').waitFor();
   await page.getByLabel('更多操作',{exact:true}).click();
   await page.getByRole('menuitem',{name:'恢复默认',exact:true}).click();await page.getByText('确认恢复').click();
   await expect.poll(async()=>(await call(path)).definition.instructions.length).toBe(3);
@@ -260,7 +249,7 @@ it('updates preset dependencies from a five-tool catalog and resets a renamed st
 },45000);
 
 it('keeps only speech connections in driving voice settings using the paginated model list',async()=>{
-  const {page,frame,webOrigin,call,requests}=await browser([],true,dist);
+  const {page,frame,webOrigin,call,requests}=await browser([],dist);
   await call('/api-model-configs','POST',textConfig);
   await call('/api-model-configs','POST',{...textConfig,name:'朗读',providerId:'minimax-cn',modelId:'speech-2.8-hd'});
   await page.goto(webOrigin);
@@ -277,7 +266,7 @@ it.each([
   {width:1180,theme:'warm-white'},
   {width:390,theme:'neutral-gray'},
 ])('creates a text model, preserves the first default and keeps the saved key when editing at $width px',async({width,theme})=>{
-  const {page,webOrigin,call}=await browser([],true,dist);
+  const {page,webOrigin,call}=await browser([],dist);
   await page.setViewportSize({width,height:844});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   await page.goto(webOrigin+'/?page=models');
@@ -324,12 +313,13 @@ it.each([
 },30000);
 
 it('preserves a stale editor and applies the selected tools only to the intended session',async()=>{
-  const {page,frame,webOrigin,call,model,errors}=await browser(['ok','unchanged','unicode','unchanged'],true,dist);
+  const {page,frame,webOrigin,call,model,errors}=await browser(['ok','unicode'],dist);
   await call('/worlds/import','POST',await bundle('inn'));
   await call('/api-model-configs','POST',textConfig);
-  const original=await call('/agent-definitions/items/narrative/copy','POST',{});
+  const template=await call('/agent-definitions/items/narrative');
+  const original=await call('/agent-definitions/items/narrative/copy','POST',{definition:{...template.definition,instructions:[{id:'main',content:'Story.',enabled:true}]}});
   const path='/agent-definitions/items/'+original.definition.id;
-  await page.goto(webOrigin+'/?page=presets&id='+original.definition.id);
+  await page.goto(webOrigin+'/?page=agent-definitions&id='+original.definition.id);
   const title=page.locator('input[data-definition]');
   await title.fill('我的草稿');
   const server=await call(path);
@@ -337,15 +327,13 @@ it('preserves a stale editor and applies the selected tools only to the intended
   await page.getByText('保存',{exact:true}).click();
   await page.getByText('放弃修改并重新加载').waitFor();
   expect(await title.inputValue()).toBe('我的草稿');
-  await page.locator('h3 button[aria-expanded]').click();
-  await page.locator('[data-provider="sillyrealms/world"]').getByRole('button',{name:'世界引擎',exact:true}).click();
-  await page.getByLabel('sillyrealms/world read_materials').uncheck();
+  await page.getByRole('switch',{name:'使用世界能力'}).click();
   await page.getByLabel('更多操作',{exact:true}).click();
   await page.getByRole('menuitem',{name:'另存为',exact:true}).click();
   await expect.poll(()=>title.inputValue()).toContain('副本');
   const id=(await title.getAttribute('data-definition'))!;
   await page.locator('#sr-sidebar').getByText('设置',{exact:true}).click();
-  await choose(page,'默认预设',id);
+  await choose(page,'默认Agent',id);
   await expect.poll(async()=>(await call('/app-settings')).defaultAgentId).toBe(id);
   await page.getByRole('navigation').getByText('世界库',{exact:true}).click();
   await page.getByText('小饭馆',{exact:true}).click();
@@ -354,21 +342,19 @@ it('preserves a stale editor and applies the selected tools only to the intended
   await draft.fill('开饭');await draft.press('Control+Enter');
   await frame.getByText('Okay',{exact:true}).first().waitFor();
   expect(model.requests[0]?.payload.tools??[]).toEqual([]);
-  const presetTrigger=page.locator('[data-preset]');
+  const presetTrigger=page.locator('[data-agent]');
   await presetTrigger.click();
-  await page.locator('[data-preset-id=narrative]').waitFor();
-  expect(await page.locator('[data-preset-id]:focus').count()).toBe(0);
+  await page.locator('[data-agent-id=narrative]').waitFor();
+  expect(await page.locator('[data-agent-id]:focus').count()).toBe(0);
   await page.keyboard.press('ArrowDown');
-  expect(await page.locator('[data-preset-id]:focus-visible').count()).toBe(1);
-  await page.locator('[data-preset-id=narrative]').click();
+  expect(await page.locator('[data-agent-id]:focus-visible').count()).toBe(1);
+  await page.locator('[data-agent-id=narrative]').click();
   expect(await presetTrigger.evaluate(el=>el.matches(':focus'))).toBe(false);
-  await expect.poll(()=>page.locator('[data-preset]').getAttribute('data-preset')).toBe('narrative');
+  await expect.poll(()=>page.locator('[data-agent]').getAttribute('data-agent')).toBe('narrative');
   await draft.fill('上菜');await draft.press('Control+Enter');
   await frame.getByText('去🏠吃饭').waitFor();
-  await expect.poll(()=>model.requests.length).toBe(4);
-  expect(model.requests[1]?.payload.messages.at(-1)?.content).toContain('【本轮状态结算】');
-  expect(model.requests[2]?.payload.tools?.map(t=>t.function.name)).toEqual(['read_materials_sillyrealms_world']);
-  expect(model.requests[3]?.payload.messages.at(-1)?.content).toContain('【本轮状态结算】');
+  expect(model.requests).toHaveLength(2);
+  expect(model.requests[1]?.payload.tools?.map(t=>t.function.name)).toEqual([expect.stringMatching(/^read_materials__sr_/)]);
   await frame.getByLabel('命令',{exact:true}).click();
   await frame.getByRole('option',{name:/用量/}).click();
   await frame.getByRole('region',{name:'主会话累计'}).getByText('24 Tokens').waitFor();
@@ -378,16 +364,15 @@ it('preserves a stale editor and applies the selected tools only to the intended
 },45000);
 
 it('reopens the original save after installing a model and handles a disabled tool without prompting',async()=>{
-  const {page,call,frame,webOrigin,model,errors}=await browser(['ok'],true,dist);
+  const {page,call,frame,webOrigin,model,errors}=await browser(['ok'],dist);
   await call('/worlds/import','POST',await bundle('inn'));
-  const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
+  const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   const path='/sessions/'+sessionId;
   expect((await call(path)).runtimeConfig.apiModelConfigId).toBeNull();
   const {id}=await call('/api-model-configs','POST',textConfig);
   await installZip(call,await pack());
   const old=await call('/agent-definitions/items/narrative');
-  const plugin=(await call('/agent-definitions/items/'+encodeURIComponent('plugin:demo/test#story'))).definition;
-  const definition={...old.definition,plugins:{...plugin.plugins,'sillyrealms/world':{enabled:false}}};
+  const definition={...old.definition,useWorld:false,instructions:[{id:'main',content:'Describe.'}],plugins:[]};
   const copy=await call('/agent-definitions/items/narrative/copy','POST',{definition});
   const preset='/agent-definitions/items/'+copy.definition.id;
   await call(path,'PATCH',{agentId:copy.definition.id,expectedAgentId:'narrative'});
@@ -411,10 +396,10 @@ it('reopens the original save after installing a model and handles a disabled to
 },40000);
 
 it('edits session settings on the stage and manages the save from its sidebar row',async()=>{
-  const {page,enter,frame,call,requests,errors}=await browser([],true,dist);
+  const {page,enter,frame,call,requests,errors}=await browser([],dist);
   await call('/worlds/import','POST',await bundle('inn'));
   const worldId='sr-world-xiaofanguan';
-  const {sessionId}=await call('/world-sessions','POST',{worldId,openingId:'morning-service',userCharacterId:'keeper',title:'早市'});
+  const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId,openingId:'morning-service',userCharacterId:'keeper',title:'早市'});
   await enter(sessionId);
   const dialog=page.getByRole('dialog');
   const panel=page.getByRole('complementary',{name:'会话面板'});
@@ -469,7 +454,7 @@ it('edits session settings on the stage and manages the save from its sidebar ro
 },40000);
 
 it('imports, edits, exports and deletes an independent world copy without changing the original',async()=>{
-  const {page,webOrigin,call,errors}=await browser([],true,dist);
+  const {page,webOrigin,call,errors}=await browser([],dist);
   await call('/worlds/import','POST',await bundle('inn'));
   await page.goto(webOrigin);
   const dialog=page.getByRole('dialog');

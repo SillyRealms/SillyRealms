@@ -1,6 +1,6 @@
 import {i18n} from './instance.js';
 
-const messageKey = /^(common|sessions|settings|worlds|models|presets|stage|errors):/;
+const messageKey = /^(common|sessions|settings|worlds|models|agents|stage|errors):/;
 
 /** A stable code/key stays usable in a string-only display projection. */
 export function errorKey(reason: unknown, fallbackKey = 'errors:unexpected'): string {

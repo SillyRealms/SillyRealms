@@ -1,37 +1,37 @@
 import {assetQuery,assetRead} from './assets.js';
 import {z} from 'zod';
 import {id,formal,temporary,direct} from './agent-ui.js';
-import {runtimeConfig,storyExpansion,type StoryExpansion,type SessionRuntimeView} from './session.js';
-import {uiSchema,type ComponentSource} from './stage.js';
+import {runtimeConfig,storyExpansion,sessionDetail,sessionInfo,type WorldPresentation,type StageView} from './session.js';
+import {directory,providerRef,type ComponentSource} from './stage.js';
+import type {ProviderRef} from './plugin.js';
 import {eventEnvelope,toolDetailQuery,type RunPage} from './session-events.js';
 
-const active=z.strictObject({runId:id,status:z.enum(['running','stopping'])});
-const base=z.strictObject({sessionId:id,title:z.string().nullable(),runtimeConfig,effectiveAgentId:id.nullable(),
-  main:z.strictObject({threadId:z.literal('main'),tipEntryId:id.nullable(),latestRunId:id.nullable(),activeRun:active.nullable()})});
-export const view=base.extend({ui:z.record(id,uiSchema)});
-const prepared=view.extend({...storyExpansion.shape,observationEnabled:z.boolean(),uiErrors:z.array(z.strictObject({providerId:id,kind:z.enum(['source','style']),code:id}))});
+const rows=z.array(providerRef.safeExtend({id,enabled:z.boolean()}));
+export const view=sessionDetail.extend({ui:directory,threadId:id,runtimeConfig:runtimeConfig.omit({observationEnabled:true}),
+  effectiveUI:z.strictObject({slots:rows,messageRules:rows})});
 function checkTarget<T extends {sessionId:string}>(result:T,id:string){
   if(result.sessionId!==id)throw Error('VIEW_TARGET');
   return result;
 }
-export const readView=(data:unknown,id:string)=>checkTarget(base.parse(data),id);
-export const readPrepared=(data:unknown,id:string)=>checkTarget(prepared.parse(data),id);
-export const protocol=10;
+export const readView=(data:unknown,id:string)=>checkTarget(sessionDetail.parse(data),id);
+export const readInfo=(data:unknown,id:string)=>checkTarget(sessionInfo.parse(data),id);
+export const protocol=11;
 export type Locale='zh-CN'|'en'|'ja';
 export type Theme={id:string;mode:string;colors:Record<string,string>;frame:string;host:string;reading?:string};
-export type SourceFile=ComponentSource & {flat?:boolean;providerId:string;ownerKind:'plugin'|'world';ownerId:string;scope:string};
+export type SourceFile=ComponentSource & ProviderRef & {flat?:boolean;scope:string};
 export type Draft={text:string;revision:number};
 export type Recovery={id:string;text:string};
 export type Surface={locale:Locale;theme?:Theme;api:string};
-const target=z.strictObject({providerId:id,id,version:id});
-const contribution=target.extend({kind:z.enum(['slot','rule'])});
+const target=providerRef.safeExtend({id,version:id});
+const contribution=target.safeExtend({kind:z.enum(['slot','rule'])});
 export const layout=z.strictObject({side:z.enum(['left','right']),narrow:z.boolean(),open:z.boolean(),selected:z.string(),width:z.int().min(200).max(100000)});
 export type SidebarLayout=z.infer<typeof layout>;
 export type Contribution=z.infer<typeof contribution>;
-export type StageUpdate={view:SessionRuntimeView};
+export type StageUpdate={view:StageView};
 const control=z.discriminatedUnion('type',[
   z.strictObject({type:z.literal('ui.locate'),target:target.nullable()}),
   z.strictObject({type:z.literal('ui.retry'),instance:z.uuid()}),
+  z.strictObject({type:z.literal('ui.story.restore'),key:storyExpansion.keyof(),expanded:z.boolean()}),
 ]);
 const feedback=z.discriminatedUnion('type',[
   z.strictObject({type:z.literal('ui.located'),target,status:z.enum(['found','empty','closed','narrow'])}),
@@ -43,9 +43,10 @@ const feedback=z.discriminatedUnion('type',[
 ]);
 export type UIControl=z.infer<typeof control>;
 export type Feedback=z.infer<typeof feedback>;
-export type Boot=Surface&({kind:'session';storyExpansion:StoryExpansion;layouts:SidebarLayout[];storyAfterSelection?:string;storyRunAsideSelection?:string;draft:Draft;recoveries?:Recovery[];history:RunPage;stage:StageUpdate}
-  |{kind:'settings'|'introduction';entry:string;files:SourceFile[];catalog?:readonly {id:string;path:string}[]});
-export type Identity={providerId:string;scope:string;ownerKind:'plugin'|'world'|'platform';ownerId:string};
+export type Boot=Surface&({kind:'session';layouts:SidebarLayout[];storyAfterSelection?:string;storyRunAsideSelection?:string;draft:Draft;recoveries?:Recovery[];history:RunPage;stage:StageUpdate}
+  |{kind:'settings';entry:string;files:SourceFile[];catalog?:never}
+  |{kind:'introduction';world:WorldPresentation;entry:string;files:SourceFile[];catalog:readonly {id:string;path:string}[]});
+export type Identity={scope:string}&(ProviderRef|{providerType:'platform';providerId:''});
 export type Controls<S>={signal?:S;progress?:(event:string,value:unknown)=>void};
 export type Invoke<S>=<T>(scope:string,method:Method,input:unknown,controls?:Controls<S>)=>Promise<T>;
 const thread=z.strictObject({threadId:id.optional()});
@@ -56,12 +57,11 @@ const page={limit:z.int().positive().optional(),cursor:id.optional()};
 // Keep original keys for World validation, including keys that record parsers strip.
 const stateValue=z.custom<import('./stage.js').Json>(value=>z.json().safeParse(value).success);
 const storedState=z.strictObject({scope:z.enum(['global','session'])});
-const runState=z.strictObject({scope:z.literal('run'),threadId:z.literal('main').optional(),runId:id.optional()});
 const group=z.strictObject({scope:id,scopeId:z.string()});
 const addr=group.extend({key:id});
 const change=addr.extend({ifMatch:z.strictObject({id,version:z.int().positive()}).optional()});
 export const methods={
-  'component.load':z.strictObject({providerId:id,id,path:id,version:id,instance:z.uuid(),contribution:contribution.optional()}),
+  'component.load':providerRef.safeExtend({id,path:id,version:id,instance:z.uuid(),contribution:contribution.optional()}),
   'component.release':z.strictObject({instance:z.uuid()}),
   'agent.run':formal,'agent.execute':temporary,'agent.complete':direct,
   'threads.create':z.strictObject({id}),'threads.get':z.strictObject({id}),'threads.delete':z.strictObject({id}),
@@ -69,8 +69,8 @@ export const methods={
   'contexts.list':z.strictObject({threadId:id}),'contexts.detail':z.strictObject({threadId:id,entryId:id}),
   'runs.toolDetail':toolDetailQuery.extend({threadId:id,runId:id}),
   'runData.get':field,'runData.set':mutable.extend({value:z.json()}),'runData.delete':mutable,
-  'state.query':z.strictObject({target:z.union([storedState,runState]),paths:z.array(z.string()).optional()}),
-  'state.update':z.strictObject({target:z.union([storedState,runState.extend({runId:id,expectedVersion:z.int().positive()})]),updates:z.array(z.strictObject({path:id,value:stateValue}))}),
+  'state.query':z.strictObject({target:storedState,paths:z.array(z.string()).optional()}),
+  'state.update':z.strictObject({target:storedState,updates:z.array(z.strictObject({path:id,value:stateValue}))}),
   'plugin.get':addr,'plugin.list':group.extend(page),'plugin.set':change.extend({value:z.json(),sort:z.int().optional()}),'plugin.delete':change,
   'models.list':z.strictObject(page),'models.describe':z.strictObject({modelConfigId:id,operation:z.literal('tts')}),
   'media.image':z.record(z.string(),z.json()),'media.tts':z.record(z.string(),z.json()),

@@ -32,7 +32,7 @@ type ContentLoad = {
  excludeKeywords?: string[];
 };
 export type Character={id:string;name:string;presentation?:Presentation;prompt?:string;avatar?:string;userSelectable?:boolean;load?:ContentLoad};
-export type Opening={userCharacterIds?:string[];presentation?:Presentation;id:string;name:string;content:string};
+export type Opening={state?:{run:Record<string,import('../state-validation.js').Json>};userCharacterIds?:string[];presentation?:Presentation;id:string;name:string;content:string};
 export type LoreEntry={id:string;title?:string;prompt:string;enabled?:boolean;load?:ContentLoad};
 export type WorldDetail=WorldVersionSummary & {id:string;contentKey:string;revision:number;publication:WorldPublication;name:string;cover:string|null;coverMosaicEnabled:boolean;tags:string[];
  presentation:Presentation|null;characters:Character[];openings:Opening[];

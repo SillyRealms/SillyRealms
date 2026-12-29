@@ -9,11 +9,11 @@ import {ZipFile} from '@sillyrealms/server/testing';
 import {shopFixture} from './shop.js';
 import {service} from './server.js';
 import {modelServer} from './model-server.js';
-// The current release starts with three system commands and one extension command.
-export const shippedCommandCount=4;
+// Preinstalled plugins are disabled until the user enables them.
+export const shippedCommandCount=3;
 export async function shippedGithub(){
   const manifest=JSON.parse(await readFile('apps/server/dist/bootstrap/index.json','utf8'));
-  return (manifest.preinstalledPlugins as {id:string;version:string}[]).map(({id,version})=>({id,version,source:'github',enabled:true,error:null}))
+  return (manifest.preinstalledPlugins as {id:string;version:string}[]).map(({id,version})=>({id,version,source:'github',enabled:false,error:null}))
     .sort((a,b)=>a.id<b.id?-1:1);
 }
 export async function bundle(name:string){
@@ -43,14 +43,19 @@ async function serve(side:string,api:()=>string){
   onTestFinished(()=>new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();}));
   return 'http://127.0.0.1:'+(server.address() as {port:number}).port;
 }
-export async function browser(answers:Parameters<typeof modelServer>=['ok'],world=true,assetRoot?:string,mediaFetch?:typeof fetch){
+export async function browser(answers:Parameters<typeof modelServer>=['ok'],assetRoot?:string,mediaFetch?:typeof fetch){
   const model=await modelServer(...answers);
   let api='';
   const webOrigin=await serve('host',()=>api),stageOrigin=await serve('frame',()=>api);
-  const env=await service(model.url,world,undefined,mediaFetch,{webOrigin,stageOrigin,...assetRoot&&{assetRoot}});
+  const env=await service(model.url,undefined,mediaFetch,{webOrigin,stageOrigin,...assetRoot&&{assetRoot}});
   api=env.root;
   const app=await chromium.launch({headless:true,...process.platform==='darwin'&&{channel:'chrome'},args:['--enable-unsafe-swiftshader']});
-  onTestFinished(()=>app.close());
+  // Close document transports (including SSE and frame ports) before asking Chrome to exit.
+  // Keep the process shutdown allowance separate from all action and assertion timeouts.
+  onTestFinished(async()=>{
+    try{await Promise.all(app.contexts().map(context=>context.close()));}
+    finally{await app.close();}
+  },30000);
   const context=await app.newContext({viewport:{width:1180,height:800}});
   const page=await context.newPage();
   page.setDefaultTimeout(9000);
@@ -65,7 +70,7 @@ export async function browser(answers:Parameters<typeof modelServer>=['ok'],worl
   }
   async function restart(){
     await env.server.close();
-    const next=await service(model.url,world,undefined,mediaFetch,env.options);
+    const next=await service(model.url,undefined,mediaFetch,env.options);
     api=next.root;
     return next;
   }

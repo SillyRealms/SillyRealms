@@ -1,4 +1,4 @@
-/* Preset-aligned workspace: selection left, details right; semantic theme in both modes. */
+/* Agent-aligned workspace: selection left, details right; semantic theme in both modes. */
 .page{container-name:library-workspace;container-type:inline-size;height:var(--page-viewport-height,100dvh);min-width:0;display:flex;flex-direction:column;padding:var(--page-header-top) var(--page-inset) var(--space-4);overflow:hidden;transition:padding var(--motion-layout) var(--ease-layout)}
 
 .workspace{display:grid;grid-template-columns:var(--workspace-list-width) minmax(0,1fr);gap:var(--workspace-gap);min-height:0;flex:1}

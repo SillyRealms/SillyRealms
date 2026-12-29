@@ -1,3 +1,4 @@
+import {providerKey,type ProviderRef} from '@sillyrealms/contracts/plugin';
 import type {Hono,Context} from 'hono';
 import {z} from 'zod';
 import type {createSessionRuntime} from '../../platform/session-runtime/index.js';
@@ -16,7 +17,7 @@ const key=z.strictObject({key:z.string().min(1)});
 const version=key.extend({version:z.int().nonnegative().optional()});
 export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typeof createSessionRuntime>,'createThread'|'removeThread'|'deleteTail'>,
   threads:Pick<Threads,'list'|'tip'|'showRun'|'showPage'|'contexts'|'contextDetail'|'toolDetail'|'displayUsage'|'runData'>,bindings:Bindings,
-  providerNames:(ids:ReadonlySet<string>)=>ContextList['providerNames']){
+  providerNames:(ids:readonly ProviderRef[],sessionId:string)=>ContextList['providerNames']){
   const ref=async(c:Context)=>({sessionId:await access.check(c),threadId:id(c,'threadId')});
   api.post(base,async c=>{
     const session=await access.check(c);
@@ -53,18 +54,18 @@ export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typ
     return ref(c);
   }
   api.get(T+'/contexts',async c=>{
-    const entries=threads.contexts(await contextTarget(c));
-    const ids=new Set<string>();
-    for(const item of entries.items)if(item.providerId!==null)ids.add(item.providerId);
-    return ok({...entries,providerNames:providerNames(ids)} satisfies ContextList);
+    const target=await contextTarget(c);
+    const entries=threads.contexts(target);
+    const ids=new Map(entries.items.map(item=>[providerKey(item.provider),item.provider]));
+    return ok({...entries,providerNames:providerNames([...ids.values()],target.sessionId)} satisfies ContextList);
   });
   api.get(T+'/contexts/:entryId',async c=>ok(threads.contextDetail(await contextTarget(c),id(c,'entryId'))));
   api.get(T+'/usage',async c=>ok(threads.displayUsage(await ref(c))));
   for(const op of ['get','set','delete']){
     api.post(R+'/data/'+op,async c=>{
       const t=await ref(c);
-      const {ownerKind,ownerId}=bindings.read(c,t.sessionId);
-      const rows=threads.runData(t,id(c,'runId'),ownerKind+'/'+ownerId);
+      const {providerType,providerId}=bindings.read(c,t.sessionId);
+      const rows=threads.runData(t,id(c,'runId'),providerType+'/'+providerId);
       const input=await json(c);
       if(op==='get')return ok(rows.get(key.parse(input).key));
       if(op==='delete'){const a=version.parse(input);return ok({deleted:rows.delete(a.key,a.version)});}

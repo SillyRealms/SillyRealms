@@ -1,16 +1,16 @@
-import {PresetSelect} from './PresetSelect.js';
+import {AgentSelect} from './AgentSelect.js';
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useManagement} from '../controls/management/ManagementData.js';
 import {usePagedResource,useResource} from '../controls/management/data.js';
 import {ComposerThinkingPopover,type ModelChoice} from './ComposerThinkingPopover.js';
 import type {ThinkingLevel} from '../client/model-types.js';
-import type {SessionRuntimeView} from '@sillyrealms/contracts/session';
+import type {SessionInfo} from '@sillyrealms/contracts/session';
 import styles from '../../ui/styles/Sessions.module.css';
 
 type Rect={x:number;y:number;width:number;height:number};
 export function ModelControls({rect,session,patch,disabled}:{
-  rect:Rect|null;session:SessionRuntimeView;patch:(change:object)=>Promise<boolean>;disabled:boolean
+  rect:Rect|null;session:SessionInfo;patch:(change:object)=>Promise<boolean>;disabled:boolean
 }){
   const {t}=useTranslation();
   const {modelsRevision}=useManagement();
@@ -28,7 +28,7 @@ export function ModelControls({rect,session,patch,disabled}:{
   const current=choices.find(item=>item.id===selected);
   const name=current?.name??detail.value?.name??t(models.loading?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels');
   return <div className={styles.modelSelect} style={{left:rect.x,top:rect.y,width:rect.width,height:rect.height}}>
-    <PresetSelect value={session.effectiveAgentId} disabled={disabled||saving}
+    <AgentSelect value={session.effectiveAgentId} disabled={disabled||saving}
       onChange={agentId=>void save({expectedAgentId:session.runtimeConfig.agentId,agentId})}/>
     <ComposerThinkingPopover choices={choices} selected={selected} name={name}
       levels={detail.value?.thinkingLevels??[]} level={session.runtimeConfig.thinkingLevel??null}

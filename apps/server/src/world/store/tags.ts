@@ -7,10 +7,11 @@ export function labels(db:Storage){
   function change(name:string,next?:string){
     const tag=db.prepare('SELECT id FROM tags WHERE name=?').get(name);
     if(!tag) throw Error('TAG_NOT_FOUND');
-    db.prepare('UPDATE worlds SET revision=revision+1,updated_at=? WHERE id IN (SELECT world_id FROM world_tags WHERE tag_id=?)')
-      .run(Date.now(),Number(tag.id));
+    const affected=db.prepare('UPDATE worlds SET revision=revision+1,updated_at=? WHERE id IN (SELECT world_id FROM world_tags WHERE tag_id=?) RETURNING id')
+      .all(Date.now(),Number(tag.id));
     if(next) db.prepare('UPDATE tags SET name=? WHERE id=?').run(next,Number(tag.id));
     else db.prepare('DELETE FROM tags WHERE id=?').run(Number(tag.id));
+    return affected.map(row=>String(row.id));
   }
   function move(names:string[]){
     const all=list();

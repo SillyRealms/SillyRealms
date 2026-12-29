@@ -6,7 +6,7 @@ import {paperPreset,paperWorld} from '../fixtures/content.js';
 
 const sizes=[390,1280].flatMap(width=>['neutral-gray','warm-white'].map(theme=>({width,theme})));
 it.each(sizes)('imports current content and exports the current draft at $width in $theme',async({width,theme})=>{
-  const {page,webOrigin,call,frame,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,webOrigin,call,frame,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await page.setViewportSize({width,height:844});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   await page.goto(webOrigin+'/');
@@ -19,7 +19,7 @@ it.each(sizes)('imports current content and exports the current draft at $width 
     });
     return (await result).json();
   }
-  expect(await uploadWorld({...paperWorld(),specVersion:'1.1'})).toMatchObject({errorCode:'WORLD_SPEC_UNSUPPORTED'});
+  expect(await uploadWorld({...paperWorld(),specVersion:'1.0'})).toMatchObject({errorCode:'WORLD_SPEC_UNSUPPORTED'});
   await page.getByText('当前 SR 不支持该世界卡协议。',{exact:true}).first().waitFor();
   expect(await uploadWorld(paperWorld())).toMatchObject({success:true,data:{id:'paper'}});
   await page.locator('[data-world-section=openings]').click();
@@ -28,13 +28,13 @@ it.each(sizes)('imports current content and exports the current draft at $width 
   await page.waitForURL('**/#/sessions/*');
   await frame.getByLabel('输入消息').waitFor();
 
-  const presets=webOrigin+'/?page=presets&id=narrative';
+  const presets=webOrigin+'/?page=agent-definitions&id=narrative';
   await page.goto(presets);
   const title=page.locator('input[data-definition]');
   await title.waitFor();
   async function upload(value:unknown){
     const result=page.waitForResponse(r=>r.url().endsWith('/agent-definitions')&&r.request().method()==='POST');
-    await page.locator('[data-preset-workspace] input[type=file]').setInputFiles({
+    await page.locator('[data-agent-workspace] input[type=file]').setInputFiles({
       name:'preset.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value)),
     });
     return (await result).ok();
@@ -47,7 +47,7 @@ it.each(sizes)('imports current content and exports the current draft at $width 
   const download=page.waitForEvent('download');
   await page.getByRole('menuitem',{name:'导出',exact:true}).click();
   const exported=JSON.parse(await readFile(await (await download).path(),'utf8'));
-  expect(exported).toMatchObject({name:'Unsaved',specVersion:'1.0'});
+  expect(exported).toMatchObject({name:'Unsaved',specVersion:'1.1'});
   expect(exported).not.toHaveProperty('version');
   expect((await call('/agent-definitions/items/'+exported.id)).definition.name).toBe('Paper');
   await page.reload();

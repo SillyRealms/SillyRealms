@@ -116,17 +116,17 @@ gh release view "$tag" --repo SillyRealms/SillyRealms --json url,isDraft,isPrere
 
 从 0.1.2-beta 起支持[统一更新渠道](README.md#更新渠道)。0.1.1-beta.1 用户需手动安装一次新基线。Android 经系统确认覆盖安装。正式桌面版之间使用 macOS ZIP 或 Windows NSIS 自动安装。当前桌面包未启用系统签名自动安装，或目标为 Beta 时，下载验证后由用户点击「打开安装包」完成安装。
 
-清单 schema 2 将仓库、标签、提交、Release ID、说明摘要、兼容范围和各平台目标一并签名。每个目标包含应用身份、平台、资产 ID、名称、大小及 SHA-256，Android 还包含版本码。当前最低应用版本为 `0.1.2-beta`，数据库支持范围为 8 到 8。调整范围前核对[迁移清单](../../apps/server/src/main/migrations.ts)，验证连续升级和失败恢复。服务负责[检查、下载与取消](../runtime/server.md#应用更新)，宿主负责最终核验与系统交接。
+清单 schema 2 将仓库、标签、提交、Release ID、说明摘要、兼容范围和各平台目标一并签名。每个目标包含应用身份、平台、资产 ID、名称、大小及 SHA-256，Android 还包含版本码。当前最低应用版本为 `0.1.2-beta`，数据库范围固定为 9 到 9。检查[数据库清单](../../apps/server/src/main/migrations.ts)和[签名清单生成器](../../tools/release/update-manifest.mjs)一致，并验证拒绝不匹配的版本与结构。服务负责[检查、下载与取消](../runtime/server.md#应用更新)，宿主负责最终核验与系统交接。
 
 ## 存储与身份
 
 产品显示名称统一为 SillyRealms。Web 默认数据目录已调整，原生端的数据位置、安装身份和密钥标识保持不变。首次启动只安装[发行清单](../../distribution/manifest.json)中的内容，不导入旧版存档。
 
-数据库 application_id 保持 `0x53525633`，只接受 user_version 为 8 的数据库，不执行历史数据迁移。版本或身份不符的库在开库前返回 `DATABASE_IDENTITY`，非空无库目录返回 `FOREIGN_DATA_ROOT`。请保留原件和对应程序。如需另行初始化，请指定独立空数据根。旧程序不能直接读取新库，回退时按[恢复说明](../recovery.md)成对恢复。
+数据库 application_id 保持 `0x53525633`，只接受 user_version 为 9 且结构匹配的数据库，不执行历史数据迁移。版本或身份不符的库在开库前返回 `DATABASE_IDENTITY`，非空无库目录返回 `FOREIGN_DATA_ROOT`。请保留原件和对应程序。如需另行初始化，请指定独立空数据根。旧程序不能直接读取新库，回退时按[恢复说明](../recovery.md)成对恢复。
 
-插件表使用 `deleted` 记录卸载状态。仅接受字符串协议 `"0.1"` 的插件包，旧包需要重新打包。单段插件 ID 不提供别名。预设与包内预设均只接受 `specVersion: "1.0"`。
+插件表使用 `deleted` 记录卸载状态，`source` 仅有 `github`、`local`。World 的安装和会话绑定独立维护，插件表无世界引擎条目或保留 ID。插件包只接受 `specVersion: "0.2"`。世界卡、系统预设、用户预设和包内 Agent Definition 均使用 `specVersion: "1.1"`。不转换旧字段、ID 或历史业务数据。
 
-发行包携带经过核验的 [GitHub 预装快照](../../distribution/README.md#插件来源)。首次预装无需联网。已卸载的插件不会在重启或升级后自动恢复。
+发行包携带 [GitHub 预装快照](../../distribution/README.md#插件来源)。首次预装无需联网。所有插件首次安装默认关闭，由玩家手动启用并在需要的预设中添加依赖。已卸载的插件不会在重启或升级后自动恢复。
 
 | 环境 | 固定标识与默认位置 |
 |---|---|
@@ -142,19 +142,15 @@ Web 不会自动读取或搬迁原目录 `~/.sillyrealms-next/web`。如需重�
 
 ## 上下文贡献升级
 
-先升级服务端，再配套部署桥协议 10 的 Host 和 Frame，版本 9 与 10 混用时拒绝握手。回退前先停用依赖删除 Hook 的插件版本，再配套回退 Host 和 Frame，最后回退服务端。不要在旧服务端拒绝 runId 时去掉目标重试。无需数据库迁移。SDK 0.2 统一使用 useSRAssets，旧组件需要更新后重新安装。世界安装只读取版本目录，旧 package/source 布局不再转换。发布前核对每个提供 context 的脚本，临时与持久贡献均补齐 key、title，删除 ext_data。面向玩家的说明改用 detail，业务状态另存。未升级的返回值会导致整批贡献失效。旧存档无需改表或回填，旧条目继续回放并标记为来源未记录，升级后同一材料可能首次重新注入。
+同一次提交构建服务端、Contracts 0.2.0、SDK 0.3.0、插件 SDK 0.2.0、Host 和 Frame，核对[桥协议 11](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
+
+发布前核对声明 `dynamicContext` 的脚本。临时和持久贡献均包含 key、title、content、retention，说明使用 detail。工具、历史引用、UI 和资源使用 `providerType` 与 `providerId` 确认身份。预设选择由 `useWorld` 和有序 `plugins` 数组决定，`run` 和 `execute` 都要显式传入 `agentId`。
 
 ## 增量迁移
 
-[版本清单](../../apps/server/src/main/migrations.ts)独立于应用版本。启动检查清单从基线到目标是否连续且每步只前进一版。新库使用各模块最新完整 schema 直接建库。同版启动不创建备份，不执行历史步骤。受支持的旧库只执行尚未完成的步骤。
+[当前版本清单](../../apps/server/src/main/migrations.ts)的基线和目标均为 V9，步骤为空。新库直接使用各模块完整 schema。重开同版库先检查身份、完整性和外键，再与同版新库核对对象、约束、列、索引、外键和表标志。同版本缺表返回 `DATABASE_INCOMPLETE`，其他布局差异返回 `DATABASE_SCHEMA_MISMATCH`。本次切换没有升级路径，不会创建迁移备份。请按[恢复说明](../recovery.md#数据库迁移失败)保留原有工作区。
 
-[迁移执行器](../../apps/server/src/infra/sqlite/migrate.ts)在业务初始化前检查源库，使用 SQLite 备份接口制作并校验[升级前副本](../recovery.md#数据库迁移失败)。整条链在同一个事务中执行。每步成功后更新 user_version，提交前检查完整性、外键，并与按当前 schema 新建的内存库对照表、列、外键和索引等结构。校验失败或任一步抛错都会回滚整条链。应用后续的内容初始化和文件操作在此事务范围之外。
-
-新增版本时按以下步骤维护。
-
-1. 在表所属模块更新完整建表定义，并编写从上一版转换的同步函数。通过业务模块公开入口提供，固定当时的 SQL 和转换语义。已发布步骤不修改。
-2. 在版本清单末尾追加 `{from:7,to:8,up:migrate7To8}` 这样的步骤，同时把 current 提升到目标版本。多个模块参与同一版时由组合根在同一步内按依赖顺序调用。步骤只使用传入的 prepare 和 exec，返回 undefined，失败抛错。
-3. 保留[冻结的 V7 结构](../../tests/fixtures/schema-v7.sql)，增加新版历史夹具和业务数据断言。[入口测试](../../tests/database-migrations.test.ts)核对拒绝旧库及新库重启，[执行器测试](../../apps/server/src/infra/sqlite/migrate.test.ts)覆盖连续升级、备份和回滚。另测 CHECK 约束、生成列表达式和业务 JSON 含义，单靠 SQLite 元数据不能验证全部语义。
+通用[迁移执行器](../../apps/server/src/infra/sqlite/migrate.ts)和[执行器测试](../../apps/server/src/infra/sqlite/migrate.test.ts)继续保留，独立验证连续步骤、备份与事务回滚。[应用入口测试](../../tests/database-migrations.test.ts)使用冻结的 V7 夹具及隔离测试库，验证拒绝旧版、未来版本、错误身份和同版结构漂移，核对原文件未改写。
 
 ## 本地原生验收
 
@@ -182,4 +178,4 @@ node tools/release/verify.mjs apps/android/build/content apps/desktop/dist/conte
 
 ## 资源切换
 
-使用完整的服务端 dist，包含 bootstrap，三端均无需复制 distribution。验证全新工作区、保留数据升级、主题和配套样式修复、预装删除后重启，以及缺失初始化记录时不会恢复预装。模板变更应提升 version，保留已有系统预设。
+使用完整的服务端 dist，包含 bootstrap，三端均无需复制 distribution。按[发行输入说明](../../distribution/README.md)先编译协议校验器，再锁定正式预装原件，最后完整构建。验证全新工作区、同一基线重开、旧库拒绝、主题和配套样式修复、预装删除后重启，以及缺失初始化记录时不会恢复预装。模板变更应提升 version，保留已有系统预设。

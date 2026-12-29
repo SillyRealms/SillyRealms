@@ -23,7 +23,7 @@ export function useLabels(){
     parameters:t('参数','Parameters','パラメータ'),history:t('历史范围','History','履歴'),
     selection:t('执行配置','Configuration','実行設定'),instructions:t('指令渲染','Instructions','指示'),
     variables:t('变量','Variables','変数'),request:t('原始请求','Raw request','元のリクエスト'),
-    settlement:t('状态结算','State settlement','状態の反映'),events:t('通知结果','Notifications','通知結果'),
+    events:t('通知结果','Notifications','通知結果'),
     response:t('原始响应','Raw events','元の応答'),http:'HTTP',output:t('输出','Output','出力')
   };
   function title(node:NodeInfo){
@@ -32,8 +32,8 @@ export function useLabels(){
     if(kind==='model')return stage.model+' #'+meta.index;
     return meta.name??stage[kind];
   }
-  const source=(s:Source)=>s.kind==='platform'?t('平台输入','Platform','プラットフォーム'):
-    s.kind==='world'?t('世界组件','World component','ワールドコンポーネント'):s.name;
+  const source=(s:Source)=>s.providerType===null?t('平台输入','Platform','プラットフォーム'):
+    s.providerType==='world'?t('世界组件','World component','ワールドコンポーネント'):s.name;
   return {t,title,status,parts,source};
 }
 export function duration(start:number,end:number|null){

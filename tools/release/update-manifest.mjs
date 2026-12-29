@@ -35,7 +35,7 @@ export async function signDraft({release,commit,dir,versionCode,secret,publicKey
   }
   const manifest=JSON.stringify({schema:2,repository,releaseId:release.id,tag,version,commit,
     notesHash:digest(release.body),
-    minVersion:'0.1.2-beta',minSchema:8,maxSchema:8,targets})+'\n';
+    minVersion:'0.1.2-beta',minSchema:9,maxSchema:9,targets})+'\n';
   const key=secret.type==='private'?secret:createPrivateKey(secret);
   assert.equal(key.asymmetricKeyDetails?.namedCurve,'prime256v1');
   const signature=sign('sha256',Buffer.from(manifest),key);

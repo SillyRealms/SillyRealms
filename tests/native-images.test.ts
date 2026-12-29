@@ -91,7 +91,7 @@ test('configure native image models, authorize inputs, save complete batches and
       ],
     });
   };
-  const { setup, call, request } = await service(undefined, true, undefined, mock);
+  const { setup, call, request } = await service(undefined, undefined, mock);
   const { session } = await setup();
   const { items } = await call('/providers/models');
   const configs: string[] = [];
@@ -116,9 +116,9 @@ test('configure native image models, authorize inputs, save complete batches and
     configs.push(id);
   }
   await installZip(call,await pack());
-  const version = (await call(session + '/ui/prepare', 'POST', {})).ui['demo/test'].version;
-  const [item] = await call(session + '/providers/components', 'POST', {
-    providerId: 'demo/test',
+  const version = (await call(session + '/ui')).ui.find((r:{providerId:string})=>r.providerId==='demo/test').version;
+  const [item] = await call(session + '/ui/components', 'POST', {
+    providerType:'plugin',providerId:'demo/test',
     version,
     components: [{ id: 'Demo', path: 'components/Scene.tsx' }],
   });

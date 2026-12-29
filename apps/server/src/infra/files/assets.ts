@@ -5,9 +5,9 @@ import {parseSRAssetUri,validatePackagePath} from './package-path.js';
 import {mediaType} from './media-type.js';
 import {validateMedia} from './validate.js';
 
-type Owner={ownerKind:'world'|'plugin';ownerId:string};
+type Owner={providerType:'world'|'plugin';providerId:string};
 type File={path:string;verify?:()=>void};
-const prefix=(o:Owner)=>['uploads',o.ownerKind,Buffer.from(o.ownerId).toString('base64url')];
+const prefix=(o:Owner)=>['uploads',o.providerType,Buffer.from(o.providerId).toString('base64url')];
 function parts(path:string){
   try{return validatePackagePath(path,'assets').split('/');}catch{throw Error('INVALID_ASSET_PATH');}
 }

@@ -49,19 +49,20 @@ function Feed({trace,source,filter}:Pick<Props,'trace'|'source'|'filter'>){
     void trace.sources(controller.signal).then(data=>{setGroups(data);fail(false);},()=>{if(!controller.signal.aborted)fail(true);});
     return ()=>controller.abort();
   },[categoryVersion,trace]);
-  const order={platform:0,plugin:1,world:2,unknown:3};
+  const order={platform:0,plugin:1,world:2};
+  const key=(s:import('@sillyrealms/contracts/observation').Source)=>JSON.stringify([s.providerType,s.providerId]);
   const categories=groups?.items.slice().sort(({source:a},{source:b})=>
-    order[a.kind]-order[b.kind]||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
-  const active=categories?.find(g=>g.source.id===source)??categories?.[0];
+    order[a.providerType??'platform']-order[b.providerType??'platform']||a.name.localeCompare(b.name)||key(a).localeCompare(key(b)));
+  const active=categories?.find(g=>key(g.source)===source)??categories?.[0];
   return <>
     {active&&<nav className={css.categories} aria-label={t('发起方','Caller','呼び出し元')}>
       {categories?.map(({source:caller,count})=>
-        <Button key={caller.id} size="compact" variant="ghost" aria-pressed={active.source.id===caller.id} onClick={()=>filter(caller.id)}>
+        <Button key={key(caller)} size="compact" variant="ghost" aria-pressed={key(active.source)===key(caller)} onClick={()=>filter(key(caller))}>
           {labels.source(caller)} <small>{count}</small>
         </Button>)}
     </nav>}
     {(error||groups?.incomplete)&&<p role="alert" className={css.error}><AlertCircle size={14}/> {t('采集异常，记录可能不完整','Some data may be missing','記録が不完全な可能性があります')}</p>}
-    {active?<Records key={active.source.id} trace={trace} source={active.source.id} onExpand={filter}/>:
+    {active?<Records key={key(active.source)} trace={trace} source={key(active.source)} onExpand={filter}/>:
       !error&&<p className={css.empty}>{groups?t('暂无执行记录','No executions yet','実行記録はありません'):t('加载中…','Loading…','読込中…')}</p>}
   </>;
 }
@@ -149,7 +150,7 @@ function RecordRow({trace,item,expanded,toggle}:{trace:TraceClient;item:Summary;
   const {executionId,threadId,agentName,agentId,mode,usage,startedAt,endedAt,status}=item;
   const hitRate=usage?.complete?ratio(usage.cacheReadTokens,usage.inputTokens):null;
   const thread=threadId??t('无 Thread','No thread','スレッドなし');
-  const preset=agentName??agentId??t('无预设','No preset','プリセットなし');
+  const agent=agentName??agentId??t('无Agent','No agent','Agentなし');
   return <article className={css.record} data-expanded={expanded}>
     <RowButton className={css.summary} aria-expanded={expanded} onClick={toggle}>
       <span className={css.row}>
@@ -157,7 +158,7 @@ function RecordRow({trace,item,expanded,toggle}:{trace:TraceClient;item:Summary;
         <time>{new Date(startedAt).toLocaleTimeString('en-GB')}</time>
         <span className={css.tags}>
           <span data-tag="thread" title={thread}>{thread}</span>
-          <span data-tag="preset" title={preset}>{preset}</span>
+          <span data-tag="agent" title={agent}>{agent}</span>
           <span data-tag="mode" title={mode}>{mode}</span>
         </span>
         <span data-status={status}>{labels.status[status]} · {duration(startedAt,endedAt)}</span>

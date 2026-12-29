@@ -1,14 +1,14 @@
 import {createContext,useContext,useSyncExternalStore,type ReactNode} from 'react';
 import type {Identity,Invoke,Locale,Draft} from '@sillyrealms/contracts/frame';
 import type {Message,RunPage,SessionEvent} from '@sillyrealms/contracts/session-events';
-import type {SessionRuntimeView} from '@sillyrealms/contracts/session';
-import type {SessionView,SessionCommand,SRUI} from './types.js';
+import type {StageView} from '@sillyrealms/contracts/session';
+import type {SessionView,SessionCommand,SRUI,WorldView} from './types.js';
 export {quoteParts} from './markdown.js';
-export type Live={view:SessionRuntimeView|null;status:SessionView['status'];latestRunId:string|null};
+export type Live={view:StageView|null;status:SessionView['status'];latestRunId:string|null};
 export type Watch=(fn:()=>void)=>()=>void;
-export type Mount={providerId:string;id:string;props?:Record<string,unknown>|undefined;fallback?:ReactNode};
+export type Mount=import('@sillyrealms/contracts/plugin').ProviderRef & {id:string;props?:Record<string,unknown>|undefined;fallback?:ReactNode};
 export type Runtime={
-  api:string;locale:Locale;invoke:Invoke<AbortSignal>;
+  api:string;locale:Locale;invoke:Invoke<AbortSignal>;introduction?:WorldView;
   read:()=>Live;watch:Watch;
   subscribe:(cb:(event:SessionEvent)=>void)=>()=>void;
   register:(owner:Identity,command:SessionCommand,execute:(args:string,signal:AbortSignal)=>Promise<void>)=>()=>void;
@@ -26,7 +26,7 @@ export type Runtime={
 };
 export type Owner=Identity & {signal:AbortSignal};
 export const RuntimeContext=createContext<Runtime|null>(null);
-export const RevealContext=createContext<(providerId:string,id:string)=>ReturnType<SRUI['reveal']>>(()=>'unavailable');
+export const RevealContext=createContext<(provider:import('@sillyrealms/contracts/plugin').ProviderRef,id:string)=>ReturnType<SRUI['reveal']>>(()=>'unavailable');
 export const OwnerContext=createContext<Owner|null>(null);
 export function useRuntime(){
   const runtime=useContext(RuntimeContext);

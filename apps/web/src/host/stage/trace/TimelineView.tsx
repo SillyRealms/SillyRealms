@@ -89,7 +89,7 @@ function Handlers({active,trace,id,hook,select,revision}:{active:boolean;revisio
     {error&&<span role="alert">{t('读取失败','Unavailable','取得失敗')}</span>}
     {detail?.children.map(node=>{
       const participant=node.meta.participant;
-      const label=participant ? participant.name+'('+participant.id+')' : title(node);
+      const label=participant ? participant.name+'('+participant.providerId+')' : title(node);
       const summary=<>
         <span title={participant?.version ? label+' · '+participant.version : label}>{label}</span>
         <small data-status={node.status}>{status[node.status]} · {duration(node.startedAt,node.endedAt)}</small>

@@ -4,11 +4,11 @@ import {browser,bundle,shippedCommandCount} from '../fixtures/browser.js';
 
 for (const theme of ['warm-white','neutral-gray']) {
   it('keeps inn readable on desktop and mobile in '+theme,async()=>{
-    const {frame,page,call,enter,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+    const {frame,page,call,enter,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
     await call('/worlds/import','POST',await bundle('inn'));
     await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
 
-    const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
+    const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
     for(const [width,height,expanded] of [[1360,860,true],[390,844,false]] as const){
       await page.setViewportSize({width,height});
       await enter(sessionId);

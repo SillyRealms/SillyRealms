@@ -4,10 +4,11 @@ export function management(c:Context){
   if(c.req.raw.headers.has('x-sr-binding'))throw Error('SESSION_FORBIDDEN');
 }
 export type Policy=(sessionId:string,request:Request)=>Promise<boolean>;
-export function access(allowed?:Policy){
+export function access(allowed?:Policy,bindings?:import('./binding.js').Bindings){
   async function check(c:Context,sid=id(c)){
     if(allowed&&!await allowed(sid,c.req.raw))throw Error('SESSION_FORBIDDEN');
     c.req.raw.signal.throwIfAborted();
+    if(c.req.raw.headers.has('x-sr-binding'))bindings?.read(c,sid);
     return sid;
   }
   async function scope(c:Context,ids:()=>readonly string[]){

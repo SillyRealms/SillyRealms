@@ -1,4 +1,5 @@
-import {createContext,useImperativeHandle,type Ref,useContext,useId,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {controls} from './controls.js';
+import {createContext,useImperativeHandle,type Ref,useContext,useId,useLayoutEffect,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {StoryAfterProps} from '@sillyrealms/sdk';
 import {useLive,useOwner,useRuntime} from '@sillyrealms/sdk/runtime';
@@ -14,6 +15,9 @@ export function StoryAfterScope({enabled,initialExpanded,children}:{enabled:bool
   const id=useId(),{latestRunId}=useLive(),runtime=useRuntime();
   const [expanded,setExpanded]=useState(initialExpanded);
   const send=useContext(FeedbackContext);
+  useLayoutEffect(()=>controls.subscribe(msg=>{
+    if(msg.type==='ui.story.restore'&&msg.key==='storyAfterExpanded')setExpanded(msg.expanded);
+  }),[]);
   function toggle(){
     setExpanded(!expanded);
     send({type:'ui.story.expanded',key:'storyAfterExpanded',expanded:!expanded});
@@ -30,7 +34,7 @@ export function StoryAfterScope({enabled,initialExpanded,children}:{enabled:bool
 export function StoryAfterToggle(){
   const display=useContext(Display),owner=useOwner();
   const {t}=useTranslation('stage');
-  if(!display?.turn||owner.ownerKind!=='platform')return null;
+  if(!display?.turn||owner.providerType!=='platform')return null;
   const label=t('ui.storyAfterLabel');
   return <button type="button" data-story-after-toggle="" aria-controls={display.id} aria-expanded={display.expanded}
     aria-label={label} title={label} onClick={display.toggle}>

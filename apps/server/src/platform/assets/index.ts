@@ -1,19 +1,20 @@
+import {sameProvider,type ProviderRef} from '@sillyrealms/contracts/plugin';
 import type {Stats} from 'node:fs';
 import {lstat} from 'node:fs/promises';
-import type {Asset,AssetSource,PluginId,assetQuery,assetRead} from '@sillyrealms/contracts/assets';
+import type {Asset,assetGetRequest,assetReadRequest} from '@sillyrealms/contracts/assets';
 import {worldNpmAsset} from '@sillyrealms/ui-compiler/allowed';
 import {assetPath,type assetDirectory} from '../../infra/files/asset-directory.js';
 import {mediaType} from '../../infra/files/media-type.js';
 import type {Assets} from '../../infra/files/assets.js';
 
 type Package=ReturnType<typeof assetDirectory>&{id:string;revision:string;version:string;uiVersion?:string};
-type Owner={ownerKind:'world'|'plugin';ownerId:string;sessionId:string};
-type Query=ReturnType<typeof assetQuery.parse>;
-type Lookup=ReturnType<typeof assetRead.parse>;
-export type Selection={source:AssetSource;id:string;revision:string;path:string;upload:boolean;stamp:string};
+type Owner={providerType:'world'|'plugin';providerId:string;sessionId:string};
+type Query=ReturnType<typeof assetGetRequest.parse>;
+type Lookup=ReturnType<typeof assetReadRequest.parse>;
+export type Selection={provider:ProviderRef;version:string;revision:string;path:string;upload:boolean;stamp:string};
 type Issue=(selection:Selection)=>string;
 const stamp=(stat:Stats)=>[stat.dev,stat.ino,stat.size,stat.mtimeMs].join(':');
-const own=(o:Owner)=>o.ownerKind==='world'?'world':o.ownerId as PluginId;
+const own=(o:ProviderRef)=>({providerType:o.providerType,providerId:o.providerId});
 const reserved=(path:string)=>path.toLowerCase()===worldNpmAsset;
 function pathOf(uri:string){
   const path=assetPath(uri);
@@ -21,23 +22,22 @@ function pathOf(uri:string){
   return path;
 }
 function conflict():never{throw Error('ASSET_REVISION_CONFLICT');}
-function cursorStart(cursor:string|undefined,pkg:Package){
+function cursorStart(cursor:string|undefined,scope:string){
   if(!cursor)return 0;
   const value=JSON.parse(Buffer.from(cursor,'base64url').toString());
-  if(!Array.isArray(value)||value.length!==3)throw Error('INVALID_CURSOR');
-  const [id,revision,index]=value;
-  if(id!==pkg.id||revision!==pkg.revision)conflict();
+  if(!Array.isArray(value)||value.length!==2)throw Error('INVALID_CURSOR');
+  const [key,index]=value;
+  if(key!==scope)conflict();
   if(!Number.isSafeInteger(index)||index<0)throw Error('INVALID_CURSOR');
   return index;
 }
 
 export function assetService(files:Assets,world:(sid:string)=>Package|null,plugins:()=>Package[]){
-  function target(caller:Owner,source:AssetSource,expected?:Lookup['expectedWorld']){
-    const active=()=>source==='world'?world(caller.sessionId):plugins().find(p=>p.id===source);
+  function target(caller:Owner,source:ProviderRef,expected?:string){
+    const active=()=>source.providerType==='world'?world(caller.sessionId):plugins().find(p=>p.id===source.providerId);
     const pkg=active();
     if(!pkg)throw Error('ASSET_SOURCE_NOT_FOUND');
-    if(expected&&(pkg.id!==expected.id||pkg.uiVersion!==expected.version))conflict();
-    if(source===own(caller)&&pkg.id!==caller.ownerId)conflict();
+    if(pkg.id!==source.providerId||expected!==undefined&&expected!==(pkg.uiVersion??pkg.revision))conflict();
     const verify=()=>{
       const next=active();
       if(next?.id!==pkg.id||next.revision!==pkg.revision||next.uiVersion!==pkg.uiVersion)conflict();
@@ -46,16 +46,16 @@ export function assetService(files:Assets,world:(sid:string)=>Package|null,plugi
   }
   function describe({pkg,source}:ReturnType<typeof target>,path:string,stat:Stats,upload:boolean,issue:Issue):Asset{
     if(!stat.isFile())throw Error('INVALID_ASSET_PATH');
-    const url=issue({source,id:pkg.id,revision:pkg.revision,path,upload,stamp:stamp(stat)});
-    return {uri:'sr-asset://'+path,source,size:stat.size,mimeType:mediaType(path),url};
+    const url=issue({provider:source,version:pkg.uiVersion??pkg.revision,revision:pkg.revision,path,upload,stamp:stamp(stat)});
+    return {uri:'sr-asset://'+path,...source,size:stat.size,mimeType:mediaType(path),url};
   }
   async function locate(caller:Owner,input:Lookup,selected?:Selection){
-    const path=pathOf(input.uri),source=input.source??own(caller);
-    const current=target(caller,source,input.expectedWorld);
+    const path=pathOf(input.uri),source=own(input);
+    const current=target(caller,source,input.expectedVersion);
     const {pkg}=current;
-    if(selected&&(selected.path!==path||selected.source!==source||selected.id!==pkg.id||selected.revision!==pkg.revision))conflict();
-    const local=selected?selected.upload:!input.source;
-    if(local&&source!==own(caller))throw Error('INVALID_BINDING');
+    if(selected&&(selected.path!==path||!sameProvider(selected.provider,source)||selected.revision!==pkg.revision))conflict();
+    const local=selected?selected.upload:sameProvider(source,caller);
+    if(local&&!sameProvider(source,caller))throw Error('INVALID_BINDING');
     try{
       const uploaded=local?await files.upload(caller,path):undefined;
       if(selected?.upload&&!uploaded)conflict();
@@ -79,16 +79,18 @@ export function assetService(files:Assets,world:(sid:string)=>Package|null,plugi
       found.verify(stat);
       return describe(found.current,found.path,stat,found.upload,issue);
     }
-    if(!('source' in input)){
+    if(!('providerId' in input)){
       const w=world(caller.sessionId);
-      return {world:w?{id:w.id,version:w.version}:null,plugins:plugins().map(({id,version})=>({id,version}))};
+      return [...w?[{providerType:'world',providerId:w.id,version:w.uiVersion??w.revision}]:[],
+        ...plugins().map(p=>({providerType:'plugin',providerId:p.id,version:p.uiVersion??p.revision}))];
     }
-    const current=target(caller,input.source,input.expectedWorld),{pkg}=current;
-    const start=cursorStart(input.cursor,pkg),end=start+100;
+    const current=target(caller,own(input),input.expectedVersion),{pkg}=current;
+    const scope=JSON.stringify([caller.sessionId,input.providerType,pkg.id,pkg.revision,pkg.uiVersion]);
+    const start=cursorStart(input.cursor,scope),end=start+100;
     const entries=(await pkg.list(signal)).filter(e=>!reserved(e.path));
     current.verify();
     const items=entries.slice(start,end).map(({path,stat})=>describe(current,path,stat,false,issue));
-    const nextCursor=end<entries.length?Buffer.from(JSON.stringify([pkg.id,pkg.revision,end])).toString('base64url'):null;
+    const nextCursor=end<entries.length?Buffer.from(JSON.stringify([scope,end])).toString('base64url'):null;
     return {items,nextCursor};
   }
   async function read(caller:Owner,input:Lookup,selected?:Selection){

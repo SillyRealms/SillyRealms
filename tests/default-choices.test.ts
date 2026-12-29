@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {createModels,createPresets} from '@sillyrealms/server/testing';
-import {fixture,standard,group,textConfig,imageConfig} from './fixtures/model-credentials.js';
+import {fixture,standard,textConfig,imageConfig} from './fixtures/model-credentials.js';
 
 it('initializes the project proxy once and preserves custom and cleared addresses',async()=>{
   const {settings,models}=await fixture();
@@ -66,12 +66,11 @@ it('does not persist, return or reuse credentials between providers and roots',a
 it('edits and restores the same standard row with conditional revisions and references',async()=>{
   const {db,presets:p,refs,catalog}=await fixture();
   const first=p.details('narrative');
-  catalog.extensions=()=>[group('demo/p1',['t1']),group('demo/p2',['t3']),group('demo/p3',['t4'],false)];
-  const edit={...first.definition,
+  const edit={...first.definition,plugins:['demo/p1','demo/p2','demo/p3'],
     instructions:[{id:'second',content:'2',enabled:false},...first.definition.instructions]};
   refs.set('narrative',2);
   expect(()=>p.update('narrative',edit,{expectedRevision:1})).toThrow('REFERENCE_CONFLICT');
-  expect(p.update('narrative',edit,{expectedRevision:1,expectedReferenceCount:2}).requiredProviders).toEqual(['demo/p1','demo/p2','demo/p3']);
+  expect(p.update('narrative',edit,{expectedRevision:1,expectedReferenceCount:2}).definition.plugins).toEqual(['demo/p1','demo/p2','demo/p3']);
   const again=createPresets(db,catalog);
   again.ensure();
   expect(again.details('narrative').definition).toEqual(edit);
@@ -80,9 +79,9 @@ it('edits and restores the same standard row with conditional revisions and refe
   expect(p.reset('narrative',{expectedRevision:2,expectedReferenceCount:2}).definition).toEqual(standard);
   const copy=p.create(edit);
   expect(copy.definition.id).not.toBe('narrative');
-  expect(p.update(copy.definition.id,{...copy.definition,plugins:{'demo/p1':{enabled:false}}},{expectedRevision:1}).requiredProviders).toEqual(['demo/p2','demo/p3']);
-  expect(p.update(copy.definition.id,{...copy.definition,plugins:{'demo/p3':{enabled:false}}},{expectedRevision:2}).requiredProviders).toEqual(['demo/p1','demo/p2']);
-  expect(()=>p.create({...edit,plugins:{'sr.skills':{enabled:false}}})).toThrow();
+  expect(p.update(copy.definition.id,{...copy.definition,plugins:['demo/p2','demo/p3']},{expectedRevision:1}).definition.plugins).toEqual(['demo/p2','demo/p3']);
+  expect(p.update(copy.definition.id,{...copy.definition,plugins:['demo/p1','demo/p2']},{expectedRevision:2}).definition.plugins).toEqual(['demo/p1','demo/p2']);
+  expect(()=>p.create({...edit,plugins:['bad']})).toThrow();
   expect(()=>p.create({...edit,instructions:[{id:'x',content:'<% if %>'}]})).toThrow();
   p.remove(copy.definition.id,{expectedRevision:3});
   expect(()=>p.resolve(copy.definition.id)).toThrow();
@@ -114,29 +113,33 @@ it('paginates stored sources, edits in place and keeps copies across reinstall',
   expect(p.details(copy.definition.id).definition.name).toBe('edit');
   expect(settings.patch({locale:'ja'}).defaultAgentId).toBe(id);
   expect(p.initialId(id)).toBe(id);
-  expect(p.extensions().providers[0]?.tools).toHaveLength(1);
+  expect(()=>p.resolve('demo/c#story')).toThrow('PRESET_MISSING');
 });
 
 it('preserves source and rejects old definitions, spoofed source and synthetic providers',async()=>{
   const {presets:p}=await fixture();
   expect(p.details('narrative')).toMatchObject({source:'system',editable:true,restorable:true});
-  for(const invalid of [{plugins:{world:{enabled:false}}},{tools:[]},{providers:['sillyrealms/world']},{source:'system'},{providers:[group('sr.skills',[])]}])
-    expect(()=>p.create({...standard,...invalid} as typeof standard)).toThrow();
+  for(const invalid of [{plugins:{world:{enabled:false}}},{tools:[]},{providers:['demo/test']},{source:'system'},
+    {plugins:['demo/test','demo/test']},{plugins:'all'},{useWorld:1},{useWorld:undefined},{plugins:undefined},{specVersion:'1.0'}])
+    expect(()=>p.create({...standard,...invalid} as unknown as typeof standard)).toThrow();
   expect(p.copy('narrative').source).toBe('user');
 });
 
-it('normalizes sparse exceptions and preserves unavailable names without freezing future additions',async()=>{
+it('stores explicit ordered dependencies and separates the package from installed and editable library copies',async()=>{
   const {presets,catalog}=await fixture();
-  const owner='alice/memory';
-  const plugins={[owner]:{enabled:true,variables:true,context:false,disabledTools:['old','delete','old'],disabledSkills:[]},
-    'sillyrealms/world':{variables:true},'gone/lost':{disabledSkills:['sort']}};
-  const saved=presets.create({...standard,plugins} as unknown as typeof standard);
+  const owner='alice/memory',plugins=[owner,'gone/lost'];
+  const saved=presets.create({...standard,plugins});
   const id=saved.definition.id;
-  expect(presets.exportDefinition(id).plugins).toEqual({[owner]:{context:false,disabledTools:['delete','old']},'gone/lost':{disabledSkills:['sort']}});
-  const current={...group(owner,['search','old','new','delete']),variables:['name']};
-  catalog.extensions=()=>[current];
-  expect(presets.resolve(id)).toMatchObject({participants:[{id:owner,variables:true,context:false}],
-    tools:[{provider:owner,name:'search'},{provider:owner,name:'new'}]});
+  expect(presets.exportDefinition(id).plugins).toEqual(plugins);
+  const libraryId='plugin:'+owner+'#story',packageId=owner+'#story';
+  presets.install({...standard,id:libraryId,name:'installed'},owner);
+  catalog.packageAgent=(pluginId,local)=>{
+    expect([pluginId,local]).toEqual([owner,'story']);
+    return {definition:{...standard,id:packageId,name:'in package'},revision:'new'};
+  };
+  expect(presets.resolve(libraryId).name).toBe('installed');
+  expect(presets.resolve(packageId).name).toBe('in package');
+  expect(presets.resolve(id).plugins).toEqual(plugins);
   const copy=presets.copy(id);
   expect(copy.definition.plugins).toEqual(saved.definition.plugins);
   expect(copy.source).toBe('user');

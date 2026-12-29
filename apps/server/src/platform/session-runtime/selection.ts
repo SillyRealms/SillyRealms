@@ -8,12 +8,13 @@ type Checks={
   requireAvailable(id:string):void;
   requireText(id:string):{thinkingLevels:readonly string[]};
   defaultModel():string|null;
+  availableUI?:import('@sillyrealms/contracts/stage').Directory;
   changed?(session:Session):void;
 };
 
 export function patch(sessions:Pick<Sessions,'update'|'updateUI'|'updatePreference'>,checks:Checks,sessionId:string,raw:Patch) {
   const update=patchSchema.parse(raw);
-  if('ui' in update)return sessions.updateUI(sessionId,current=>applyUI(current,update.ui));
+  if('ui' in update)return sessions.updateUI(sessionId,current=>applyUI(current,update.ui,checks.availableUI??[]));
   if('observationEnabled' in update)return sessions.updatePreference(sessionId,'observationEnabled',update.observationEnabled);
   if('storyAfterExpanded' in update)return sessions.updatePreference(sessionId,'storyAfterExpanded',update.storyAfterExpanded);
   if('storyRunAsideExpanded' in update)return sessions.updatePreference(sessionId,'storyRunAsideExpanded',update.storyRunAsideExpanded);

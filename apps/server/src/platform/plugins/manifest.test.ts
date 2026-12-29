@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {parseManifest,compareVersion} from './manifest.js';
-const base={id:'test/static',name:'Demo',specVersion:"0.1",version:'1.0.0'};
+const base={id:'test/static',name:'Demo',specVersion:"0.2",version:'1.0.0'};
 const parts={id:'shared',name:{default:'Bag',translations:{ja:'バッグ'}}};
 const slot={...parts,component:'Bag',slot:'sidebar.right'};
 const rule={...parts,description:'Inventory',roles:['assistant'],pattern:'hi',replacement:{type:'html',text:'Hello'}};
@@ -19,7 +19,7 @@ it('accepts static, text-only and mixed declarations and rejects the entire inva
     expect(()=>parseManifest({...base,ui:'slots' in invalid||'messageRules' in invalid?{...ui,...invalid}:invalid})).toThrow();
 });
 
-it('declares the exact completed hook key only once in protocol 0.1',()=>{
+it('declares the exact completed hook key only once in protocol 0.2',()=>{
   const parse=(...hooks:string[])=>parseManifest({...base,runtime:{entry:'quickjs',path:'runtime/main.js',hooks}});
   expect(parse('run.completed').runtime?.hooks).toEqual(['run.completed']);
   for(const key of ['run/completed','RunCompleted','run.completed\n'])expect(()=>parse(key)).toThrow();
@@ -32,7 +32,7 @@ it('declares the exact completed hook key only once in protocol 0.1',()=>{
 
 it('enforces the protocol type, SemVer identifiers, host boundaries and precedence without rounding',()=>{
   const valid={...base,settings:'components/Settings.tsx'};
-  for(const specVersion of [8,'8',0.1,'0.2',null])expect(()=>parseManifest({...valid,specVersion})).toThrow();
+  for(const specVersion of [8,'8',0.2,'0.1',null])expect(()=>parseManifest({...valid,specVersion})).toThrow();
   for(const value of ['v1.2.0','1.0','01.0.0','1.0.0-01','1.0.0+.','1.0.0-x..y','1.0.0-β']){
     expect(()=>parseManifest({...valid,version:value})).toThrow();
     expect(()=>parseManifest({...valid,minHostVersion:value})).toThrow();
@@ -47,4 +47,17 @@ it('enforces the protocol type, SemVer identifiers, host boundaries and preceden
     if(i)expect(compareVersion(v,versions[i-1]!)).toBeGreaterThan(0);
   }
   expect(compareVersion('1.0.0+build.01','1.0.0+2')).toBe(0);
+});
+
+it('requires nonempty independent runtime capabilities and validates every package agent',()=>{
+  const entry={entry:'quickjs',path:'runtime/main.js'};
+  const agent={id:'story',path:'agents/story.json'};
+  const runtime={...entry,variables:['day'],dynamicContext:true};
+  expect(parseManifest({...base,runtime,agents:[agent]}).runtime).toEqual(runtime);
+  for(const invalid of [{},{provider:{variables:['day']}},{context:true},{variables:[]},{dynamicContext:false},
+    {tools:[]},{hooks:[]},{variables:['day','day']},{variables:['constructor']}])
+    expect(()=>parseManifest({...base,runtime:{...entry,...invalid}})).toThrow();
+  for(const invalid of [{agent},{agent,agents:[agent]},{agents:[]},{agents:[agent,agent]},
+    ...[{visibility:'public'},{id:'x#story'},{install:1},{path:'../a.json'},{path:'agents/../../a.json'}].map(x=>({agents:[{...agent,...x}]}))])
+    expect(()=>parseManifest({...base,runtime,...invalid})).toThrow();
 });

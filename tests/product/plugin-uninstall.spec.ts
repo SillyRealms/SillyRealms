@@ -17,21 +17,21 @@ async function checkAlignment(box:Locator){
 }
 
 it('confirms removal, warns before reusing data, and refuses to act on a replaced installation',async()=>{
-  const {page,call,webOrigin,requests,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,call,webOrigin,requests,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await page.setViewportSize({width:1280,height:850});
   const zip=await pack();
   const path='/plugins/'+manifest.id;
   const key={scope:'settings',scopeId:'',key:'theme'};
   await installZip(call,zip);
   await call(path+'/data/set','POST',{...key,value:'private theme'});
-  await page.goto(webOrigin+'/#/plugins/sillyrealms/world');
+  await page.goto(webOrigin+'/#/plugins');
   const open=page.getByRole('button',{name:'卸载插件',exact:true});
   const dialog=page.getByRole('dialog');
   const confirm=dialog.getByRole('button',{name:'确认卸载'});
   const checkbox=dialog.getByRole('checkbox',{name:'同时删除插件设置及私有数据'});
   const entry=page.locator('[data-plugin-list]').getByText(manifest.id,{exact:true});
   await entry.waitFor();
-  expect(await open.count()).toBe(0);
+  expect(await open.count()).toBe(1);
   await entry.click();
   await open.click();
   await dialog.getByText('卸载插件「Demo」？').waitFor();
@@ -68,18 +68,22 @@ it('confirms removal, warns before reusing data, and refuses to act on a replace
     await page.setViewportSize({width,height:850});
     const offsets=await dialog.locator('dt').evaluateAll(labels=>labels.map(label=>
       Math.abs(label.getBoundingClientRect().top-label.nextElementSibling!.getBoundingClientRect().top)));
-    expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','能力','安装或更新预设']);
+    expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','插件能力','安装或更新Agent']);
     expect(await dialog.locator('dd').first().textContent()).toBe('v2.1.0');
     expect(await dialog.innerText()).not.toContain('v'+manifest.version);
     expect(await dialog.locator('strong + [data-source=local]').count()).toBe(1);
     expect(await dialog.locator('dd [data-kind]').evaluateAll(tags=>tags.map(tag=>tag.getAttribute('data-kind'))))
-      .toEqual(['variables','context','tool','hook','component','preset','settings']);
+      .toEqual(['variables','context','tool','hook','component','agent','settings']);
     expect(Math.max(...offsets)).toBeLessThan(1);
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     if(width===375&&process.env.SR_UNINSTALL_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_UNINSTALL_SHOTS+'/retained-mobile.png'});
   }
   await dialog.getByRole('button',{name:'确认安装'}).click();
   await open.waitFor();
+  const enabled=page.locator('#plugin-enabled');
+  expect(await enabled.isChecked()).toBe(false);
+  await enabled.click();
+  await expect.poll(()=>enabled.isChecked()).toBe(true);
   expect(await call(path+'/data/get','POST',key)).toMatchObject({value:'private theme'});
   expect(errors).toEqual([]);
 },30000);
@@ -88,7 +92,7 @@ it.each([
   {locale:'en',width:390,theme:'neutral-gray',button:'Uninstall plugin',confirm:'Uninstall',warning:'Deleted data cannot be recovered.'},
   {locale:'ja',width:340,theme:'warm-white',button:'プラグインをアンインストール',confirm:'アンインストール',warning:'削除したデータは復元できません。'},
 ])('deletes private data from a disabled plugin only after opt-in at $width px',async({locale,width,theme,button,confirm,warning})=>{
-  const {page,call,webOrigin,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page,call,webOrigin,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   const zip=await pack({...manifest,name:'Memory'.repeat(15)});
   const path='/plugins/'+manifest.id;
   await installZip(call,zip);

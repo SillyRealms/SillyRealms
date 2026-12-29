@@ -37,7 +37,7 @@ export function PayloadDialog({trace,id,selected,current,close,revision,budget}:
     </div>
     <div className={css.identifier}>{new Date(node.startedAt).toISOString()} → {node.endedAt?new Date(node.endedAt).toISOString():'…'}</div>
     <div className={css.identifier}>nodeId · {nodeId}</div>
-    {node.meta.participant&&<div>{node.meta.name} · {node.meta.participant.id} · {node.meta.participant.version}</div>}
+    {node.meta.participant&&<div>{node.meta.name} · {node.meta.participant.providerId} · {node.meta.participant.version}</div>}
     <nav className={css.tabs}>
       {tabs.map(part=><Button variant="tab" aria-current={key===part?'page':undefined} key={part} onClick={()=>change(part)}>
         {model&&part==='input'?t('消息与工具','Messages & tools','メッセージとツール'):parts[part]??part}

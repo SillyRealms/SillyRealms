@@ -8,29 +8,29 @@ import {commandPack} from '../fixtures/plugins/command.js';
 import {installZip,storyPack,storyId,pack} from '../fixtures/plugins/index.js';
 
 it.each([
-  ['zh-CN','会话面板','观测','世界引擎'],
-  ['en','Session panel','Observations','World Engine'],
-  ['ja','セッションパネル','観測','ワールドエンジン'],
-])('identifies the built-in world handler by its localized name and stable ID in %s',async(locale,panelName,tab,name)=>{
+  ['zh-CN','会话面板','观测'],
+  ['en','Session panel','Observations'],
+  ['ja','セッションパネル','観測'],
+])('does not fabricate world completion notifications in %s',async(locale,panelName,tab)=>{
   const {page,setup,call,webOrigin,errors}=await browser(['ok']);
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
-  await call(runs,'POST',{input:'开门'},{'X-SR-Trace':'1'});
+  await call(runs,'POST',{agentId:'narrative',input:'开门'},{'X-SR-Trace':'1'});
   await page.goto(webOrigin+'/?sessionId='+sessionId);
   await page.getByRole('button',{name:panelName,exact:true}).click();
   await page.getByRole('tab',{name:tab,exact:true}).click();
   await page.locator('#session-observe').click();
   const record=page.locator('#session-panel article').first();
   await record.getByRole('button').first().click();
-  await record.getByRole('button',{name:/run\.completed/}).click();
-  await record.getByText(name+'(sillyrealms/world)',{exact:true}).waitFor();
+  expect(await record.getByRole('button',{name:/run\.completed/}).count()).toBe(0);
+  expect(await record.innerText()).not.toContain('sillyrealms/world');
   expect(errors).toEqual([]);
 },20000);
 
 it('keeps JSON roots expanded while nested values can be folded',async()=>{
   const {page,setup,call,enter,errors}=await browser(['ok']);
   const {sessionId,runs}=await setup();
-  await call(runs,'POST',{input:'查看正文'},{'X-SR-Trace':'1'});
+  await call(runs,'POST',{agentId:'narrative',input:'查看正文'},{'X-SR-Trace':'1'});
   await enter(sessionId);
   await page.getByRole('button',{name:'会话面板',exact:true}).click();
   await page.getByRole('tab',{name:'观测'}).click();
@@ -55,17 +55,17 @@ it('keeps JSON roots expanded while nested values can be folded',async()=>{
 },25000);
 
 it('shows partial failure and loads the failed plugin exception only on demand',async()=>{
-  const {page,webOrigin,enter,call,requests,errors}=await browser(['ok','unchanged'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,webOrigin,enter,call,requests,errors}=await browser(['ok'],resolve('apps/server/dist/bootstrap'));
   await call('/worlds/import','POST',await bundle('inn'));
   await call('/api-model-configs','POST',textConfig);
-  const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
+  const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   const runs='/sessions/'+sessionId+'/threads/main/runs';
   for(const [name,body] of [['Broken',"throw Error('目标不存在 token=private-hook-value')"],['Peer','return {deny:true}']] as const){
-    const meta={specVersion:"0.1",id:'test/'+name.toLowerCase(),name,version:'1.0.0',
+    const meta={specVersion:"0.2",id:'test/'+name.toLowerCase(),name,version:'1.0.0',
       runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['Stop']}};
     await installZip(call,await pack(meta,'({hooks:{async Stop(){'+body+'}}})'));
   }
-  expect((await call(runs,'POST',{input:'test'},{'X-SR-Trace':'1'})).status).toBe('completed');
+  expect((await call(runs,'POST',{agentId:'narrative',input:'test'},{'X-SR-Trace':'1'})).status).toBe('completed');
   await page.goto(webOrigin);
   const reads=()=>requests.filter(r=>r.path.includes('part=error')).length;
   for(const [id,width] of [['warm-white',1360],['neutral-gray',390]] as const){
@@ -144,13 +144,15 @@ async function checkSummary(header:Locator){
 }
 
 it('observes platform and plugin calls, restores the switch and resets page-local details',async()=>{
-  const {page,frame,enter,call,requests,errors}=await browser(['ok','unicode','unchanged','ok','unchanged','ok','unchanged'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,enter,call,requests,errors}=await browser(['ok','unicode','ok','ok'],resolve('apps/server/dist/bootstrap'));
   await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width:1360,height:860});
   await installZip(call,await commandPack());
+  await installZip(call,await pack({specVersion:'0.2',id:'demo/watch',version:'1.0.0',name:'Watch',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['PreModelRequest']}},'({hooks:{PreModelRequest(){}}})'));
 
   await call('/api-model-configs','POST',textConfig);
-  const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
+  const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   if(process.env.SR_TRACE_THEME)await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),process.env.SR_TRACE_THEME);
   await enter(sessionId);
   const toggle=page.getByRole('button',{name:'会话面板',exact:true});
@@ -171,7 +173,6 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   const initial=reads().length;
   await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(shippedCommandCount+1));
   await draft.fill('/probe');await draft.press('Control+Enter');
-  await frame.getByRole('tab',{name:'临时指令',exact:true}).click();
   await frame.getByText('结果 Okay',{exact:false}).first().waitFor();
   await expect.poll(async()=>(await call('/sessions/'+sessionId+'/traces')).items.length).toBe(1);
   expect(reads()).toHaveLength(initial);
@@ -182,13 +183,13 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   expect(await mode.innerText()).toBe('execute');
   expect(await header.innerText()).not.toContain('临时指令');
   await draft.fill('准备营业');await draft.press('Control+Enter');
-  await expect.poll(()=>categories.allTextContents()).toEqual(['平台输入 1','临时指令 1','世界组件 1']);
+  await expect.poll(()=>categories.allTextContents()).toEqual(['平台输入 1','临时指令 1']);
   await expect.poll(()=>mode.innerText()).toBe('run');
   expect(await rows.count()).toBe(1);
   await draft.fill('继续营业');await draft.press('Control+Enter');
   await expect.poll(()=>rows.count()).toBe(2);
   await expect.poll(()=>rows.first().innerText()).toContain('完成');
-  await expect.poll(()=>categories.allTextContents()).toEqual(['平台输入 2','临时指令 1','世界组件 2']);
+  await expect.poll(()=>categories.allTextContents()).toEqual(['平台输入 2','临时指令 1']);
   expect(await categories.first().getAttribute('aria-pressed')).toBe('true');
   expect(reads().filter(r=>r.path.includes('/traces?')).every(r=>r.path.includes('source='))).toBe(true);
   const tags=rows.first().locator('[data-tag]');
@@ -273,10 +274,7 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   expect(await mode.innerText()).toBe('execute');
   expect(await header.innerText()).not.toContain('临时指令');
   await checkSummary(header);
-  await categories.filter({hasText:/^世界组件 2/}).click();
-  await expect.poll(()=>rows.count()).toBe(2);
-  expect(await header.innerText()).not.toContain('世界组件');
-  await checkSummary(header);
+  expect(await categories.filter({hasText:/^世界组件/}).count()).toBe(0);
   for(const locale of ['en','ja']){
     await call('/app-settings','PATCH',{locale});
     await page.reload();
@@ -292,7 +290,7 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
 },40000);
 
 it('restores observation before the first request after restart and never restores old traces',async()=>{
-  const {page,frame,enter,setup,call,restart,requests,errors}=await browser(['ok','ok'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,enter,setup,call,restart,requests,errors}=await browser(['ok','ok'],resolve('apps/server/dist/bootstrap'));
   const {sessionId,session,runs}=await setup();
   const other=await call('/world-sessions','POST',choice);
   const gate=page.getByRole('switch',{name:'观测模式'});
@@ -308,7 +306,7 @@ it('restores observation before the first request after restart and never restor
   expect(await gate.getAttribute('aria-checked')).toBe('false');
   await gate.click();
   await expect.poll(()=>gate.getAttribute('aria-checked')).toBe('true');
-  await call(runs,'POST',{input:'重启前'},{'X-SR-Trace':'1'});
+  await call(runs,'POST',{agentId:'narrative',input:'重启前'},{'X-SR-Trace':'1'});
   await expect.poll(async()=>(await call(session+'/traces')).items.length).toBe(1);
   await enter(other.sessionId);
   await openPanel();
@@ -332,7 +330,7 @@ it('restores observation before the first request after restart and never restor
 },30000);
 
 async function observePlugin(answers:Parameters<typeof browser>[0]){
-  const {setup,call,enter,page,requests,errors}=await browser(answers,true,resolve('apps/server/dist/bootstrap'));
+  const {setup,call,enter,page,requests,errors}=await browser(answers,resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await installZip(call,await storyPack("await ctx.agent.complete({instruction:'inspect quest'})"));
   const {runId}=await call(runs,'POST',{agentId:storyId,input:'go'},{'X-SR-Trace':'1'});

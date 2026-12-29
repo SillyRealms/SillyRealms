@@ -70,18 +70,48 @@ const bootstrap=`((rpc,finish,exception,fail)=>{
     }
     return x;
   }
+  // Avoid getters or toJSON hiding a non-JSON value at the worker boundary.
+  function property(x,key){
+    const descriptor=Object.getOwnPropertyDescriptor(x,key);
+    if(typeof key!=='string'||!descriptor?.enumerable||!('value' in descriptor))throw Error();
+    return descriptor.value;
+  }
+  function validateVariables(x,seen=new Set()){
+    if(x===null||typeof x!=='object')return jsonValue('',x);
+    if(seen.has(x))throw Error();
+    seen.add(x);
+    const array=Array.isArray(x);
+    if(!array&&![Object.prototype,null].includes(Object.getPrototypeOf(x)))throw Error();
+    const keys=Reflect.ownKeys(x);
+    if(array&&keys.length!==x.length+1)throw Error();
+    for(const key of keys){
+      if(array&&key==='length')continue;
+      if(array&&!/^(0|[1-9][0-9]*)$/.test(key)||['constructor','prototype','__proto__'].includes(key))throw Error();
+      validateVariables(property(x,key),seen);
+    }
+    seen.delete(x);
+  }
   function methods(x){
-    return Object.keys(x).map(key=>{
-      if(typeof x[key]!=='function')throw Error();
+    return Reflect.ownKeys(x).map(key=>{
+      if(typeof property(x,key)!=='function')throw Error();
       return key;
     });
   }
   function inspect(entry){
-    if(!entry||typeof entry!=='object'||Array.isArray(entry)||Object.keys(entry).some(k=>!['provider','hooks'].includes(k)))throw Error();
-    for(const x of [entry.provider,entry.hooks,entry.provider?.tools])
-      if(x!==undefined&&(!x||typeof x!=='object'||Array.isArray(x)))throw Error();
-    const {tools,...capabilities}=entry.provider??{};
-    return {provider:methods(capabilities),tools:methods(tools??{}),hooks:methods(entry.hooks??{})};
+    if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error();
+    const declared={};
+    for(const key of Reflect.ownKeys(entry)){
+      if(!['variables','dynamicContext','tools','hooks'].includes(key))throw Error();
+      const value=property(entry,key);
+      if(key==='tools'||key==='hooks'){
+        if(!value||typeof value!=='object'||Array.isArray(value)||!Object.keys(value).length)throw Error();
+        declared[key]=methods(value);
+      }else{
+        if(typeof value!=='function')throw Error();
+        declared[key]=true;
+      }
+    }
+    return declared;
   }
   async function start(entry,input){
     const {path,args,context,methods,strictPortArgs,errorLimits}=parse(input);
@@ -100,6 +130,7 @@ const bootstrap=`((rpc,finish,exception,fail)=>{
     try {value=await handler(...freeze(args),freeze(ctx));}
     catch(error){return errorLimits?report(error,errorLimits):fail();}
     if(pending.size)throw Error();
+    if(path[0]==='variables')validateVariables(value);
     finish(stringify(path[0]==='hooks'?null:value??null));
   }
   return (entry,json)=>{

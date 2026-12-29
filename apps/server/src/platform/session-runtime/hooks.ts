@@ -2,10 +2,10 @@ import type {Target} from '@sillyrealms/contracts/session';
 import {scheduler} from '../skills/index.js';
 import type {Observation,Participant} from '@sillyrealms/contracts/observation';
 import type {deletionTasks} from './run-deleted.js';
-import type {DeletedHook,HookInputs,LifecycleHooks,Source} from './extension.js';
+import type {Attachment,CreateInstances,HookInputs,LifecycleHooks} from './extension.js';
 import type {WriteLease} from '../threads/index.js';
 import type {ExecutionHooks} from '../agent/hooks.js';
-import {bindHookEvents,type PublishProvider} from './provider-events.js';
+import {bindHookEvents,type PublishProvider} from './plugin-events.js';
 
 export function snapshot<T>(input:T):T {
   function deep(v:unknown) {
@@ -40,83 +40,30 @@ export function observeHook(trace:Observation|undefined,name:string,input:object
     dispatched(){dispatching=false;finish();},
   };
 }
-export function registry(publish?:PublishProvider,drain?:(signal:AbortSignal)=>Promise<void>) {
-  type Instance=Extension & {id:string;tools:ReadonlySet<string>;abort:AbortController;users:number;idle?:()=>void};
-  const entries=new Map<string,Instance>();
-  const live=new Set<Instance>();
-  const deletions=new Set<Instance>();
+export function registry(createInstances:CreateInstances,publish?:PublishProvider,drain?:(signal:AbortSignal)=>Promise<void>) {
+  const instances=createInstances(drain);
+  const {prepareRegistration,deletions}=instances;
   function notifyDeleted(input:HookInputs['run.deleted'],dispatch:ReturnType<typeof deletionTasks>['dispatch']){
     for(const instance of deletions){
-      try{dispatch(instance.id,instance.abort.signal,instance.deleted!,input);}
+      try{if(instance.source?.snapshot&&!instance.source.snapshot().hooks.includes('run.deleted'))continue;dispatch(instance.id,instance.abort.signal,instance.deleted!,input);}
       catch{console.error({code:'HOOK_UNAVAILABLE',id:instance.id,name:'run.deleted'});}
     }
   }
-  function release(instance:Instance){
-    if(--instance.users===0)instance.idle?.();
-  }
-  async function retire(instance:Instance){
-    if(instance.users)await new Promise<void>(resolve=>{instance.idle=resolve;});
-    await drain?.(instance.abort.signal);
-    instance.abort.abort();
-    live.delete(instance);
-  }
-  type Extension={source?:Source;participant?:Participant;hooks?:LifecycleHooks;deleted?:DeletedHook};
-  function prepareRegistration(id:string,extension:Extension,replacing:boolean){
-    const tools=new Set(extension.source?.tools.map(t=>t.name));
-    if(!id||id.trim()!==id||['platform','__proto__','constructor','prototype'].includes(id)||entries.has(id)!==replacing||
-      extension.source && (extension.source.id!==id || tools.size!==extension.source.tools.length))
-      throw Error('INVALID_EXTENSION');
-    const instance:Instance={...extension,id,tools,abort:new AbortController(),users:0};
-    return ()=>{
-      const previous=entries.get(id);
-      entries.set(id,instance);
-      live.add(instance);
-      if(previous){deletions.delete(previous);void retire(previous);}
-      if(instance.deleted)deletions.add(instance);
-      return async()=>{
-        if(entries.get(id)!==instance)return;
-        entries.delete(id);
-        deletions.delete(instance);
-        await retire(instance);
-      };
-    };
-  }
-  // Retired registrations can still hold tasks after a disable or replacement.
-  function inUse(id:string,hasBackground:(signal:AbortSignal)=>boolean){
-    for(const instance of live){
-      if(instance.id===id&&(instance.users>0||hasBackground(instance.abort.signal)))return true;
-    }
-    return false;
-  }
-  function acquire(ids:readonly string[],target?:Target) {
-    const bound=new Map<string,Instance>();
-    const subscribers=new Map<string,[string,Instance][]>();
-    for(const id of new Set(ids)){
-      const instance=entries.get(id);
-      if(!instance)continue;
-      try{if(target&&instance.source&&!instance.source.available(target))continue;}
-      catch{console.error({code:'SOURCE_FAILED',phase:'available',id});continue;}
-      instance.users++;
-      bound.set(id,instance);
-      for(const key of Object.keys(instance.hooks??{})){
-        const list=subscribers.get(key)??[];
-        list.push([id,instance]);
-        subscribers.set(key,list);
-      }
-    }
+  function acquire(ids:readonly string[],target?:Pick<Target,'sessionId'>,mode?:'run'|'execute'){
+    const {subscribers,...lease}=instances.acquire(ids,target?mode:undefined);
     function dispatch<K extends keyof LifecycleHooks>(name:K,input:HookInputs[K],trace?:Observation,data?:WriteLease['hookData']) {
       const observation=observeHook(trace,name,input);
       for(const [id,instance] of subscribers.get(name)??[]) {
         const fn=instance.hooks?.[name];
         if(!fn||instance.abort.signal.aborted) continue;
-        const {child,end}=observation.begin(instance.participant??{id,name:id});
+        const {child,end}=observation.begin(instance.participant??{providerType:'plugin',providerId:id,name:id});
         const lifetime=new AbortController();
         const signal=AbortSignal.any([instance.abort.signal,lifetime.signal]);
         const bound=bindHookEvents(id,input,signal,publish,child);
-        instance.users++;
+        const release=instance.retain();
         const close=()=>{
           if(lifetime.signal.aborted)return;
-          lifetime.abort();bound?.close();release(instance);
+          lifetime.abort();bound?.close();release();
         };
         const fail=(error:unknown)=>{
           close();
@@ -138,19 +85,10 @@ export function registry(publish?:PublishProvider,drain?:(signal:AbortSignal)=>P
       }
       observation.dispatched();
     }
-    return {bound,dispatch,release(){
-      for(const instance of bound.values())release(instance);
-      subscribers.clear();
-      bound.clear();
-    }};
+    return {...lease,dispatch};
   }
-  const register=(id:string,extension:Extension)=>prepareRegistration(id,extension,false)();
-  function close(){
-    for(const instance of live)instance.abort.abort();
-    entries.clear();
-    deletions.clear();
-  }
-  return {schedule:scheduler(),notifyDeleted,register,prepareRegistration,acquire,inUse,close,lookup:(id:string)=>entries.get(id),sources:()=>[...entries.values()].flatMap(e=>e.source??[])};
+  const register=(id:string,extension:Attachment)=>prepareRegistration(id,extension,false)();
+  return {...instances,schedule:scheduler(),notifyDeleted,register,acquire};
 }
 export type Registry=ReturnType<typeof registry>;
 export type Identity={executionId:string;agentId:string;threadId:string;sessionId:string};

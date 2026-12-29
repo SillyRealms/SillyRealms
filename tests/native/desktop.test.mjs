@@ -51,9 +51,15 @@ test('desktop starts without project data, mounts the stage and releases both po
       assert.equal(await page.locator('#sr-sidebar header [data-sidebar-toggle]').count(),1);
       await toggle.click();
       await page.waitForFunction(()=>document.querySelector('[data-page-header]')?.getBoundingClientRect().left===0);
+      // The grid and the title inset animate independently. Wait for both
+      // transitions before measuring clearance from the macOS window controls.
+      await page.locator('[data-page-header]').evaluate(async header=>{
+        const layout=header.closest('[data-desktop]');
+        await Promise.all([layout,header].flatMap(el=>el.getAnimations().map(a=>a.finished)));
+      });
       const button=await toggle.boundingBox();
       assert.ok(button && button.y>=0 && button.y+button.height<=52);
-      if(process.platform==='darwin') assert.ok(button.x>=84);
+      if(process.platform==='darwin') assert.ok(button.x>=84,'Window toggle x = '+button.x);
       assert.equal(await toggle.getAttribute('aria-expanded'),'false');
       await toggle.click();
       await page.waitForSelector('#sr-sidebar header [data-sidebar-toggle]');
@@ -84,9 +90,11 @@ test('desktop starts without project data, mounts the stage and releases both po
       const {data:{installId}}=await preview.json();
       const response=await fetch('/api/v1/plugins/install',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({installId})});
       if(!response.ok)throw Error('install '+response.status);
-      return (await (await fetch('/api/v1/agent-definitions/extensions')).json()).data.providers;
+      return (await (await fetch('/api/v1/plugins')).json()).data.items;
     },Array.from(await demo()));
-    assert.deepEqual(installed.find(p=>p.id==='studio/shop').skills.map(s=>s.name),['menu-pricing','receipt']);
+    const plugin=installed.find(p=>p.id==='studio/shop');
+    assert.equal(plugin.enabled,false);
+    assert.deepEqual(plugin.skills.map(s=>s.name),['menu-pricing','receipt']);
     assert.equal(await app.evaluate(({BrowserWindow})=>{
       const web=BrowserWindow.getAllWindows()[0].webContents;
       return web.session.getPermissionCheckHandler?.()??web.getLastWebPreferences().sandbox;

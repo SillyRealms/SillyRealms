@@ -10,15 +10,16 @@ const bootstrap = `
   const __interpolate = fn => {
     try { return fn(); } catch(e) { if (!(e instanceof MissingVariable)) throw e; }
   };
-  const __read = (keys, guarded, line, column) => {
-    let value=providers, path='providers', missingAt;
+  const __read = (root, keys, guarded, line, column) => {
+    let value=__data[root], path=root, missingAt=value===undefined?root:undefined;
     for (const key of keys) {
-      if (guarded && value==null) return undefined;
+      if (guarded && value==null) break;
       const k=typeof key==='function'?key():key;
       path+=typeof k==='number'?'['+k+']':/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)?'.'+k:'['+JSON.stringify(k)+']';
       value=value?.[k];
       if(value===undefined) missingAt??=path;
     }
+    if(typeof __readTrace==='function') __readTrace(path,line,column);
     if(missingAt && !guarded) {
       __report(path,missingAt,line,column);
       throw new MissingVariable('TEMPLATE_MISSING');
@@ -75,7 +76,7 @@ function installYaml(vm) {
   })(__dumpJson, JSON.stringify)`, 'EJS').dispose();
 }
 
-function renderJob({ nodes, data, bodies, scope }, issues) {
+function renderJob({ nodes, data, bodies, scope }, issues, reads) {
   let top;
   const deadline = Date.now() + 1500;
   let total = 0;
@@ -102,6 +103,13 @@ function renderJob({ nodes, data, bodies, scope }, issues) {
           variable:vm.getString(path),missingAt:vm.getString(at),line:vm.getNumber(line),column:vm.getNumber(column)});
       });
       try { vm.setProp(vm.global,'__report',report); } finally { report.dispose(); }
+      if (reads) {
+        const trace = vm.newFunction('readTrace',(path,line,column)=>{
+          if(reads.length<1024) reads.push({nodeId:top??segment,...(top && segment!==top?{bodyId:segment}:{}),
+            variable:vm.getString(path).slice(0,512),line:vm.getNumber(line),column:vm.getNumber(column)});
+        });
+        try { vm.setProp(vm.global,'__readTrace',trace); } finally { trace.dispose(); }
+      }
       evaluate(vm, bootstrap, 'EJS').dispose();
       // Install variables as JSON properties, never interpolate provider keys into code.
       const variables = vm.newString(JSON.stringify(data));
@@ -109,6 +117,7 @@ function renderJob({ nodes, data, bodies, scope }, issues) {
       evaluate(vm, `const __data = JSON.parse(__variables);
         delete globalThis.__variables;
         for (const [key, value] of Object.entries(__data)) {
+          if (key==='variables'||key==='world') continue;
           if (key in globalThis) throw Error('Reserved template key');
           Object.defineProperty(globalThis, key, {value});
         }
@@ -177,7 +186,7 @@ function renderJob({ nodes, data, bodies, scope }, issues) {
   return render(nodes);
 }
 parentPort.on('message', job => {
-  const issues=[];
-  try { parentPort.postMessage({ output: renderJob(job,issues), issues }); }
-  catch (error) { parentPort.postMessage({ error: String(error.message).slice(0, 1000) }); }
+  const issues=[], reads=job.observe?[]:undefined;
+  try { parentPort.postMessage({ output: renderJob(job,issues,reads), issues, reads }); }
+  catch (error) { parentPort.postMessage({ issues, reads, error: String(error.message).slice(0, 1000) }); }
 });

@@ -26,11 +26,10 @@ const life=new AbortController();
 installTooltips(life.signal);
 const channel=connect(receive);
 let starting:Promise<void>|undefined;
-let storyExpansion:Extract<Boot,{kind:'session'}>['storyExpansion'];
 let layouts:SidebarLayout[]=[],storyAfterSelection='',storyRunAsideSelection='';
 let app:State|undefined;
 window.addEventListener('pagehide',()=>{root.unmount();life.abort();},{once:true});
-const owner={providerId:'platform',scope:'platform',ownerId:'',ownerKind:'platform' as const,signal:life.signal};
+const owner={providerType:'platform' as const,providerId:'' as const,scope:'platform',signal:life.signal};
 async function render(stage:StageUpdate,store:State){
   const {runtime}=store;
   runtime.mount=item=><Dynamic {...item}/>;
@@ -40,7 +39,7 @@ async function render(stage:StageUpdate,store:State){
   flushSync(()=>{
     store.update(stage);
     root.render(<RuntimeContext.Provider value={runtime}><OwnerContext.Provider value={owner}>
-      <Layout storyExpansion={storyExpansion} layouts={layouts} storyAfterSelection={storyAfterSelection} storyRunAsideSelection={storyRunAsideSelection} state={store} stage={stage} send={channel.send}/>
+      <Layout storyExpansion={stage.view.runtimeConfig} layouts={layouts} storyAfterSelection={storyAfterSelection} storyRunAsideSelection={storyRunAsideSelection} state={store} stage={stage} send={channel.send}/>
     </OwnerContext.Provider></RuntimeContext.Provider>);
   });
 }
@@ -62,7 +61,6 @@ async function start(boot:Boot){
       if(event.key==='Escape'&&!event.defaultPrevented&&!event.isComposing&&!document.querySelector('dialog[open]'))
         channel.send({type:'stage.escape'});
     },{signal:life.signal});
-    storyExpansion=boot.storyExpansion;
     layouts=boot.layouts;
     storyAfterSelection=boot.storyAfterSelection??'';
     storyRunAsideSelection=boot.storyRunAsideSelection??'';
@@ -73,7 +71,7 @@ async function start(boot:Boot){
     size.observe(content);
     life.signal.addEventListener('abort',()=>size.disconnect(),{once:true});
     const find=await load.batch(boot.files,()=>boot.catalog??boot.files);
-    const loaded=find(boot.files[0]!.providerId,boot.entry);
+    const loaded=find(boot.files[0]!,boot.entry);
     if(!loaded)throw Error('COMPONENT_NOT_FOUND');
     root.render(<RuntimeContext.Provider value={store.runtime}><Boundary fallback={<p>组件渲染失败</p>}>
       <Bound loaded={loaded}/></Boundary></RuntimeContext.Provider>);
@@ -87,7 +85,7 @@ async function receive(msg:FrameReply){
   }
   await starting;
   if(!app||life.signal.aborted)return;
-  if(msg.type==='ui.locate'||msg.type==='ui.retry')controls.receive(msg);
+  if(msg.type==='ui.locate'||msg.type==='ui.retry'||msg.type==='ui.story.restore')controls.receive(msg);
   if(msg.type==='notification')app.notify({provider:msg.provider,event:msg.event,data:msg.data});
   if(msg.type==='disconnected'){
     app.disconnect();

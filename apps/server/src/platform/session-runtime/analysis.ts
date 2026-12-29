@@ -47,9 +47,8 @@ export function analysis(source:CompletionSource,input:RunCompletedInput,narrati
         if(!narrative)throw Error('MODEL_UNAVAILABLE');
         const {messages,model,tools,options,limit}=narrative;
         const {instruction}=parsed.data;
-        const kind=source.kind;
         const invoke=entry(span?capture:undefined,span?{parentRunId:input.runId,parentNodeId:span.nodeId}:undefined);
-        const task=invoke('complete',input.sessionId,()=>({...source.participant,kind,id:kind+':'+source.id}),
+        const task=invoke('complete',input.sessionId,()=>source.participant,
           {instruction},signal,async({executionId,observer,initial})=>{
             if(observer)span?.link?.(executionId);
             observer?.update({threadId:input.threadId,agentId:input.agentId,modelId:model.id});

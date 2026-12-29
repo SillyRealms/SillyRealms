@@ -5,11 +5,19 @@ import {z} from 'zod';
 import {validatePackagePath} from '../../infra/files/package-path.js';
 import {pluginComponents} from '@sillyrealms/ui-compiler/allowed';
 import {readdir,lstat} from 'node:fs/promises';
-import {parsePreset,type CatalogInfo,type Preset} from '../presets/index.js';
+import {parsePreset,type Preset} from '../agent-definitions/index.js';
 import {discover,type Skill,type View} from '../skills/index.js';
 import {parseManifest} from './manifest.js';
+import type {PluginTranslations,ToolDeclaration,PluginSource,HookName} from '@sillyrealms/contracts/plugin';
 import type {ComponentDeclaration} from '@sillyrealms/contracts/stage';
 
+export type CatalogInfo=Readonly<{
+  id:string;title:string;author?:string;translations?:PluginTranslations;
+  variables:readonly string[];dynamicContext:boolean;hooks:readonly HookName[];
+  tools:readonly ToolDeclaration[];
+  skills:readonly {name:string;description:string;disableModelInvocation:boolean;revision:string}[];
+}>;
+export type CatalogEntry=CatalogInfo & {source:PluginSource;enabled:boolean;failed?:boolean};
 export async function preparePackage(root:string,signal:AbortSignal){
   const opened=openPackage(root);
   const {manifest,view}=opened;
@@ -56,13 +64,14 @@ function openPackage(root:string){
 }
 export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
   const {view,read,locate,manifest}=opened;
-  if(!manifest.settings&&!manifest.runtime&&!manifest.agent&&!manifest.ui&&!skills.length)throw Error('INVALID_REQUEST');
-  const provider=manifest.runtime?.provider;
+  if(!manifest.settings&&!manifest.runtime&&!manifest.agents&&!manifest.ui&&!skills.length)throw Error('INVALID_REQUEST');
+  const runtime=manifest.runtime;
   const translations=Object.fromEntries(Object.entries(manifest.locales??{}).map(([lang,path])=>[lang,
-    z.object({name:z.string().trim().min(1).optional(),description:z.string().optional()}).parse(JSON.parse(read(path)))]));
+    z.object({name:z.string().trim().min(1).optional(),description:z.string().optional(),
+      tools:z.record(z.string(),z.strictObject({title:z.string(),description:z.string()})).optional()}).parse(JSON.parse(read(path)))]));
   const catalogInfo:CatalogInfo={id:manifest.id,title:manifest.name,...manifest.locales&&{translations},...manifest.author&&{author:manifest.author},
-    variables:provider?.variables??[],context:!!provider?.context,hooks:manifest.runtime?.hooks??[],
-    tools:provider?.tools??[],skills:skills.map(({name,description,disableModelInvocation,revision})=>({name,description,disableModelInvocation,revision}))};
+    variables:runtime?.variables??[],dynamicContext:!!runtime?.dynamicContext,hooks:manifest.runtime?.hooks??[],
+    tools:runtime?.tools??[],skills:skills.map(({name,description,disableModelInvocation,revision})=>({name,description,disableModelInvocation,revision}))};
   if(manifest.icon)locate(manifest.icon);
   const catalog=new Map(manifest.ui?.components?.map(c=>[c.id,c.path]));
   function source(path:string){
@@ -90,16 +99,19 @@ export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
     }
   }
   const script=manifest.runtime?read(manifest.runtime.path):null;
-  let preset:Preset|undefined;
-  if(manifest.agent){
-    const raw=parsePreset(JSON.parse(read(manifest.agent.path)));
-    if(raw.id!==manifest.agent.id)throw Error('PRESET_ID_MISMATCH');
-    preset=parsePreset({...raw,id:'plugin:'+manifest.id+'#'+raw.id});
+  const agents=new Map<string,Preset>();
+  const presets:Preset[]=[];
+  for(const agent of manifest.agents??[]){
+    const raw=parsePreset(JSON.parse(read(agent.path)));
+    if(raw.id!==agent.id)throw Error('PRESET_ID_MISMATCH');
+    const id=manifest.id+'#'+raw.id;
+    agents.set(raw.id,Object.freeze({...raw,id}));
+    if(agent.install)presets.push({...raw,id:'plugin:'+id});
   }
   function asset(relative:string){
     if(relative!==manifest.icon)validatePackagePath(relative,'assets');
     return locate(relative);
   }
-  return {assets:opened.assets,relocate:opened.relocate,manifest,skills,view,catalogInfo,script,preset,translations,setting,components,asset};
+  return {assets:opened.assets,relocate:opened.relocate,manifest,skills,view,catalogInfo,script,presets,agents,translations,setting,components,asset};
 }
 export type Package=ReturnType<typeof packageAt>;

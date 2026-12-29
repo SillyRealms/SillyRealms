@@ -4,9 +4,12 @@ export const schema = `CREATE TABLE sessions (
     json_valid(runtime_config) AND json_type(runtime_config)='object'
     AND json_type(runtime_config,'$.stage') IS NULL
     AND json_type(runtime_config,'$.ui') IS 'object'
-    AND json_type(runtime_config,'$.ui.components') IS 'array'
+    AND json_type(runtime_config,'$.ui.slots') IS 'array'
     AND json_type(runtime_config,'$.ui.messageRules') IS 'array'
-    AND json_type(runtime_config,'$.provider') IS 'object'
+    AND json_type(runtime_config,'$.ui.messageRuleOrder') IS 'array'
+    AND json_type(runtime_config,'$.observationEnabled') IN ('true','false')
+    AND json_type(runtime_config,'$.storyAfterExpanded') IN ('true','false')
+    AND json_type(runtime_config,'$.storyRunAsideExpanded') IN ('true','false')
     AND json_type(runtime_config,'$.agentId') IS 'text'
     AND length(trim(json_extract(runtime_config,'$.agentId')))>0
     AND (json_type(runtime_config,'$.apiModelConfigId') IS 'null'

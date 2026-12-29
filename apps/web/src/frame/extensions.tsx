@@ -1,3 +1,4 @@
+import {sameProvider} from '@sillyrealms/contracts/plugin';
 import {createContext,useContext,useLayoutEffect,useState} from 'react';
 import {controls} from './controls.js';
 import type {Contribution,Feedback,SourceFile} from '@sillyrealms/contracts/frame';
@@ -18,8 +19,8 @@ export function Dynamic(item:Props){
   const {t}=useTranslation('stage');
   const {view}=useLive(),parents=useContext(Parents);
   const nested=useContext(Target),target=item.contribution??nested,send=useContext(FeedbackContext);
-  const ui=view?.ui[item.providerId],row=ui?.components.find(c=>c.id===item.id);
-  const key=JSON.stringify([view?.sessionId,item.providerId,item.id,row?.path,ui?.version]);
+  const ui=view?.ui.find(d=>sameProvider(d,item)),row=ui?.components.find(c=>c.id===item.id);
+  const key=JSON.stringify([view?.sessionId,item.providerType,item.providerId,item.id,row?.path,ui?.version]);
   const [error,setError]=useState<{instance:string;phase:Phase}>();
   useLayoutEffect(()=>{
     if(!target||!error)return;
@@ -27,7 +28,7 @@ export function Dynamic(item:Props){
     send({type:'ui.instance.error',instance,target,phase});
     const off=controls.subscribe(msg=>{if(msg.type==='ui.retry'&&msg.instance===instance)setError(undefined);});
     return ()=>{off();send({type:'ui.instance.error',instance,target,phase:'clear'});};
-  },[send,error,target?.providerId,target?.id,target?.version,target?.kind]);
+  },[send,error,target?.providerType,target?.providerId,target?.id,target?.version,target?.kind]);
   const fallback=item.fallback??<span role="alert">{t('host.componentFailed')}</span>;
   if(error||!row||!ui?.version||parents.includes(key)||parents.length>=64)return fallback;
   return <Target.Provider value={target}><Parents.Provider value={[...parents,key]}>
@@ -40,7 +41,7 @@ export function Dynamic(item:Props){
 
 function Instance({item,path,version,cacheKey}:{item:Props;path:string;version:string;cacheKey:string}){
   const runtime=useRuntime(),parent=useOwner();
-  const {providerId,id,contribution}=item;
+  const {providerType,providerId,id,contribution}=item;
   const [loaded,set]=useState<Loaded|Error>();
   useLayoutEffect(()=>{
     const instance=crypto.randomUUID(),controller=new AbortController();
@@ -48,10 +49,10 @@ function Instance({item,path,version,cacheKey}:{item:Props;path:string;version:s
     let entry:ReturnType<typeof modules.get>;
     const release=()=>runtime.invoke('platform','component.release',{instance}).catch(runtime.report);
     async function acquire(){
-      const source=await runtime.invoke<SourceFile>(parent.scope,'component.load',{providerId,id,path,version,instance,contribution},{signal});
+      const source=await runtime.invoke<SourceFile>(parent.scope,'component.load',{providerType,providerId,id,path,version,instance,contribution},{signal});
       if(signal.aborted)return;
-      const catalog=runtime.read().view?.ui[providerId]?.components;
-      if(!catalog||source.scope!==instance||source.id!==id||source.providerId!==providerId||source.path!==path)throw Error('INVALID_SOURCE');
+      const catalog=runtime.read().view?.ui.find(d=>sameProvider(d,item))?.components;
+      if(!catalog||source.scope!==instance||source.id!==id||!sameProvider(source,item)||source.path!==path)throw Error('INVALID_SOURCE');
       entry=modules.get(cacheKey);
       if(!entry){
         const life=new AbortController();
@@ -73,7 +74,7 @@ function Instance({item,path,version,cacheKey}:{item:Props;path:string;version:s
         if(!modules.size)compiler.clear();
       }
     };
-  },[runtime,parent.scope,providerId,id,path,version,contribution?.kind,contribution?.id,cacheKey]);
+  },[runtime,parent.scope,providerType,providerId,id,path,version,contribution?.kind,contribution?.id,cacheKey]);
   if(loaded instanceof Error)throw loaded;
   if(!loaded)return item.fallback??null;
   return <Bound loaded={loaded} {...item.props&&{props:item.props}}/>;

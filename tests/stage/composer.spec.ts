@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {browser} from '../fixtures/browser.js';
 
 it('aligns the placeholder and draft with the collapse icon as the toolbar resizes',async()=>{
-  const {page,frame,setup,enter,webOrigin}=await browser([],false);
+  const {page,frame,setup,enter,webOrigin}=await browser([]);
   const {sessionId}=await setup();
   await page.goto(webOrigin);
   for(const [width,theme] of [[1180,'neutral-gray'],[390,'warm-white'],[350,'neutral-gray']] as const){
@@ -26,7 +26,7 @@ it('aligns the placeholder and draft with the collapse icon as the toolbar resiz
 },25000);
 
 it('works without World provider, preserves IME, voice and changed draft, reopens without duplicate admission',async()=>{
-  const {model,page,frame,setup,enter,call,requests,errors}=await browser(['hold','delay'],false);
+  const {model,page,frame,setup,enter,call,requests,errors}=await browser(['hold','delay']);
   const {sessionId,runs}=await setup();
   await page.addInitScript(()=>{
     if(Reflect.get(globalThis,"parent")!==globalThis)return;
@@ -79,7 +79,7 @@ it('works without World provider, preserves IME, voice and changed draft, reopen
 },40000);
 
 it('keeps tap dictation editable and sends only once after a two-second hold',async()=>{
-  const {page,frame,setup,enter,model,errors}=await browser(['ok'],false);
+  const {page,frame,setup,enter,model,errors}=await browser(['ok']);
   const {sessionId}=await setup();
   await page.addInitScript(()=>{
     Object.assign(globalThis,{SpeechRecognition:class{

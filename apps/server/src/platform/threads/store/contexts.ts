@@ -8,16 +8,20 @@ export function contexts(sql:SQL,t:ThreadRef) {
   const metadata=identity+",id AS entryId,run_id AS runId,timestamp,json_extract(payload,'$.title') AS title";
   type Identity={providerId:string;key:string|null};
   type Item=Identity & {entryId:string;runId:string;timestamp:number;title:string|null};
-  // Old writers only accepted {message}. Never infer identity from their role or ext_data.
-  const legacy="CASE WHEN json_type(payload,'$.key') IS NULL AND json_type(payload,'$.message')='object' "+
-    "THEN (SELECT count(*) FROM json_each(entries.payload))=1 ELSE 0 END AS legacy";
   return {
+    references:(start:number,end:number,kind:string,id:string,refs:readonly string[])=>sql.all<{refId:string}>(
+      `SELECT DISTINCT json_extract(r.value,'$.refId') AS refId
+       FROM entries, json_each(entries.payload,'$.references') r
+       WHERE ${target} AND entries.type='message' AND role='toolResult' AND seq BETWEEN ? AND ?
+       AND json_extract(ext_data,'$.tool.status')='success' AND json_extract(payload,'$.message.isError')=0
+       AND json_extract(r.value,'$.providerType')=? AND json_extract(r.value,'$.providerId')=?
+       AND json_extract(r.value,'$.refId') IN (SELECT value FROM json_each(?))`,...args,start,end,kind,id,JSON.stringify(refs)),
     contextKeys:(start:number,end:number)=>sql.all<Identity>(
       "SELECT "+identity+where+" AND json_type(payload,'$.key')='text' AND json_type(payload,'$.title')='text'",...args,start,end),
-    contextRows:(start:number,end:number)=>sql.all<Item & {legacy:number}>(
-      'SELECT '+metadata+','+legacy+where+' ORDER BY seq',...args,start,end),
-    contextRow:(start:number,end:number,id:string)=>sql.get<Item & {legacy:number;content:string;detail:string|null}>(
-      'SELECT '+metadata+','+legacy+",json_extract(payload,'$.message.content') AS content,"+
+    contextRows:(start:number,end:number)=>sql.all<Item>(
+      'SELECT '+metadata+where+' ORDER BY seq',...args,start,end),
+    contextRow:(start:number,end:number,id:string)=>sql.get<Item & {content:string;detail:string|null}>(
+      'SELECT '+metadata+",json_extract(payload,'$.message.content') AS content,"+
       "json_extract(payload,'$.detail') AS detail"+where+' AND id=?',...args,start,end,id),
   };
 }

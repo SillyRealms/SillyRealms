@@ -1,5 +1,5 @@
 import React from 'react';
-import {useSRSession,useSRStateAPI,useSRCapabilities,useSRAgent,useSRModels} from '@sillyrealms/sdk';
+import {useSRWorld,useSRSession,useSRStateAPI,useSRCapabilities,useSRAgent,useSRModels} from '@sillyrealms/sdk';
 import VoiceSettings from './VoiceSettings';
 import SpeechPlayer from './SpeechPlayer';
 import PersonalityPicker from './PersonalityPicker';
@@ -18,7 +18,7 @@ const copy = value => JSON.parse(JSON.stringify(value));
 export default function DrivingStage() {
   const {runtimeConfig,effectiveAgentId,runs,events,status,latestRunId}=useSRSession(),api=useSRStateAPI(),caps=useSRCapabilities();
   const agent=useSRAgent(),models=useSRModels();
-  const openingId=runtimeConfig?.provider['sillyrealms/world']?.openingId;
+  const openingId=useSRWorld().openingId;
   const missing=runtimeConfig && (!effectiveAgentId?'请先选择可用的会话预设，再继续练车。':
     !runtimeConfig.apiModelConfigId?'请先选择文本模型，再继续练车。':'');
   const selection=runtimeConfig&&!missing
@@ -140,7 +140,7 @@ export default function DrivingStage() {
     closePicker();
   }
   const syncRef=React.useRef(null);
-  const live=React.useRef({status,latestRunId,selection});live.current={status,latestRunId,selection};
+  const live=React.useRef({status,latestRunId,selection,effectiveAgentId});live.current={status,latestRunId,selection,effectiveAgentId};
   const [hud,setHud]=React.useState(()=>copy(game.current));
   const [dismissed,setDismissed]=React.useState(false);
   const [notice,setNotice]=React.useState('');
@@ -217,7 +217,7 @@ export default function DrivingStage() {
           state.phase!=='playing' || gate.current || previous!==live.current.latestRunId || chosen!==live.current.selection)return;
         if(live.current.status!=='idle')throw new Error('会话忙');
         // Only the session stream feeds the simulator, including manual turns.
-        await agent.run({threadId:'main',input:prompt},{
+        await agent.run({agentId:live.current.effectiveAgentId,threadId:'main',input:prompt},{
           signal:abort.signal,
           onAccepted(id){accepted=id;}
         });

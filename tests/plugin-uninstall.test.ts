@@ -17,7 +17,7 @@ async function get(call:Call,plugin=id){
 const remove=(call:Call,installationRevision:string,deleteData=false,plugin=id)=>
   call('/plugins/'+plugin+'/uninstall','POST',{installationRevision,deleteData});
 
-it('uninstalls without sweeping sessions, clears missing UI on prepare and preserves presets and private data across restart',async()=>{
+it('uninstalls without sweeping sessions, retains sparse preferences on read and preserves presets and private data across restart',async()=>{
   const {call,setup,server,options}=await service();
   const {session}=await setup();
   const rule={id:'demo',name:'Rule',description:'Text',pattern:'hi',roles:['assistant'],replacement:{type:'markdown',text:'Hi'}};
@@ -25,53 +25,60 @@ it('uninstalls without sweeping sessions, clears missing UI on prepare and prese
   await installZip(call,zip);
   const {installationRevision}=await get(call);
   const selected=await call(preset);
-  const copy=await call(preset+'/copy','POST',{definition:{...selected.definition,plugins:{[id]:{enabled:false}}}});
+  const copy=await call(preset+'/copy','POST',{definition:{...selected.definition,plugins:[]}});
   const copyPath='/agent-definitions/items/'+encodeURIComponent(copy.definition.id);
-  const view=await call(session+'/ui/prepare','POST',{});
-  const {version,components}=view.ui[id];
-  const [file]=await call(session+'/providers/components','POST',{providerId:id,version,components});
+  const view=await call(session+'/ui');
+  const {version,components}=view.ui.find((item:{providerId:string})=>item.providerId===id);
+  const [file]=await call(session+'/ui/components','POST',{providerType:'plugin',providerId:id,version,components});
   const headers={'X-SR-Binding':file.binding.token};
   await expect(call(path+'/uninstall','POST',{installationRevision,deleteData:true},headers)).rejects.toThrow('SESSION_FORBIDDEN');
+  await expect(call(path+'/enabled','PATCH',{enabled:false},headers)).rejects.toThrow('SESSION_FORBIDDEN');
+  await expect(call(path+'/capabilities','PATCH',{installationRevision,kind:'variables',enabled:false},headers)).rejects.toThrow('SESSION_FORBIDDEN');
+  await expect(call(path+'/retry','POST',{},headers)).rejects.toThrow('SESSION_FORBIDDEN');
+  await expect(call('/plugins/inspect','POST',zip,headers)).rejects.toThrow('SESSION_FORBIDDEN');
+  await expect(call('/plugins/install','POST',{installId:randomUUID()},headers)).rejects.toThrow('SESSION_FORBIDDEN');
+  const changed=await call(path+'/capabilities','PATCH',{installationRevision,kind:'variables',enabled:false});
+  expect(changed.capabilities).toContainEqual({kind:'variables',enabled:false});
+  expect(changed.instanceId).toBe((await get(call)).instanceId);
   await call(path+'/data/set','POST',{...key,value:'private theme'});
-  await call(session,'PATCH',{ui:{op:'component.enabled',target:{providerId:id,id:'demo'},enabled:false}});
+  await call(session,'PATCH',{ui:{op:'slot.enabled',target:{providerType:'plugin',providerId:id,id:'demo'},enabled:false}});
+  await call(session,'PATCH',{ui:{op:'messageRule.enabled',target:{providerType:'plugin',providerId:id,id:'demo'},enabled:false}});
   const before=await call(session);
-  for(const list of ['components','messageRules'])expect(before.runtimeConfig.ui[list]).toContainEqual(expect.objectContaining({providerId:id}));
+  for(const list of ['slots','messageRules'])expect(before.runtimeConfig.ui[list]).toContainEqual(expect.objectContaining({providerId:id}));
   await remove(call,installationRevision);
   expect(await get(call)).toBeUndefined();
-  expect((await call('/agent-definitions/extensions')).providers.some((p:Row)=>p.id===id)).toBe(false);
   expect(await call(session)).toEqual(before);
   await expect(call(path+'/data/get','POST',key,headers)).rejects.toThrow();
   await expect(call(path+'/setting')).rejects.toThrow('PLUGIN_NOT_FOUND');
-  const prepared=await call(session+'/ui/prepare','POST',{});
-  expect(prepared.ui[id]).toBeUndefined();
-  for(const list of ['components','messageRules']){
-    expect(prepared.runtimeConfig.ui[list]).toEqual(before.runtimeConfig.ui[list].filter((p:{providerId:string})=>p.providerId!==id));
-  }
+  const prepared=await call(session+'/ui');
+  expect(prepared.ui.some((item:{providerId:string})=>item.providerId===id)).toBe(false);
+  expect(prepared).not.toHaveProperty('runtimeConfig');
+  expect(await call(session)).toEqual(before);
   expect(await call(preset)).toMatchObject({definition:selected.definition,revision:selected.revision});
   expect((await call(copyPath)).definition).toEqual(copy.definition);
   await server.close();
   const root=join(options.dataRoot,'plugins');
   expect(await readdir(join(root,id))).not.toContain(manifest.version);
   expect((await readdir(root)).filter(n=>n.startsWith('.install-'))).toEqual([]);
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   expect(await get(next.call)).toBeUndefined();
   const preview=await next.call('/plugins/inspect','POST',zip);
-  expect(preview).toMatchObject({operation:'install',previous:null,versionChange:0,retainedData:true,preset:{revision:selected.revision}});
+  expect(preview).toMatchObject({operation:'install',previous:null,versionChange:0,retainedData:true,agentChanges:[{revision:selected.revision}]});
   expect(JSON.stringify(preview)).not.toContain('private theme');
   await next.call('/plugins/install','POST',{installId:preview.installId});
-  expect(await get(next.call)).toMatchObject({enabled:true,source:'local'});
+  expect(await get(next.call)).toMatchObject({enabled:false,source:'local'});
+  await next.call(path+'/enabled','PATCH',{enabled:true});
   expect(await next.call(path+'/data/get','POST',key)).toMatchObject({value:'private theme'});
   await expect(next.call(path+'/data/get','POST',key,headers)).rejects.toThrow();
-  expect((await next.call(copyPath)).definition.plugins[id]).toEqual({enabled:false});
-  expect((await next.call(session+'/ui/prepare','POST',{})).runtimeConfig.ui.components)
-    .toContainEqual({providerId:id,id:'demo',enabled:true});
+  expect((await next.call(copyPath)).definition.plugins).toEqual([]);
+  expect((await next.call(session)).runtimeConfig.ui).toEqual(before.runtimeConfig.ui);
 });
 
-it('requires a fresh installation identity, protects builtins, invalidates candidates and clears all scopes only for the chosen plugin',async()=>{
+it('requires a fresh installation identity, invalidates candidates and clears all scopes only for the chosen plugin',async()=>{
   const {call}=await service();
   const zip=await pack();
   const other='demo/peer';
-  await expect(remove(call,randomUUID(),true,'sillyrealms/world')).rejects.toThrow('BUILTIN_PLUGIN_PROTECTED');
+  await expect(remove(call,randomUUID(),true,'uninstalled/demo')).rejects.toThrow('PLUGIN_NOT_FOUND');
   await installZip(call,zip);
   await installZip(call,await pack({...manifest,id:other}));
   const original=await get(call);
@@ -94,7 +101,8 @@ it('requires a fresh installation identity, protects builtins, invalidates candi
   const next=await call('/plugins/inspect','POST',zip);
   expect(next).toMatchObject({operation:'install',retainedData:false});
   await call('/plugins/install','POST',{installId:next.installId});
-  expect((await get(call)).enabled).toBe(true);
+  expect((await get(call)).enabled).toBe(false);
+  await call(path+'/enabled','PATCH',{enabled:true});
   for(const address of keys){
     expect(await call(path+'/data/get','POST',address)).toBeNull();
     expect(await call('/plugins/'+other+'/data/get','POST',address)).toMatchObject({value:other});
@@ -113,7 +121,7 @@ it.each(['broken','missing','not-directory'])('removes a %s installation without
     await rm(dir,{recursive:true});
     if(defect==='not-directory')await writeFile(dir,'damaged package');
   }
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   const row=await get(next.call);
   expect(row.error).toBe('PLUGIN_LOAD_FAILED');
   await remove(next.call,row.installationRevision,true);
@@ -127,11 +135,12 @@ it('removes GitHub update eligibility and warns before a local package can read 
   const {call,options,server}=await service();
   const preview=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId:preview.installId});
+  await call('/plugins/'+state.id+'/enabled','PATCH',{enabled:true});
   await call('/plugins/'+state.id+'/data/set','POST',{...key,value:123});
   await server.close();
   state.sha='b'.repeat(40);state.version='1.2.0';
-  const next=await service(undefined,true,undefined,undefined,options);
-  await expect.poll(async()=>(await get(next.call,state.id)).github.status).toBe('available');
+  const next=await service(undefined,undefined,undefined,options);
+  await expect.poll(async()=>(await get(next.call,state.id)).upgrade?.version).toBe(state.version);
   const streamReader=stream(await next.request('/plugins/updates'));
   expect(await streamReader.until('updates')).toMatchObject({count:1});
   await remove(next.call,(await get(next.call,state.id)).installationRevision,false,state.id);
@@ -139,10 +148,11 @@ it('removes GitHub update eligibility and warns before a local package can read 
   await streamReader.cancel();
   await next.server.close();
   requests.length=0;
-  const last=await service(undefined,true,undefined,undefined,options);
+  const last=await service(undefined,undefined,undefined,options);
   const local=await last.call('/plugins/inspect','POST',await pack({...manifest,id:state.id}));
   expect(local).toMatchObject({operation:'install',previous:null,retainedData:true,source:'local'});
   await last.call('/plugins/install','POST',{installId:local.installId});
+  await last.call('/plugins/'+state.id+'/enabled','PATCH',{enabled:true});
   expect(await last.call('/plugins/'+state.id+'/data/get','POST',key)).toMatchObject({value:123});
   expect(requests).toEqual([]);
 });
@@ -158,16 +168,14 @@ it('cancels an in-flight check without allowing stale data or notifications to r
     started=true;
     signal.addEventListener('abort',()=>{aborted=true;reject(signal.reason);},{once:true});
   });
-  const next=await service(undefined,true,undefined,undefined,options);
+  const next=await service(undefined,undefined,undefined,options);
   await expect.poll(()=>started).toBe(true);
   const updates=stream(await next.request('/plugins/updates'));
   expect(await updates.until('updates')).toEqual({count:0});
   await remove(next.call,(await get(next.call,state.id)).installationRevision,false,state.id);
   expect(aborted).toBe(true);
-  expect(await updates.until('updates')).toEqual({count:0,id:state.id});
   await installZip(next.call,await pack({...manifest,id:state.id}));
-  expect(await updates.until('updates')).toEqual({count:0,id:state.id});
-  expect(await next.call('/plugins/'+state.id+'/update')).toBeNull();
+  expect((await get(next.call,state.id)).upgrade).toBeUndefined();
   expect(await get(next.call,state.id)).toMatchObject({source:'local',enabled:true});
   await updates.cancel();
 });

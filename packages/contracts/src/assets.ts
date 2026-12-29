@@ -1,28 +1,18 @@
 import {z} from 'zod';
-import {pluginIdPattern} from './plugin.js';
+import {providerRef} from './stage.js';
+import type {ProviderRef} from './plugin.js';
 
-export type PluginId = `${string}/${string}`
-export type AssetSource = 'world' | PluginId
-export type Asset = Readonly<{
-  source: AssetSource
-  uri: string
-  url: string
-  mimeType: string
-  size: number
-}>
-export type AssetSources = {
-  world: { id: string, version: string } | null
-  plugins: readonly { id: PluginId, version: string }[]
-}
-export type AssetPage = { items: readonly Asset[], nextCursor: string | null }
+export type Asset = ProviderRef & Readonly<{uri:string;url:string;mimeType:string;size:number}>;
+export type AssetSources = readonly (ProviderRef & {version:string})[];
+export type AssetPage = {items:readonly Asset[];nextCursor:string|null};
 
-const source=z.union([z.literal('world'),z.string().regex(pluginIdPattern).transform(v=>v as PluginId)]);
 const text=z.string().min(1);
-const expectedWorld=z.strictObject({id:text,version:text}).optional();
-const lookup={source:source.optional(),uri:text,expectedWorld};
-export const assetQuery=z.union([
-  z.strictObject(lookup),
-  z.strictObject({source,cursor:text.optional(),expectedWorld}),
-  z.strictObject({}).transform(():object=>({})),
-]);
-export const assetRead=z.strictObject({...lookup,url:text.optional()});
+const lookup={uri:text};
+const read={...lookup,url:text.optional()};
+const list={cursor:text.optional()};
+const empty=z.strictObject({}).transform(():object=>({}));
+export const assetQuery=z.union([providerRef.safeExtend(lookup),z.strictObject(lookup),providerRef.safeExtend(list),empty]);
+export const assetRead=z.union([providerRef.safeExtend(read),z.strictObject(read)]);
+const target=providerRef.safeExtend({expectedVersion:text});
+export const assetGetRequest=z.union([target.safeExtend(lookup),target.safeExtend(list),empty]);
+export const assetReadRequest=target.safeExtend(read);

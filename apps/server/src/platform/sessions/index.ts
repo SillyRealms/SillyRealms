@@ -1,18 +1,21 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {Storage} from '../../infra/sqlite/connection.js';
 import type {Session,RuntimeConfig,Selection,StoryExpansion} from '@sillyrealms/contracts/session';
-import type {JsonObject} from '@sillyrealms/contracts/stage';
-import {id,assertData,freeze,parse,readConfig,createInput,type Create} from './config.js';
+import {id,assertData,freeze,parse,createInput,type Create} from './config.js';
 export {schema} from './store.js';
 export type {Create,Patch} from './config.js';
 export {change as patchSchema} from './config.js';
 
 interface Row {id:string;title:string|null;runtime_config:string;created_at:number;updated_at:number}
 function decode(row:Row):Session {
-  return freeze({id:row.id,title:row.title,...readConfig(JSON.parse(row.runtime_config)),createdAt:row.created_at,updatedAt:row.updated_at});
+  return freeze({id:row.id,title:row.title,runtimeConfig:parse(JSON.parse(row.runtime_config)),createdAt:row.created_at,updatedAt:row.updated_at});
 }
 export function createSessions(db:Storage) {
   const select='SELECT id,title,runtime_config,created_at,updated_at FROM sessions';
+  function requireSession(sessionId:string){
+    if(!db.prepare('SELECT 1 FROM sessions WHERE id=?').get(id.parse(sessionId)))throw Error('SESSION_NOT_FOUND');
+    return sessionId;
+  }
   function get(sessionId:string) {
     const row=db.prepare(select+' WHERE id=?').get(id.parse(sessionId));
     if(!row) throw Error('SESSION_NOT_FOUND');
@@ -23,14 +26,14 @@ export function createSessions(db:Storage) {
     const parsed=createInput.parse(input);
     const now=Date.now();
     db.prepare('INSERT INTO sessions(id,title,runtime_config,created_at,updated_at) VALUES(?,?,?,?,?)')
-      .run(parsed.id,parsed.title??null,JSON.stringify(parse({...parsed.runtimeConfig,ui:{components:[],messageRules:[]}})),now,now);
+      .run(parsed.id,parsed.title??null,JSON.stringify(parse({...parsed.runtimeConfig,observationEnabled:false,storyAfterExpanded:true,storyRunAsideExpanded:false,ui:{slots:[],messageRules:[],messageRuleOrder:[]}})),now,now);
     return get(parsed.id);
   }
-  function update(sessionId:string,select:(session:Session)=>Partial<Omit<RuntimeConfig,'provider'|'ui'>> & {title?:string|null}) {
+  function update(sessionId:string,select:(session:Session)=>Partial<Omit<RuntimeConfig,'ui'>> & {title?:string|null}) {
     return db.transaction(()=>{
       const old=get(sessionId),c=old.runtimeConfig;
       const {title=old.title,...fields}=select(old);
-      const next=parse({...c,...fields,ui:c.ui,provider:c.provider});
+      const next=parse({...c,...fields,ui:c.ui});
       const keys=(Object.keys(next) as (keyof RuntimeConfig)[]).filter(k=>!isDeepStrictEqual(next[k],c[k]));
       if(!keys.length && title===old.title) return old;
       const stamp=Math.max(Date.now(),old.updatedAt+1);
@@ -56,17 +59,11 @@ export function createSessions(db:Storage) {
   function updatePreference(sessionId:string,key:'observationEnabled'|keyof StoryExpansion,value:boolean) {
     return db.transaction(()=>{
       const old=get(sessionId);
-      if(old[key]===value)return old;
+      if(old.runtimeConfig[key]===value)return old;
       if(db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,?,json(?)) WHERE id=?")
         .run('$.'+key,JSON.stringify(value),sessionId).changes!==1)throw Error('SESSION_NOT_FOUND');
-      return freeze({...old,[key]:value});
+      return freeze({...old,runtimeConfig:{...old.runtimeConfig,[key]:value}});
     });
-  }
-  function providerData(providerId:string,ids:readonly string[]) {
-    const rows=db.prepare(`SELECT s.id,p.value FROM json_each(?) requested
-      JOIN sessions s ON s.id=requested.value JOIN json_each(s.runtime_config,'$.provider') p ON p.key=?`)
-      .all(JSON.stringify(ids),id.parse(providerId));
-    return new Map(rows.map(row=>[String(row.id),freeze(JSON.parse(String(row.value)) as JsonObject)]));
   }
   function modelReferences(modelId:string) {
     return db.prepare('SELECT id AS sessionId,title FROM sessions WHERE model_ref=? ORDER BY id')
@@ -93,7 +90,7 @@ export function createSessions(db:Storage) {
     return db.prepare(`SELECT id,title,updated_at AS updatedAt FROM sessions WHERE id IN (SELECT value FROM json_each(?))
       ORDER BY updated_at DESC,id DESC`).all(JSON.stringify(ids)) as {id:string;title:string|null;updatedAt:number}[];
   }
-  return {get,create,update,updateUI,updatePreference,providerData,touch,remove,activityPage,summaries,modelReferences,clearModel,
+  return {get,requireSession,create,update,updateUI,updatePreference,touch,remove,activityPage,summaries,modelReferences,clearModel,
     countByAgentId:(agentId:string)=>Number(db.prepare("SELECT count(*) AS n FROM sessions WHERE json_extract(runtime_config,'$.agentId')=?").get(agentId)?.n),
     usesModel:(modelId:string)=>!!db.prepare('SELECT 1 FROM sessions WHERE model_ref=? LIMIT 1').get(modelId),
     transaction:db.transaction,

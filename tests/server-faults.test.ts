@@ -7,12 +7,12 @@ test('disconnected accepted run is observable and never repeated',async()=>{
   const m=await modelServer('hold');
   const {setup,call,request}=await service(m.url);
   const {runs,session}=await setup();
-  const job=stream(await request(runs,'POST',{input:'go'},sse));
+  const job=stream(await request(runs,'POST',{agentId:'narrative',input:'go'},sse));
   const {runId}=await job.until('accepted');
   await job.cancel();
   await vi.waitFor(()=>expect(m.requests.length).toBe(1));
   const watch=platformStream(await request(session+'/events'));
-  expect((await call(session)).main.activeRun.runId).toBe(runId);
+  expect((await call(runs)).activeRunId).toBe(runId);
   m.release();
   expect((await watch.until('run.completed')).runId).toBe(runId);
   await watch.cancel();
@@ -23,13 +23,13 @@ test('stop and shutdown settle in-flight work before restart, no replay',async()
   const m=await modelServer('delay','delay');
   const {setup,call,request,server,options}=await service(m.url);
   const {runs,session}=await setup();
-  const job=stream(await request(runs,'POST',{input:'stop'},sse));
+  const job=stream(await request(runs,'POST',{agentId:'narrative',input:'stop'},sse));
   const {runId}=await job.until('accepted');
   await vi.waitFor(()=>expect(m.requests).toHaveLength(1));
   await call(runs+'/'+runId+'/stop','POST');
   expect(await job.until('result')).toMatchObject({status:'stopped',runId});
   const watch=platformStream(await request(session+'/events'));
-  const next=stream(await request(runs,'POST',{input:'close'},sse));
+  const next=stream(await request(runs,'POST',{agentId:'narrative',input:'close'},sse));
   const receipt=await next.until('accepted');
   await vi.waitFor(()=>expect(m.requests).toHaveLength(2));
   await server.close();
@@ -44,9 +44,9 @@ test('stop and shutdown settle in-flight work before restart, no replay',async()
 });
 test('isolate origins, malformed input, per-session policy and direct state independent of world source',async()=>{
   const denied=new Set<string>();
-  const {setup,request,call,options}=await service(undefined,false,async id=>!denied.has(id));
+  const {setup,request,call,options}=await service(undefined,async id=>!denied.has(id));
   const {session,sessionId,runs}=await setup();
-  expect((await call(session+'/ui/prepare','POST',{})).ui).toEqual({});
+  expect((await call(session+'/ui')).ui).toEqual([]);
   const watch=platformStream(await request(session+'/events'));
   const state=session+'/world/state/';
   await call(state+'update','POST',{target:local,updates:[{path:'hp',value:3}]});
@@ -60,8 +60,8 @@ test('isolate origins, malformed input, per-session policy and direct state inde
   expect((await request('/app-settings','PATCH',{defaultStage:{kind:'plugin'}})).status).toBe(400);
   expect((await request(runs,'POST',Buffer.from('{'),{'content-type':'application/json'})).status).toBe(400);
   denied.add(sessionId);
-  for(const path of [session,runs,session+'/events','/world-sessions/'+sessionId])expect((await request(path)).status).toBe(403);
-  for(const path of [runs,session+'/ui/prepare',state+'update',session+'/providers/components',runs+'/a/stop','/agent/execute','/agent/complete'])
+  for(const path of [session,runs,session+'/ui',session+'/events','/world-sessions/'+sessionId])expect((await request(path)).status).toBe(403);
+  for(const path of [runs,state+'update',session+'/ui/components',runs+'/a/stop','/agent/execute','/agent/complete'])
     expect((await request(path,'POST',{sessionId})).status).toBe(403);
   expect((await call('/world-sessions')).items).toEqual([]);
 });
@@ -89,7 +89,7 @@ test('failure during admission, silence after execution and storage loss yield n
   const bad=stream(await request(runs,'POST',{agentId:'not-found',input:'无法开始'},sse));
   expect((await bad.until('error')).errorCode).toBe('PRESET_MISSING');
   expect((await call(runs)).items).toHaveLength(1);
-  const job=stream(await request(runs,'POST',{input:'开始'},sse));
+  const job=stream(await request(runs,'POST',{agentId:'narrative',input:'开始'},sse));
   await job.until('accepted');
   await observe.until('run.created');
   await vi.waitFor(()=>expect(m.requests).toHaveLength(1));

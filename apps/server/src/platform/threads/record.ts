@@ -1,3 +1,5 @@
+import {isUsedTool,isReference} from '@sillyrealms/contracts/plugin';
+import {encodeRole} from './history/provider.js';
 import type {drafts} from './run-data.js';
 import {isDeepStrictEqual} from 'node:util';
 import type {RunRecorder,ToolRecord,AssistantSnapshot,Outcome,Settlement,Committed,Assistant} from '../agent/history.js';
@@ -10,7 +12,7 @@ function assistant(s:Store,runId:string,input:AssistantSnapshot) {
   const actual=message.content.filter(c=>c.type==='toolCall');
   ensure(message.content.length && (status!=='complete'?calls.length===0:
     actual.length===calls.length && new Set(calls.map(c=>c.id)).size===calls.length &&
-    actual.every((c,i)=>id(c.id)===calls[i]?.id && c.name===id(calls[i]!.modelName) && id(calls[i]!.toolRef.name) && id(calls[i]!.toolRef.provider))));
+    actual.every((c,i)=>id(c.id)===calls[i]?.id && c.name===id(calls[i]!.modelName) && id(calls[i]!.toolRef.name) && isUsedTool(calls[i]!.toolRef))));
   const entry:RawEntry={id:id(messageId),role:'assistant',type:'message',status,payload:{message},ext_data:{calls:calls.map(({id,toolRef})=>({id,toolRef}))},timestamp:message.timestamp};
   const tip=s.tip()!;
   const last=s.byId(tip.entryId);
@@ -33,9 +35,9 @@ function toolResult(s:Store,runId:string,input:ToolRecord) {
   const call=callsOf(source)[order];
   const original=call&&modelCall(source,order);
   ensure(source.run_id===runId && source.status==='complete' && call && call.id===message.toolCallId &&
-    call.toolRef.provider===toolRef.provider && call.toolRef.name===toolRef.name && original?.id===call.id && original.name===message.toolName &&
+    isDeepStrictEqual(call.toolRef,toolRef) && original?.id===call.id && original.name===message.toolName &&
     message.isError===(status!=='success') && (status==='success'||!references?.length),'INVALID_PAIR');
-  for(const ref of references??[]) {id(ref.source);id(ref.ref_id);}
+  for(const ref of references??[]) ensure(isReference(ref));
   const payload={message,...(references?.length && {references})};
   const ext_data={tool:{assistantEntryId,order,toolRef,status,...(display && {display})}};
   const existing=s.byCall(runId,assistantEntryId,message.toolCallId);
@@ -101,15 +103,15 @@ export function recorder(s:Store,runId:string,expected:string|null,check:()=>voi
         ensure(input.executionId===runId && input.target.threadId===s.target.threadId && input.target.throughEntryId===expected
           && (s.tip()?.entryId??null)===expected && input.input.content.trim(),'ADMISSION_CONFLICT');
         s.insert(runId,id(input.agentId));
-        pending.commit(s,input.contextProviders??[]);
+        pending.commit(s,input.contextProviders?.filter(p=>p.providerType==='plugin').map(p=>p.providerId)??[]);
         const contextIds=input.contexts.map(context=>{
-          const {role,payload}=context;
-          ensure(context.type==='context'&&Object.keys(context).every(k=>['type','role','payload'].includes(k)));
+          const {provider,payload}=context;
+          ensure(context.type==='context'&&Object.keys(context).every(k=>['type','provider','payload'].includes(k)));
           const {key,title,detail,message}=payload;
           ensure(Object.keys(payload).every(k=>['key','title','detail','message'].includes(k)) &&
             typeof title==='string' && title.trim() && (detail===undefined||typeof detail==='string') &&
             message.content.trim()&&message.role==='user');
-          return s.append(runId,{type:'context',role:id(role),status:null,timestamp:message.timestamp,
+          return s.append(runId,{type:'context',role:encodeRole(provider),status:null,timestamp:message.timestamp,
             payload:{key:id(key),title,...detail?.trim()&&{detail},message}}).entryId;
         });
         const userEntryId=s.append(runId,{type:'message',role:'user',status:'complete',

@@ -58,7 +58,7 @@ it('restores independent story switches per session without saving width changes
   await after.click();
   await check(true,false);
   await checkTooltips();
-  await expect.poll(()=>call(session+'/ui/prepare','POST',{})).toMatchObject({storyRunAsideExpanded:true,storyAfterExpanded:false});
+  await expect.poll(async()=>(await call(session)).runtimeConfig).toMatchObject({storyRunAsideExpanded:true,storyAfterExpanded:false});
   await page.setViewportSize({width:375,height:780});
   await expect.poll(()=>frame.locator('.stage-reading').getAttribute('data-aside')).toBe('narrow');
   await enter(sessionId);
@@ -73,14 +73,14 @@ it('restores independent story switches per session without saving width changes
   await aside.click();
   await aside.click();
   await after.click();
-  await expect.poll(()=>call(session+'/ui/prepare','POST',{})).toMatchObject({storyRunAsideExpanded:false,storyAfterExpanded:true});
+  await expect.poll(async()=>(await call(session)).runtimeConfig).toMatchObject({storyRunAsideExpanded:false,storyAfterExpanded:true});
   await enter(sessionId);
   await check(false,true);
   expect(errors).toEqual([]);
 },40000);
 
 it('sticks within each turn, shares selection across visible turns and evicts distant instances',async()=>{
-  const {frame,page,call,setup,enter,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {frame,page,call,setup,enter,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   const {sessionId,runs}=await setup();
@@ -300,7 +300,7 @@ it.each([
   ['en','Story companion'],
   ['ja','サイド欄']
 ])('keeps long tabs local and isolates failures across turns in %s',async(locale,label)=>{
-  const {page,frame,setup,call,webOrigin,errors}=await browser(['ok'],true,resolve('apps/server/dist/bootstrap'));
+  const {page,frame,setup,call,webOrigin,errors}=await browser(['ok'],resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
@@ -314,7 +314,7 @@ it.each([
   await page.setViewportSize({width:1280,height:800});
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'neutral-gray'})));
   const opening=(await call(runs)).items[0].id;
-  await call(runs,'POST',{input:'沿着河边走一段路。'});
+  await call(runs,'POST',{agentId:'narrative',input:'沿着河边走一段路。'});
   const name={default:'场景',translations:{en:'Scene details',ja:'場面の詳細'}};
   await installZip(call,await author('demo/labels',undefined,'',{
     'components/Scene.tsx':`export default function Scene({runId}){
@@ -350,7 +350,7 @@ it.each([
   expect(await tabs.last().getAttribute('aria-selected')).toBe('true');
   // The first open also reads as true while the close and reopen are still queued.
   await expect.poll(()=>saved).toEqual([true,false,true]);
-  await expect.poll(async()=>(await call('/sessions/'+sessionId+'/ui/prepare','POST',{})).storyRunAsideExpanded).toBe(true);
+  await expect.poll(async()=>(await call('/sessions/'+sessionId)).runtimeConfig.storyRunAsideExpanded).toBe(true);
   await page.reload();
   await frame.getByRole('button',{name:label,exact:true,expanded:true}).waitFor();
   await last.getByText('Info',{exact:true}).waitFor();

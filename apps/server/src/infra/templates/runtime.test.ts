@@ -1,3 +1,4 @@
+import {dependencies} from './compiler.mjs';
 import { describe, expect, it } from 'vitest';
 import { load as loadYaml } from 'js-yaml';
 import { renderTemplates, type MaterialBody } from './index.js';
@@ -102,14 +103,35 @@ describe('context EJS execution', () => {
 it('isolates missing reads per interpolation or script and never evaluates skipped keys',async()=>{
   const issues:unknown[]=[];
   const nodes=[
-    '前<%- providers["demo/vn"].key %>中<%= providers.x.zero %><%- providers.x.no %>后',
-    '<% let i=0 %><%- providers.x.items[i++].name %><%- i %>',
-    '<% if (providers.absent) { %><%- providers.notread.key %><% } %><%- providers.m?.value ?? "缺" %>',
-    '丢弃<% for(const v of providers.m.items){ %><%- v %><% } %>',
+    '前<%- variables["demo/vn"].key %>中<%= world.x.zero %><%- world.x.no %>后',
+    '<% let i=0 %><%- world.x.items[i++].name %><%- i %>',
+    '<% if (world.absent) { %><%- world.notread.key %><% } %><%- world.m?.value ?? "缺" %>',
+    '丢弃<% for(const v of world.m.items){ %><%- v %><% } %>',
     '继续',
   ].map((prompt,i)=>({id:String(i),prompt}));
-  const output=await renderTemplates({nodes,data:{providers:{x:{zero:0,no:false,items:[]}}},bodies:[]},undefined,i=>issues.push(i));
+  const output=await renderTemplates({nodes,data:{variables:{},world:{x:{zero:0,no:false,items:[]}}},bodies:[]},undefined,i=>issues.push(i));
   expect(output).toEqual(['前中0false后','1','缺','','继续']);
-  expect(issues).toMatchObject([{nodeId:'0',variable:'providers["demo/vn"].key',column:6,line:1},
-    {nodeId:'1',variable:'providers.x.items[0].name'},{nodeId:'3',variable:'providers.m.items'}]);
+  expect(issues).toMatchObject([{nodeId:'0',variable:'variables["demo/vn"].key',column:6,line:1},
+    {nodeId:'1',variable:'world.x.items[0].name'},{nodeId:'3',variable:'world.m.items'}]);
+});
+
+it('distinguishes template dependencies from actual reads and preserves computed keys',async()=>{
+  const prompt=`<% let i=0 %><%- world.items[i++].value %>/<%- i %><% if(false){ %><%- variables["demo/vn"].value %><% } %>`;
+  expect(dependencies(prompt)).toEqual([['world','items'],['variables','demo/vn','value']]);
+  const reads:unknown[]=[];
+  const output=await renderTemplates({nodes:[{id:'test',prompt}],data:{world:{items:[{value:123}]}},bodies:[]},
+    undefined,undefined,read=>reads.push(read));
+  expect(output).toEqual(['123/1']);
+  expect(reads).toMatchObject([{nodeId:'test',variable:'world.items[0].value'}]);
+  expect(dependencies('<% const providers={}; const world={} %><%- providers.x || world.x %>')).toEqual([]);
+  expect(dependencies('<%- world.items[variables["demo/vn"].index] %>')).toEqual([['world','items'],['variables','demo/vn','index']]);
+  expect(()=>dependencies('<%- providers.world %>')).toThrow();
+  expect(()=>dependencies('<%- variables[id] %>')).toThrow();
+});
+
+it('maps the actual root in an EJS segment, ignoring prose, comments and local strings',async()=>{
+  const prompt='world\n<%# world %><% const label="world" %> <%- world.missing %>';
+  const issues:unknown[]=[];
+  await renderTemplates({nodes:[{id:'main',prompt}],data:{},bodies:[]},undefined,i=>issues.push(i));
+  expect(issues).toMatchObject([{nodeId:'main',variable:'world.missing',line:2,column:prompt.split('\n')[1]!.lastIndexOf('world')+1}]);
 });

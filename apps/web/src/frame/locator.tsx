@@ -1,6 +1,7 @@
+import {sameProvider} from '@sillyrealms/contracts/plugin';
 import {useContext,useLayoutEffect,useState,useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import type {SessionRuntimeView} from '@sillyrealms/contracts/session';
+import type {StageView} from '@sillyrealms/contracts/session';
 import type {UIControl} from '@sillyrealms/contracts/frame';
 import {keyOf,localize} from '@sillyrealms/contracts/stage';
 import {reveal} from './story-tabs.js';
@@ -72,7 +73,7 @@ function asideRects(key:string):DOMRect[]|Located{
   return clip((panel?.clientHeight?panel:tab??best).getBoundingClientRect());
 }
 
-export function Locator({view}:{view:SessionRuntimeView}){
+export function Locator({view}:{view:StageView}){
   const send=useContext(FeedbackContext),{i18n}=useTranslation('stage');
   const [request,set]=useState<Extract<UIControl,{type:'ui.locate'}>>();
   const box=useRef<HTMLDivElement>(null);
@@ -80,7 +81,7 @@ export function Locator({view}:{view:SessionRuntimeView}){
   useLayoutEffect(()=>{
     const target=request?.target,el=box.current;
     if(!target||!el)return;
-    const source=view.ui[target.providerId];
+    const source=view.ui.find(d=>sameProvider(d,target));
     const slot=source?.slots.find(s=>s.id===target.id);
     if(!slot||source?.version!==target.version)return;
     const key=keyOf(target);
@@ -89,7 +90,7 @@ export function Locator({view}:{view:SessionRuntimeView}){
       if(last===value)return;
       last=value;send({type:'ui.located',target:target!,status:value});
     }
-    if(!view.runtimeConfig.ui.components.some(c=>keyOf(c)===key&&c.enabled)){status('closed');return;}
+    if(!view.effectiveUI.slots.some(c=>keyOf(c)===key&&c.enabled)){status('closed');return;}
     const name=localize(slot.name,i18n.language);
     const regularRects=()=>{
       const root=Array.from(document.querySelectorAll<HTMLElement>('[data-sr-contribution]')).find(node=>node.dataset.srContribution===key);

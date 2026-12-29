@@ -25,33 +25,35 @@ it('handles replay, gaps, UTF16 and independent reasoning, then seals the messag
 it('ignores secondary threads and replays overlapping main run events only once',()=>{
   const page:RunPage={activeRunId:null,tipEntryId:null,items:[],nextCursor:null,hasMore:false};
   const data={threadId:'main',sessionId:'s',timestamp:4,runId:'r',model:null,provider:null};
-  const fresh={...data,tipEntryId:'u',messages:[{id:'u',timestamp:4,content:'?',role:'user',status:'complete'}]} as const;
+  const fresh={...data,agentId:'n',tipEntryId:'u',messages:[{id:'u',timestamp:4,content:'?',role:'user',status:'complete'}]} as const;
   const missing:string[]=[];
   const reload=(id:string)=>missing.push(id);
-  expect(reduce(page,{provider:'platform',event:'run.created',data:{...fresh,threadId:'other'}},'n',reload)).toBe(page);
-  let p=reduce(page,{provider:'platform',event:'run.created',data:fresh},'n',reload);
+  expect(reduce(page,{provider:null,event:'run.created',data:{...fresh,threadId:'other'}},reload)).toBe(page);
+  let p=reduce(page,{provider:null,event:'run.created',data:fresh},reload);
   for(const item of [delta(0,'小馆开门'),delta(2,'开门迎客'),delta(2,'开门迎客'),delta(9,'gap')]){
-    p=reduce(p,{provider:'platform',event:'run.delta',data:{...data,...item}},'n',reload);
+    p=reduce(p,{provider:null,event:'run.delta',data:{...data,...item}},reload);
   }
   expect(missing).toEqual(['r']);expect(p.items[0]?.messages[1]?.content).toBe('小馆开门迎客');
-  p=reduce(p,{provider:'platform',event:'run.completed',data:{...data,tipEntryId:'m',savedMessageIds:['m']}},'n',reload);
+  p=reduce(p,{provider:null,event:'run.completed',data:{...data,tipEntryId:'m',savedMessageIds:['m']}},reload);
   expect(p.activeRunId).toBeNull();
-  expect(reduce(p,{provider:'platform',event:'run.delta',data:{...data,...delta(6,'!')}},'n',reload)).toBe(p);
+  expect(reduce(p,{provider:null,event:'run.delta',data:{...data,...delta(6,'!')}},reload)).toBe(p);
 });
 it('rejects invalid RPC shapes, cross-target requests and legacy configuration',()=>{
-  const v={sessionId:'s',title:'小馆开门',runtimeConfig:{ui:{components:[],messageRules:[]},provider:{},agentId:'demo/a#scene',apiModelConfigId:null,thinkingLevel:null,fontSize:16},
-    effectiveAgentId:null,main:{threadId:'main',tipEntryId:null,latestRunId:null,activeRun:null}};
+  const v={sessionId:'s',title:'小馆开门',runtimeConfig:{ui:{slots:[],messageRules:[],messageRuleOrder:[]},observationEnabled:false,
+    storyAfterExpanded:true,storyRunAsideExpanded:false,agentId:'n',apiModelConfigId:null,thinkingLevel:null,fontSize:16},effectiveAgentId:null,world:null};
   expect(readView(v,'s')).toEqual(v);
   expect(()=>readView(v,'other')).toThrow();
   expect(()=>readView({...v,runtimeConfig:{...v.runtimeConfig,openingId:'xyz'}},'s')).toThrow();
   const notification={type:'notification',event:'state.changed',data:{scope:'session',path:'hp',value:1}};
-  expect(incoming.safeParse({...notification,provider:'platform'}).success).toBe(true);
+  expect(incoming.safeParse({...notification,provider:null}).success).toBe(true);
   expect(incoming.safeParse({type:'ui.locate',target:null}).success).toBe(true);
   expect(incoming.safeParse({type:'ui.locate',target:null,pick:true}).success).toBe(false);
   expect(outgoing.safeParse({type:'ui.picked',target:null}).success).toBe(false);
-  for(const rejected of [notification,{...notification,provider:null},{...notification,provider:'demo/test',event:'bad/name'}])
+  for(const rejected of [notification,{...notification,provider:'platform'},{...notification,provider:{providerType:'plugin',providerId:'demo/test'},event:'bad/name'}])
     expect(incoming.safeParse(rejected).success).toBe(false);
-  expect(methods['agent.run'].safeParse({input:'x',tools:['foo']}).success).toBe(false);
+  expect(methods['agent.run'].safeParse({input:'x'}).success).toBe(false);
+  expect(methods['agent.run'].safeParse({agentId:'n',input:'x'}).success).toBe(true);
+  expect(methods['agent.run'].safeParse({agentId:'n',input:'x',tools:['foo']}).success).toBe(false);
   expect(methods['agent.run'].safeParse({input:'x',providers:[],sessionId:'other'}).success).toBe(false);
   expect(outgoing.safeParse({type:'call',scope:'x',id:'x',method:'plugin.install',input:{}}).success).toBe(false);
   expect(methods['plugin.get'].safeParse({scope:'a',scopeId:'',key:'x',ownerId:'x'}).success).toBe(false);
@@ -66,24 +68,24 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
   const {state}=await import('./state.js');
   let resolve!:(v:unknown)=>void;
   const promise=new Promise<unknown>(done=>{resolve=done;});
-  const view=readView({sessionId:'s',title:null,runtimeConfig:{ui:{components:[],messageRules:[]},provider:{},agentId:'n',apiModelConfigId:null,thinkingLevel:null,fontSize:16},
-    effectiveAgentId:'n',main:{threadId:'main',tipEntryId:'u',latestRunId:'r',activeRun:null}},'s');
+  const view=readView({sessionId:'s',title:null,runtimeConfig:{ui:{slots:[],messageRules:[],messageRuleOrder:[]},observationEnabled:false,
+    storyAfterExpanded:true,storyRunAsideExpanded:false,agentId:'n',apiModelConfigId:null,thinkingLevel:null,fontSize:16},effectiveAgentId:'n',world:null},'s');
   const page:RunPage={items:[],activeRunId:null,tipEntryId:null,nextCursor:'earlier',hasMore:true};
   const message={id:'u',timestamp:1,content:'hello',role:'user',status:'complete'} as const;
-  const data={sessionId:'s',threadId:'main',runId:'r',timestamp:1,model:null,provider:null,tipEntryId:'u',messages:[message]} as const;
-  const initial=reduce(page,{provider:'platform',event:'run.created',data},'n',()=>{});
+  const data={sessionId:'s',threadId:'main',runId:'r',timestamp:1,agentId:'n',model:null,provider:null,tipEntryId:'u',messages:[message]} as const;
+  const initial=reduce(page,{provider:null,event:'run.created',data},()=>{});
   const deleted={sessionId:'s',threadId:'main',deletedRunId:'r',tipEntryId:null,latestRunId:null,timestamp:3};
-  const store=state({kind:'session',api:'/',locale:'en',stage:{view:{...view,ui:{}}},storyExpansion:{storyAfterExpanded:true,storyRunAsideExpanded:false},layouts:[],history:initial,draft:{text:'keep',revision:0}},
+  const store=state({kind:'session',api:'/',locale:'en',stage:{view:{...view,threadId:'main',ui:[],effectiveUI:{slots:[],messageRules:[]}}},layouts:[],history:initial,draft:{text:'keep',revision:0}},
     {send:()=>{},invoke:async<T>(_scope:string,method:string)=>{
       if(method==='runs.delete')return deleted as T;
       await promise;
       return (method==='runs.query'?{...initial,nextCursor:null,hasMore:false}:initial.items[0]) as T;
     }});
-  store.notify({provider:'platform',event:'run.completed',data:{sessionId:'s',threadId:'main',runId:'r',timestamp:2,model:null,provider:null,tipEntryId:'u',savedMessageIds:['u']}});
+  store.notify({provider:null,event:'run.completed',data:{sessionId:'s',threadId:'main',runId:'r',timestamp:2,model:null,provider:null,tipEntryId:'u',savedMessageIds:['u']}});
   const earlier=store.runtime.earlier();
   const detail=store.details.load({threadId:'main',runId:'r',assistantEntryId:'a',resultEntryId:'tool',toolCallId:'1'},
     new AbortController().signal);
-  store.notify({provider:'demo/test',event:'run.deleted',data:{sessionId:'s',timestamp:2,payload:deleted}});
+  store.notify({provider:{providerType:'plugin',providerId:'demo/test'},event:'run.deleted',data:{sessionId:'s',timestamp:2,payload:deleted}});
   expect(store.runtime.read().latestRunId).toBe('r');
   await expect(store.runtime.invoke('platform','runs.delete',{threadId:'main',runId:'wrong'})).rejects.toMatchObject({uncertain:true});
   expect(store.runtime.read().latestRunId).toBe('r');
@@ -91,21 +93,21 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
   store.runtime.subscribe(e=>{
     if(e.event==='run.deleted')seen.push([e.data,store.runtime.read().latestRunId,store.runtime.history().items.length]);
   });
-  const notify=()=>store.notify({provider:'platform',event:'run.deleted',data:deleted});
+  const notify=()=>store.notify({provider:null,event:'run.deleted',data:deleted});
   if(order.startsWith('SSE'))notify();
   if(order!=='SSE only'){
     await expect(store.runtime.invoke('platform','runs.delete',{threadId:'main',runId:'r'})).resolves.toEqual(deleted);
   }
   expect(seen).toEqual([[deleted,null,0]]);
   expect(store.runtime.read().latestRunId).toBeNull();
-  store.notify({provider:'platform',event:'run.created',data:{...data,runId:'new',tipEntryId:'v'}});
+  store.notify({provider:null,event:'run.created',data:{...data,runId:'new',tipEntryId:'v'}});
   if(order!=='receipt only'){notify();notify();}
   expect(seen).toHaveLength(1);
   const other={...deleted,threadId:'side',deletedRunId:'side-run'};
-  for(let i=0;i<2;i++)store.notify({provider:'platform',event:'run.deleted',data:other});
+  for(let i=0;i<2;i++)store.notify({provider:null,event:'run.deleted',data:other});
   expect(seen).toEqual([[deleted,null,0],[other,'new',1]]);
   await expect(store.runtime.invoke('platform','runs.delete',{threadId:'side'})).rejects.toMatchObject({uncertain:true});
-  store.notify({provider:'platform',event:'run.created',data:data});
+  store.notify({provider:null,event:'run.created',data:data});
   resolve(null);
   await earlier;
   await expect(detail).rejects.toMatchObject({name:'AbortError'});

@@ -6,7 +6,7 @@ it('omits arguments and result payloads from SQL reading rows and resolves only 
   const {threads,db}=await database();
   const lease=start(threads);
   const marker='detail-only-'.repeat(10000);
-  const calls=['first','second'].map(id=>({id,modelName:'read_p',toolRef:{provider:'p',name:'read'}}));
+  const calls=['first','second'].map(id=>({id,modelName:'read_p',toolRef:{providerType:'plugin' as const,providerId:'demo/p',name:'read'}}));
   const {entryId:assistantEntryId}=lease.record.assistant({messageId:'group',status:'complete',calls,
     message:{role:'assistant',timestamp:2,stopReason:'toolUse',content:[
       {type:'thinking',thinking:'plan'},{type:'text',text:'before'},

@@ -13,10 +13,8 @@ export class Vault {
   async has(k:string){this.check();this.probes++;return this.values.has(k);}
   async delete(k:string){this.check();this.values.delete(k);}
 }
-export const standard={id:'narrative',name:'Story',instructions:[{id:'first',content:'Start'}],specVersion:'1.0' as const,plugins:{},
+export const standard={id:'narrative',name:'Story',instructions:[{id:'first',content:'Start'}],specVersion:'1.1' as const,useWorld:false,plugins:[] as string[],
   context:{maxContextTokens:900,maxOutputTokens:128}};
-export const group=(id:string,names:string[],context=true)=>({id,source:'local' as const,title:id,variables:[],context,enabled:true,hooks:[],skills:[],
-  tools:names.map(name=>({name,title:name,description:name}))});
 export const textConfig={name:'Text',providerId:'groq',modelId:'llama-3.1-8b-instant',apiKey:'sensitive-value'};
 export const imageConfig={name:'Image',providerId:'mosi',modelId:'moss-image-sft-1.0',apiKey:'sensitive-value'};
 export async function fixture(url?:string) {
@@ -25,7 +23,7 @@ export async function fixture(url?:string) {
   onTestFinished(async()=>{db.close();await dir.dispose();});
   db.exec(modelsSchema+presetsSchema+settingsSchema+sessionSchema+schema);
   const sessions=createSessions(db);
-  sessions.create({id:'s',runtimeConfig:{provider:{},apiModelConfigId:null,agentId:'story'}});
+  sessions.create({id:'s',runtimeConfig:{apiModelConfigId:null,agentId:'story'}});
   const registry=builtinModels();
   const vault=new Vault();
   const thread=createThreads(db);
@@ -38,8 +36,8 @@ export async function fixture(url?:string) {
   if(registry.getModel('groq',chat.id)?.baseUrl!==local.baseUrl) throw Error('Expected loopback');
   const refs=new Map<string,number>();
   let settings:ReturnType<typeof createSettings>;
-  const catalog={standard,builtin:(id:string)=>catalog.extensions().some(p=>p.id===id&&p.source==='builtin'),displayOrder:(a:string,b:string)=>a.localeCompare(b),defaultId:()=>settings.get().defaultAgentId,referenceCount:(id:string)=>sessions.countByAgentId(id)+(refs.get(id)??0),
-    extensions:():ReturnType<Parameters<typeof createPresets>[1]['extensions']>=>[{...group('p',['t']),enabled:false}]};
+  const catalog:Parameters<typeof createPresets>[1]={standard,defaultId:()=>settings.get().defaultAgentId,
+    referenceCount:(id:string)=>sessions.countByAgentId(id)+(refs.get(id)??0)};
   const presets=createPresets(db,catalog);
   const deps={root:dir.root,vault,registry,readProxyUrl:()=>settings.get().proxyUrl,
     referenced:(id:string)=>sessions.usesModel(id)||!!refs.get(id)||settings.get().defaultApiModelConfigId===id,

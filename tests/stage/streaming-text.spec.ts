@@ -1,7 +1,7 @@
 import {resolve} from 'node:path';
 import {expect,it,onTestFinished} from 'vitest';
 import {browser} from '../fixtures/browser.js';
-import {installZip,manifest,pack,script} from '../fixtures/plugins/index.js';
+import {installZip,manifest,pack,noHooks} from '../fixtures/plugins/index.js';
 import {author} from '../fixtures/extensions/index.js';
 
 function stream(){
@@ -32,7 +32,7 @@ const probe=`
 type RecordEntry={text:string;duration:number;delay:number};
 async function reader({theme='neutral-gray',width=1200,withTool=false,style=''}={}){
   const reply=stream();
-  const env=await browser(withTool?['note',reply.answer]:[reply.answer],true,resolve('apps/server/dist/bootstrap'));
+  const env=await browser(withTool?['note',reply.answer]:[reply.answer],resolve('apps/server/dist/bootstrap'));
   onTestFinished(reply.finish);
   const {sessionId,runs}=await env.setup();
   const {frame,page}=env;
@@ -249,7 +249,7 @@ it('bounds burst animation, preserves the reading position and clears immediatel
 
 it('continues after a tool, restores a live snapshot without replay and reacts to reduced motion',async()=>{
   const {frame,page,body,history,errors,push,finish,enter,sessionId,call,runs,model}=await reader({withTool:true});
-  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:[]}},`({provider:${script}.provider})`));
+  await installZip(call,await pack({...manifest,runtime:{...manifest.runtime,hooks:undefined}},noHooks()));
   await enter(sessionId);
   const run=call(runs,'POST',{agentId:'plugin:demo/test#story',input:'开门'});
   const first='她推开了木门。';

@@ -10,13 +10,14 @@ const pkg=(id:string,slot:string,source:string)=>author('demo/'+id,undefined,'',
   messageRules:[{id:'shared',name:id,description:id,roles:['assistant'],pattern:'Hello',replacement:{type:'html',text:'<b>'+id+'</b>'}}]
 });
 it.each(['warm-white','neutral-gray'])('groups components by slot and labels each source in %s',async theme=>{
-  const {call,enter,frame,page,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {call,enter,frame,page,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await call('/worlds/import','POST',await bundle('inn'));
+  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:true});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
-  await installZip(call,await pack({specVersion:'0.1',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
+  await installZip(call,await pack({specVersion:'0.2',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
     ui:{components:[{id:'View',path:'components/Scene.tsx'}],
       slots:[{id:'illustrate',name:'剧情插画与生图命令',slot:'story.after',component:'View'}]}}));
-  const {sessionId}=await call('/world-sessions','POST',{
+  const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,
     worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'
   });
   await page.setViewportSize({width:1360,height:860});
@@ -79,7 +80,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
 },30000);
 
 it('previews rule order while dragging, cancels with Escape and supports touch on the grip',async()=>{
-  const {setup,enter,page,call,requests,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {setup,enter,page,call,requests,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   const {sessionId,session}=await setup();
   for(const id of ['first','second','third'])await installZip(call,await pkg(id,'header','export default ()=>null'));
   await enter(sessionId);
@@ -110,7 +111,7 @@ it('previews rule order while dragging, cancels with Escape and supports touch o
   await start();
   await page.mouse.up();
   await ghost.waitFor({state:'detached'});
-  const saved=async()=>(await call(session)).runtimeConfig.ui.messageRules.map((r:{providerId:string})=>r.providerId);
+  const saved=async()=>(await call(session)).runtimeConfig.ui.messageRuleOrder.map((r:{providerId:string})=>r.providerId);
   await expect.poll(saved).toEqual(['demo/second','demo/third','demo/first']);
   expect(changes()).toHaveLength(1);
   expect(await page.locator('[data-rule]:focus').count()).toBe(0);
@@ -137,7 +138,7 @@ it('previews rule order while dragging, cancels with Escape and supports touch o
 },25000);
 
 it('highlights from the list without intercepting stage clicks and preserves an unavailable rule position',async()=>{
-  const {setup,enter,frame,page,requests,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {setup,enter,frame,page,requests,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   const {sessionId,session}=await setup();
   const toggle=page.getByRole('button',{name:'会话面板',exact:true});
   const panel=page.locator('#session-panel');
@@ -146,12 +147,10 @@ it('highlights from the list without intercepting stage clicks and preserves an 
       export default function View(){const [n,set]=useState(0);return <><button onClick={()=>set(n+1)}>Press {n}</button><span>Tail</span></>}`:'export default ()=>null';
     await installZip(call,await pkg(id,'header',source));
   }
-  const prepared=await call(session+'/ui/prepare','POST',{});
-  const ui=new Set((await call('/plugins')).items.filter((p:{manifest?:{ui?:unknown}})=>p.manifest?.ui).map((p:{id:string})=>p.id));
-  const shipped=(await shippedGithub()).map(p=>p.id).filter(id=>ui.has(id));
-  expect(Object.keys(prepared.ui)).toEqual(['sillyrealms/world',...shipped,'demo/first','demo/last','demo/missing']);
-  const custom=['first','missing','last'].map(id=>({providerId:'demo/'+id,id:'shared'}));
-  await call(session,'PATCH',{ui:{op:'rules.order',order:custom}});
+  const prepared=await call(session+'/ui');
+  expect(prepared.ui.map((item:{providerId:string})=>item.providerId)).toEqual(['demo/first','demo/last','demo/missing']);
+  const custom=['first','missing','last'].map(id=>({providerType:'plugin',providerId:'demo/'+id,id:'shared'}));
+  await call(session,'PATCH',{ui:{op:'messageRules.order',order:custom}});
   await call('/plugins/demo/missing/enabled','PATCH',{enabled:false});
   await enter(sessionId);
   await frame.getByText('Press 0').waitFor();
@@ -196,16 +195,20 @@ it('highlights from the list without intercepting stage clicks and preserves an 
   await panel.getByRole('switch',{name:'first'}).click();
   await frame.getByText('last',{exact:true}).waitFor();
   await page.locator('[data-rule]').last().press('Alt+ArrowUp');
-  await expect.poll(async()=>(await call(session)).runtimeConfig.ui.messageRules[0].providerId).toBe('demo/last');
-  const order=['last','missing','first'].map(id=>({providerId:'demo/'+id,id:'shared'}));
-  expect((await call(session)).runtimeConfig.ui.messageRules).toEqual(order.map((row,i)=>({...row,enabled:i!==2})));
-  expect(requests.filter(r=>r.path.endsWith('/prepare'))).toHaveLength(1);
-  expect(requests.filter(r=>r.path===session&&r.method==='GET')).toHaveLength(0);
-  expect(JSON.parse(requests.filter(r=>r.method==='PATCH').at(-1)!.body!)).toEqual({ui:{op:'rules.order',order}});
+  await expect.poll(async()=>(await call(session)).runtimeConfig.ui.messageRuleOrder[0].providerId).toBe('demo/last');
+  const order=['last','missing','first'].map(id=>({providerType:'plugin',providerId:'demo/'+id,id:'shared'}));
+  expect((await call(session)).runtimeConfig.ui.messageRuleOrder).toEqual(order);
+  expect((await call(session)).runtimeConfig.ui.messageRules).toEqual([{...order[2],enabled:false}]);
+  expect(requests.filter(r=>r.path.endsWith('/ui'))).toHaveLength(1);
+  expect(requests.filter(r=>r.path===session&&r.method==='GET').length).toBeGreaterThan(0);
+  expect(JSON.parse(requests.filter(r=>r.method==='PATCH').at(-1)!.body!)).toEqual({ui:{op:'messageRules.order',order:[order[0],order[2]]}});
+  await panel.getByRole('button',{name:'恢复默认顺序'}).click();
+  await expect.poll(async()=>(await call(session)).runtimeConfig.ui.messageRuleOrder).toEqual([]);
+  expect((await call(session)).runtimeConfig.ui.messageRules).toEqual([{...order[2],enabled:false}]);
   expect(errors).toEqual([]);
 },35000);
 it('keeps Composer above fixed overlays, restores the same editor and uses a right drawer at 760px',async()=>{
-  const {setup,enter,frame,page,call,errors}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {setup,enter,frame,page,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   const {sessionId}=await setup();
   await installZip(call,await pkg('screen','floating',`export default ()=> <section id="cover" style={{position:'fixed',inset:0,zIndex:2147483647,background:'#fafafa'}}>Screen</section>`));
@@ -276,11 +279,11 @@ it('shares state only within a source and reads back a lost UI acknowledgement w
   const toggle=page.getByRole('switch',{name:'Slot 0'});
   await toggle.click();
   await expect.poll(()=>buttons(1).count()).toBe(1);
-  expect(requests.filter(r=>r.path===session).map(r=>r.method)).toEqual(['PATCH','GET']);
+  expect(requests.filter(r=>r.path===session).map(r=>r.method)).toEqual(['GET','PATCH','GET']);
   await toggle.click();
   await expect.poll(()=>buttons(1).count()).toBe(2);
   await frame.getByText('Other 0').waitFor();
-  expect(requests.filter(r=>r.path.endsWith('/prepare'))).toHaveLength(1);
+  expect(requests.filter(r=>r.path.endsWith('/ui'))).toHaveLength(1);
   expect(errors).toEqual([]);
 },35000);
 

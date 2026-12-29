@@ -1,7 +1,7 @@
 import type {Binding,HostHookContext} from '../session-runtime/extension.js';
 import {z} from 'zod';
-import type {PluginDataAPI} from '@sillyrealms/contracts/plugin';
-import type {Scope} from '../agent/provider.js';
+import {providerRef,type PluginDataAPI} from '@sillyrealms/contracts/plugin';
+import type {Scope} from '../agent/capabilities.js';
 import type {Ports} from '../../infra/script/index.js';
 export function ports(data:PluginDataAPI,history:Scope['history'],writable:boolean,signal?:AbortSignal) {
   const result:Ports={};
@@ -16,10 +16,11 @@ export function ports(data:PluginDataAPI,history:Scope['history'],writable:boole
     result['history.run']=id=>history.run(z.string().min(1).parse(id));
     result['history.recent']=count=>history.recent(z.int().positive().parse(count));
     result['history.page']=q=>{
-      const {view,type,role,limit,cursor}=z.strictObject({view:z.enum(['effective','full']),
-        type:z.enum(['context','message','compaction']).optional(),role:z.string().min(1).optional(),limit:z.int().positive().optional(),
+      const {view,type,role,provider,limit,cursor}=z.strictObject({view:z.enum(['effective','full']),
+        type:z.enum(['context','message','compaction']).optional(),role:z.string().min(1).optional(),provider:providerRef.optional(),limit:z.int().positive().optional(),
         cursor:z.string().optional()}).parse(q);
-      return history.page({view,...type&&{type},...role&&{role},...(limit!==undefined&&{limit}),...(cursor!==undefined&&{cursor})});
+      if(role&&type!=='message'||provider&&type!=='context')throw Error('INVALID_REQUEST');
+      return history.page({view,...provider&&{provider},...type&&{type},...role&&{role},...(limit!==undefined&&{limit}),...(cursor!==undefined&&{cursor})});
     };
   }
   return result;
@@ -32,7 +33,7 @@ const query=z.strictObject({key:runKey,limit:z.int().positive().optional(),curso
 const change=z.strictObject({key:runKey,version:z.int().nonnegative().optional()});
 const write=change.extend({value:z.json()});
 
-export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSignal):Ports {
+export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSignal,readOnly=false):Ports {
   const api:Ports={
     'runData.page':q=>{
       signal.throwIfAborted();
@@ -41,7 +42,7 @@ export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSi
     },
   };
   // Only a host-bound writer permits implicit current-run reads.
-  if('set' in data){
+  if(!readOnly&&'set' in data){
     api['runData.get']=q=>{
       signal.throwIfAborted();
       const {key,runId}=currentLookup.parse(q);
@@ -67,10 +68,10 @@ export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSi
   return api;
 }
 
-export function hookPorts(data:PluginDataAPI,ctx:Omit<HostHookContext,'captureError'>):Ports {
+export function hookPorts(data:PluginDataAPI,ctx:Omit<HostHookContext,'captureError'>,readOnly=false):Ports {
   return {
     ...ports(data,undefined,true,ctx.signal),
-    ...ctx.runData&&runDataPorts(ctx.runData,ctx.signal),
+    ...ctx.runData&&runDataPorts(ctx.runData,ctx.signal,readOnly),
     ...ctx.events&&{'events.emit':ctx.events.emit as (raw:unknown)=>Promise<void>},
   };
 }

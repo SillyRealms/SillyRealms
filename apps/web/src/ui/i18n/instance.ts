@@ -1,4 +1,4 @@
-import {presetsZh,presetsEn,presetsJa} from './locales/presets.js';
+import {agentsZh,agentsEn,agentsJa} from './locales/agent-definitions.js';
 import {createInstance, type i18n as I18n} from 'i18next';
 import {initReactI18next} from 'react-i18next';
 import {DEFAULT_LOCALE, SUPPORTED_LOCALES, isAppLocale, type AppLocale} from '../locale.js';
@@ -10,9 +10,9 @@ import {managementZh, managementEn, managementJa} from './locales/management.js'
 import {stageZh, stageEn, stageJa} from './locales/stage.js';
 
 export const resources = {
-  'zh-CN': {presets: presetsZh, common: commonZh, sessions: sessionsZh, settings: settingsZh, errors: errorsZh, ...managementZh, stage: stageZh},
-  en: {presets: presetsEn, common: commonEn, sessions: sessionsEn, settings: settingsEn, errors: errorsEn, ...managementEn, stage: stageEn},
-  ja: {presets: presetsJa, common: commonJa, sessions: sessionsJa, settings: settingsJa, errors: errorsJa, ...managementJa, stage: stageJa},
+  'zh-CN': {agents: agentsZh, common: commonZh, sessions: sessionsZh, settings: settingsZh, errors: errorsZh, ...managementZh, stage: stageZh},
+  en: {agents: agentsEn, common: commonEn, sessions: sessionsEn, settings: settingsEn, errors: errorsEn, ...managementEn, stage: stageEn},
+  ja: {agents: agentsJa, common: commonJa, sessions: sessionsJa, settings: settingsJa, errors: errorsJa, ...managementJa, stage: stageJa},
 };
 
 /** Each document owns an instance; frames receive their language from the trusted Host. */

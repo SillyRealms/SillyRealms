@@ -1,3 +1,4 @@
+import {decodeRole,encodeRole} from './provider.js';
 import {randomUUID} from 'node:crypto';
 import {reader} from '../run-data.js';
 import type {HistoryEntry,FullEntry,PageOptions} from '../../agent/history.js';
@@ -49,16 +50,29 @@ export function windowAt(s:Store,anchor:Anchor,signal:AbortSignal):ThreadHistory
       after=items.at(-1)!.seq;
     }
   }
+  let identities:Set<string>|undefined;
   return {target,
     runData:namespace=>reader(s,run?.seq??0,prefix,check,namespace),
-    *contextIdentities(){
-      check();
-      for(const range of ranges)for(const row of s.contextKeys(range.start,range.end)){
-        if(row.key!==null)yield {provider:row.providerId,key:row.key};
-      }
-    },
     effective(){check();return {pages:pages(),...(summary && {summary:structuredClone(summary)})};},
     reader:{
+      seen(provider,key){
+        check();
+        if(!identities){
+          identities=new Set();
+          for(const range of ranges)for(const row of s.contextKeys(range.start,range.end)){
+            decodeRole(row.providerId);
+            identities.add(JSON.stringify([row.providerId,row.key]));
+          }
+        }
+        return identities.has(JSON.stringify([encodeRole(provider),key]));
+      },
+      successfulReferences(provider,refIds){
+        check();
+        const hits=new Set<string>();
+        if(refIds.length)for(const {start,end} of ranges)
+          for(const row of s.references(start,end,provider.providerType,provider.providerId,refIds))hits.add(row.refId);
+        return hits;
+      },
       recent(turns) {
         check();
         if(turns===0||!run) return [];
@@ -71,7 +85,10 @@ export function windowAt(s:Store,anchor:Anchor,signal:AbortSignal):ThreadHistory
         ensure(run && found.seq<=run.seq,'INVALID_RUN');
         return {status:found.status,stopReason:found.stop_reason,messages:visible(s.dialogue([id],end).map(frozen))};
       },
-      page({view,cursor,limit=32,type,role,...extra}) {
+      page({view,cursor,limit=32,type,role:messageRole,provider,...extra}) {
+        ensure(provider===undefined||type==='context'&&messageRole===undefined,'INVALID_VIEW');
+        ensure(messageRole===undefined||type==='message'&&['user','assistant','toolResult'].includes(messageRole),'INVALID_VIEW');
+        const role=provider?encodeRole(provider):messageRole;
         ensure(!Object.keys(extra).length && (role===undefined||typeof role==='string'&&!!role.trim()) &&
           (type===undefined||['message','context','compaction'].includes(type)),'INVALID_VIEW');
         pageSize(limit);

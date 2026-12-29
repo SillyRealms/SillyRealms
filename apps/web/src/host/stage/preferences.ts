@@ -6,7 +6,7 @@ function validChoice(value:unknown){
   if(typeof value!=='string')return false;
   try{
     const pair=JSON.parse(value);
-    return Array.isArray(pair)&&pair.length===2&&pair.every(s=>typeof s==='string'&&s&&s.trim()===s);
+    return Array.isArray(pair)&&pair.length===3&&['world','plugin'].includes(pair[0])&&pair.every(s=>typeof s==='string'&&s&&s.trim()===s);
   }catch{return false;}
 }
 function rows<T>(storageKey:string,valid:(value:T)=>boolean):Row<T>[]{

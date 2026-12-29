@@ -10,7 +10,10 @@ export type HookSession =
   | Readonly<{sessionId:string;events:HookEvents}>
   | Readonly<{sessionId?:undefined;events?:undefined}>
 type HookStorage = Readonly<{pluginData:PluginDataAPI;runData:RunDataAPI}>
-export type HookContext<S=ScriptSignal> = Readonly<{signal:S}> & HookSession & HookStorage
+type Mode='run'|'execute'
+export type HookContext<S=ScriptSignal,M extends Mode=Mode> = Readonly<{
+  signal:S;sessionId:string;events:HookEvents;pluginData:PluginDataAPI
+}> & (M extends 'execute'?Readonly<{mode:'execute';runData:RunDataReader}>:Readonly<{mode:'run';runData:RunDataAPI}>)
 type Execution = Readonly<{
   executionId: string
   timestamp: number
@@ -28,7 +31,7 @@ type ModelStep = Step & {
 }
 type ToolStep = Step & {
   requestIndex: number
-  toolRef: { provider: string, name: string }
+  toolRef: import('./plugin.js').UsedTool
   toolCallId: string
 }
 type RangeInfo = {
@@ -92,7 +95,10 @@ export type HookInputs = {
 export type NotificationHooks<C> = {
   [K in Exclude<keyof HookInputs,'run.completed'|'run.deleted'>]?: (input:Readonly<HookInputs[K]>,ctx:C)=>unknown
 }
-export type LifecycleHooks<S=ScriptSignal,C extends HookContext<S>=HookContext<S>> = NotificationHooks<C> & {
+export type LifecycleHooks<S=ScriptSignal> = {
+  [K in Exclude<keyof HookInputs,'run.completed'|'run.deleted'>]?:
+    (input:Readonly<HookInputs[K]>,ctx:HookContext<S,HookInputs[K]['mode']>)=>unknown
+} & {
   'run.deleted'?: (input:RunDeletedInput,ctx:RunDeletedContext)=>unknown
   'run.completed'?: (input:RunCompletedInput,ctx:RunCompletedContext)=>unknown
 }

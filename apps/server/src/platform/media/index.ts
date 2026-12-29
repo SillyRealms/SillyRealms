@@ -7,13 +7,13 @@ import {validatePackagePath} from '../../infra/files/package-path.js';
 import {imageSubmission} from './image.js';
 import {ttsSubmission} from './tts.js';
 
-type Target={sessionId:string;ownerKind:'world'|'plugin';ownerId:string;componentId:string};
+type Target={sessionId:string;providerType:'world'|'plugin';providerId:string;componentId:string};
 const formats=new Map([['image/png','png'],['image/jpeg','jpg'],['image/webp','webp'],['image/gif','gif'],
   ['image/svg+xml','svg'],['audio/mpeg','mp3'],['audio/wav','wav']]);
 export function media(resolve:ReturnType<typeof createModels>['operations'],assets:Pick<Assets,'batch'|'read'>,
   publish:(notice:MediaEvent)=>void,closing:AbortSignal){
   async function invoke(op:'image'|'tts',target:Target,raw:unknown,connection:AbortSignal,check:()=>void){
-    const {ownerId,componentId,ownerKind,sessionId}=target;
+    const {providerId,componentId,providerType,sessionId}=target;
     const {directory='generated',timeoutMs,...fields}=(op==='image'?imageSubmission:ttsSubmission).parse(raw);
     const invocationId=randomUUID();
     const destination='assets/'+validatePackagePath(directory)+'/'+invocationId;
@@ -21,8 +21,8 @@ export function media(resolve:ReturnType<typeof createModels>['operations'],asse
     const signal=AbortSignal.any([connection,timeout,closing]);
     let seq=0;
     function emit(phase:string,data:Record<string,unknown>={}){
-      publish(mediaEvent(op+'.'+phase,
-        {sessionId,invocationId,ownerKind,ownerId,componentId,timestamp:Date.now(),seq:++seq,...data}));
+      publish(mediaEvent({providerType,providerId},op+'.'+phase,
+        {sessionId,invocationId,componentId,timestamp:Date.now(),seq:++seq,...data}));
     }
     check();signal.throwIfAborted();
     emit('created');

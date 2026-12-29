@@ -30,7 +30,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);
   try{
-   const result=await worlds(client).start(worldId,character,opening,title);
+   const result=await worlds(client).start(worldId,world.revision,character,opening,title);
    refreshSessions();onClose();navigate('/sessions/'+encodeURIComponent(result.sessionId));
   }catch(reason){notify({error:errorKey(reason,"common:createFailed")});}
   finally{pending.current=false;setBusy(false);}

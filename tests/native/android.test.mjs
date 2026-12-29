@@ -51,8 +51,10 @@ test('service in a clean directory, startup, host authentication, frame, package
   const {data:{installId}}=await preview.json();
   const install=await fetch(api+'plugins/install',{method:'POST',body:JSON.stringify({installId}),headers:{...headers,'content-type':'application/json'}});
   assert.equal(install.status,201);
-  const catalog=await (await fetch(api+'agent-definitions/extensions',{headers})).json();
-  assert.deepEqual(catalog.data.providers.find(p=>p.id==='studio/shop').skills.map(s=>s.name),['menu-pricing','receipt']);
+  const catalog=await (await fetch(api+'plugins',{headers})).json();
+  const plugin=catalog.data.items.find(p=>p.id==='studio/shop');
+  assert.equal(plugin.enabled,false);
+  assert.deepEqual(plugin.skills.map(s=>s.name),['menu-pricing','receipt']);
   send({type:'stop'});
   assert.equal((await result)[0],0);
   for(const url of [webOrigin,stageOrigin])await assert.rejects(fetch(url));

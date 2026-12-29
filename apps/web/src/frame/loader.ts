@@ -1,3 +1,4 @@
+import type {ProviderRef} from '@sillyrealms/contracts/plugin';
 import * as React from 'react';
 import * as Client from 'react-dom/client';
 import * as JSX from 'react/jsx-runtime';
@@ -43,7 +44,7 @@ export function loader(){
       signal?.throwIfAborted();
       build??=module.compiler();
     }
-    const {code,bundle,npm}=await build.prepare(source,source.ownerKind,catalog);
+    const {code,bundle,npm}=await build.prepare(source,source.providerType,catalog);
     signal?.throwIfAborted();
     const dependency=bundle?await factory(bundle):null;
     signal?.throwIfAborted();
@@ -68,19 +69,19 @@ export function loader(){
     if(!component)throw Error('COMPONENT_MISSING');
     return {source,component:component as Loaded['component']};
   }
-  return {load,clear,batch:async(files:SourceFile[],catalog:(provider:string)=>readonly ComponentDeclaration[])=>{
+  return {load,clear,batch:async(files:SourceFile[],catalog:(provider:ProviderRef)=>readonly ComponentDeclaration[])=>{
     for(const id of cache.keys())if(!files.some(f=>f.scope===id))cache.delete(id);
     const tasks=files.map(file=>{
-      if(!cache.has(file.scope))cache.set(file.scope,load(file,catalog(file.providerId)));
+      if(!cache.has(file.scope))cache.set(file.scope,load(file,catalog(file)));
       return cache.get(file.scope)!;
     });
     const entries=await Promise.allSettled(tasks);
     const loaded=new Map<string,Loaded>();
     for(const entry of entries)if(entry.status==='fulfilled'){
-      const {providerId,id}=entry.value.source;
-      loaded.set(JSON.stringify([providerId,id]),entry.value);
+      const {providerType,providerId,id}=entry.value.source;
+      loaded.set(JSON.stringify([providerType,providerId,id]),entry.value);
     }else console.error('COMPONENT_ERROR',entry.reason);
     clear();
-    return (provider:string,id:string)=>loaded.get(JSON.stringify([provider,id]));
+    return ({providerType,providerId}:ProviderRef,id:string)=>loaded.get(JSON.stringify([providerType,providerId,id]));
   }};
 }

@@ -15,7 +15,8 @@ function stage(handle:(method:Method,options?:Controls<AbortSignal>)=>Promise<vo
     await handle(method,options);
     return undefined as T;
   };
-  const submit=submission({read:()=>({status:'idle',latestRunId:'r',view:null}),invoke,
+  const submit=submission({read:()=>({status:'idle',latestRunId:'r',view:{sessionId:'s',title:null,world:null,effectiveAgentId:'n',threadId:'main',ui:[],effectiveUI:{slots:[],messageRules:[]},runtimeConfig:{ui:{slots:[],messageRules:[],messageRuleOrder:[]},
+    storyAfterExpanded:true,storyRunAsideExpanded:false,agentId:'n',apiModelConfigId:null,thinkingLevel:null,fontSize:16}}}),invoke,
     draft:()=>({text:draft,revision:1}),edit:next=>{draft=next;},report:e=>errors.push(e)},[],()=>{},()=>{});
   return {submit,calls,errors,draft:()=>draft,methods:()=>calls.map(c=>c.method)};
 }
@@ -34,7 +35,7 @@ it('blocks duplicate regeneration and normal submission until completion and cle
   expect(methods()).toEqual(['recovery.save','runs.delete','agent.run','recovery.clear']);
   expect(errors).toEqual([Error('after admission')]);
   expect(calls[1]!.input).toEqual({threadId:'main',runId:'r'});
-  expect(calls[2]!.input).toEqual({threadId:'main',input:text});
+  expect(calls[2]!.input).toEqual({agentId:'n',threadId:'main',input:text});
   expect(calls[3]!.input).toEqual({id:(calls[0]!.input as {id:string}).id});
   expect(draft()).toBe('unsent');
   expect(submit.read()).toEqual({busy:false,waiting:false,recoveries:[]});

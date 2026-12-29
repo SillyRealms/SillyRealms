@@ -1,15 +1,15 @@
 import {it,expect,vi} from 'vitest';
 import {run,execute,complete} from './index.js';
-import {restrict,dependenciesOf,parseDefinition} from './definition.js';
+import {parseDefinition} from './definition.js';
 import {call,text,fixture,definition,script,old,tool} from './testing/fixture.js';
 import type {ExecutionHooks,Steps} from './hooks.js';
-import type {CapabilityProvider} from './provider.js';
+import type {CapabilityProvider} from './capabilities.js';
 import type {Assistant} from './model.js';
 
-const use={...definition,providers:['demo/p'],tools:['A','B'].map(name=>({provider:'demo/p',name})),
-  instructions:[{id:'node',content:'<%- providers["demo/p"].name %>'}]};
-const provider:CapabilityProvider={id:'demo/p',variables:()=>({name:'hello'}),
-  context:()=>[{key:'temp',title:'Temporary',retention:'temporary',content:'temp'},{key:'keep',title:'Keep',detail:'trigger',retention:'history',content:'keep'}],
+const use={...definition,plugins:['demo/p'],
+  instructions:[{id:'node',content:'<%- variables["demo/p"].name %>'}]};
+const provider:CapabilityProvider={provider:{providerType:'plugin' as const,providerId:'demo/p'},variablePath:['variables','demo/p'],variables:()=>({name:'hello'}),
+  dynamicContext:()=>[{key:'temp',title:'Temporary',retention:'temporary',content:'temp'},{key:'keep',title:'Keep',detail:'trigger',retention:'history',content:'keep'}],
   tools:()=>[tool('A'),tool('B')]};
 const names=(['PreCompact','PostCompact','PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','MessageCommitted'] as const);
 function trace() {
@@ -25,10 +25,10 @@ it('formal execution compacts once and reuses preparations during both tool batc
   const {requests,model}=script(text('summary'),call('A_demo_p'),call('B_demo_p'),text());
   const {hooks,events}=trace();
   const p:CapabilityProvider={...provider,variables:s=>{f.log.push('variables');return provider.variables!(s);},
-    context:s=>{f.log.push('context');return provider.context!(s);},tools:s=>{f.log.push('tools');return provider.tools!(s);}};
+    dynamicContext:s=>{f.log.push('context');return provider.dynamicContext!(s);},tools:s=>{f.log.push('tools');return provider.tools!(s);}};
   const done=await run({...f.task,model,definition:use,providers:[p],hooks},f.observer);
   expect(done).toMatchObject({status:'completed',usage:{totalTokens:12,complete:true}});
-  expect(f.log.filter(l=>l!=='progress')).toEqual(['history','variables','context','accept','accepted','tools','cut',
+  expect(f.log.filter(l=>l!=='progress')).toEqual(['tools','history','variables','context','accept','accepted','cut',
     'assistant','result','assistant','result','assistant','settle']);
   expect(requests.map(r=>r.phase)).toEqual(['compaction','initial','continuation','continuation']);
   expect(progress.mock.calls[0]?.[1]).toBeUndefined();
@@ -41,7 +41,7 @@ it('formal execution compacts once and reuses preparations during both tool batc
   expect(requests[1]?.messages.map(m=>m.content)).toEqual(['hello','Previous summary:\nsummary','temp','keep',f.task.input]);
   expect(requests[3]?.messages.slice(0,5)).toEqual(requests[1]?.messages);
   expect(requests[3]?.messages.slice(5).map(m=>m.role)).toEqual(['assistant','toolResult','assistant','toolResult']);
-  expect(f.admissions[0]?.contexts).toEqual([{type:'context',role:'demo/p',
+  expect(f.admissions[0]?.contexts).toEqual([{type:'context',provider:provider.provider,
     payload:{key:'keep',title:'Keep',detail:'trigger',message:requests[1]?.messages[3]}}]);
   expect(events.map(e=>e.name)).toEqual(['MessageCommitted','PreCompact','PreModelRequest','PostModelRequest','PostCompact',
     ...Array(2).fill(['PreModelRequest','PostModelRequest','MessageCommitted','PreToolUse','PostToolUse','MessageCommitted']).flat(),
@@ -77,22 +77,16 @@ it('temporary compression is in memory, rejected and pending hooks cannot deny a
   expect(committed).not.toHaveBeenCalled();
 });
 
-it('keeps tools independent, narrows in declaration order and never promotes tool-only providers',async()=>{
-  const def=parseDefinition({...definition,providers:['demo/p1','demo/p2'],tools:[{provider:'demo/p1',name:'t1'},{provider:'demo/p3',name:'t4'}]});
-  expect(dependenciesOf(def)).toEqual(['demo/p1','demo/p2','demo/p3']);
-  expect(restrict(def,{providers:[]})).toMatchObject({tools:[],providers:[]});
-  expect(restrict(def,{tools:[]})).toMatchObject({tools:[],providers:['demo/p1','demo/p2']});
-  expect(()=>restrict(def,{providers:['demo/p1','demo/p1']})).toThrow();
-  expect(()=>parseDefinition({...def,tools:[...def.tools,...def.tools]})).toThrow();
+it('consumes only prepared candidates and rejects duplicate dependencies or duplicate origins',async()=>{
+  const def=parseDefinition({...definition,plugins:['demo/p1','demo/p3']});
+  expect(()=>parseDefinition({...def,plugins:['demo/p3','demo/p3']})).toThrow();
+  expect(()=>parseDefinition({...def,tools:[]})).toThrow();
   expect(()=>parseDefinition({...def,instructions:[{id:'x',content:'<%= ( %>'}]})).toThrow();
-  const hidden=vi.fn(),tools=vi.fn(()=>[tool('t4'),tool('t5')]);
-  const p={id:'demo/p3',variables:hidden,context:hidden,tools};
   const {model,requests}=script(text(),text());
+  const p:CapabilityProvider={provider:{providerType:'plugin',providerId:'demo/p3'},tools:()=>[tool('t4')]};
   await execute({definition:def,model,providers:[p],input:'a'});
-  await execute({definition:restrict(def,{tools:[]}),model,providers:[p],input:'b'});
+  await execute({definition,model,providers:[],input:'b'});
   expect(requests.map(r=>r.tools.map(t=>t.name))).toEqual([['t4_demo_p3'],[]]);
-  expect(hidden).not.toHaveBeenCalled();
-  expect(tools).toHaveBeenCalledOnce();
   await expect(execute({definition:def,model,providers:[p,p],input:'a'})).rejects.toThrow('INVALID_PROVIDER');
 });
 
@@ -102,16 +96,16 @@ it('parallel completion order never changes pairing and display errors do not re
     tools:()=>['A','B'].map(name=>({...tool(name),async execute(){
       if(name==='A') await new Promise(resolve=>setTimeout(resolve,10));
       order.push(name);
-      return {text:name,references:[{source:'demo/p',ref_id:name}]};
+      return {text:name,references:[{providerType:'plugin' as const,providerId:'demo/p',refId:name}]};
     },display(){throw Error();}}))}]},f.observer);
   expect(done.status).toBe('completed');
   expect(order).toEqual(['B','A']);
-  expect(f.results.map(r=>[r.order,r.message.toolCallId,r.references?.[0]?.ref_id])).toEqual([[0,'call0','A'],[1,'call1','B']]);
+  expect(f.results.map(r=>[r.order,r.message.toolCallId,r.references?.[0]?.refId])).toEqual([[0,'call0','A'],[1,'call1','B']]);
 });
 
 it.each(['invalid','unbound','duplicate','result','throw'] as const)('stops after %s without success references',async mode=>{
   const f=fixture();
-  const fn=vi.fn(()=>{if(mode==='throw') throw Error();return {text:'ok',references:[{source:'demo/p',ref_id:''}]};});
+  const fn=vi.fn(()=>{if(mode==='throw') throw Error();return {text:'ok',references:[{providerType:'plugin' as const,providerId:'demo/p',refId:''}]};});
   const answer=mode==='unbound'?call('X'):mode==='duplicate'?call('A_demo_p','A_demo_p'):call('A_demo_p');
   if(mode==='duplicate') Object.assign(answer.content[1]!,{id:'call0'});
   const {model,requests}=script(answer);
@@ -137,15 +131,14 @@ it.each(['before','after'])('cancels %s receipt',async when=>{
 it.each(['budget','conflict','reject','thinking','length','summary'] as const)('retains accepted data on %s',async mode=>{
   const f=fixture(mode==='summary'?[[old(1,3300)]]:[]);
   const {hooks,events}=trace();
-  const def={...use,...(mode==='budget' && {context:{...use.context,maxContextTokens:10}}),
-    ...(mode==='conflict' && {tools:[...use.tools,{provider:'demo/q',name:'A'}]})};
+  const def={...use,...(mode==='budget' && {context:{...use.context,maxContextTokens:10}})};
   const {model,requests}=script(mode==='length'?{...text(),stopReason:'length'}:text(''));
   if(mode==='thinking'||mode==='reject') model.request=async r=>{
     requests.push(r);
     if(mode==='thinking') r.onPartial({...text(),content:[{type:'thinking',thinking:'fragment'}]});
     throw Error('CONNECTION_FAILED');
   };
-  const done=await run({...f.task,model,hooks,definition:def,providers:[provider,{...provider,id:'demo/q'}]},f.observer);
+  const done=await run({...f.task,model,hooks,definition:def,providers:[provider,{provider:{providerType:'plugin',providerId:'demo/q'},tools:()=>[tool('A')]}]},f.observer);
   expect(done.status).toBe('stopped');
   expect(f.admissions[0]?.contexts).toHaveLength(1);
   expect(requests).toHaveLength(mode==='budget'?0:1);
@@ -195,30 +188,25 @@ it('independent cancellation ignores a late stream and missing usage stays unkno
 
 it('isolates invalid data without running accessors, logs only required template paths once for both modes',async()=>{
   const leak=vi.fn(()=>42);
-  const log=vi.spyOn(console,'error').mockImplementation(()=>{});
-  try {
-    const p={...provider,variables:()=>Object.defineProperty({},'x',{get:leak,enumerable:true})};
-    const f=fixture();
-    const def={...use,instructions:[{id:'missing',content:'前<%- providers["demo/p"].x %>后'},
-      {id:'off',content:'<%- providers.hidden.value %>',enabled:false}]};
-    const {requests,model}=script(text(),text());
-    const common={input:f.task.input,model,definition:def,providers:[p]};
-    await run({...f.task,...common},f.observer);
-    await execute({...common,executionId:'T'});
-    expect(leak).not.toHaveBeenCalled();
-    expect(log.mock.calls.map(c=>c[0])).toMatchObject(['R','T'].map(executionId=>({
-      presetId:'story',executionId,nodeId:'missing',variable:'providers["demo/p"].x',line:1,column:6})));
-    for(const q of requests) expect(q.messages.map(m=>m.content)).toEqual(['前后','temp','keep',f.task.input]);
-  } finally {log.mockRestore();}
+  const p={...provider,variables:()=>Object.defineProperty({},'x',{get:leak,enumerable:true})};
+  const f=fixture();
+  const def={...use,instructions:[{id:'missing',content:'前<%- variables["demo/p"].x %>后'}]};
+  const {requests,model}=script(text());
+  const common={input:f.task.input,model,definition:def,providers:[p]};
+  await expect(run({...f.task,...common},f.observer)).rejects.toThrow();
+  await expect(execute({...common,providers:[provider]})).rejects.toThrow(/TEMPLATE_VARIABLE_MISSING.*missing.*column.*6/);
+  expect(leak).not.toHaveBeenCalled();
+  expect(f.admissions).toHaveLength(0);
+  expect(requests).toHaveLength(0);
 });
 
 it('renders lazy bodies only for selected providers and never passes the renderer to tools',async()=>{
   const {model,requests}=script(text());
-  const p:CapabilityProvider={...provider,bodies:[{key:'k',prompt:'<%- providers["demo/p"].name %>'},
-    {key:'always',path:['body'],prompt:'<%- providers["demo/p"].name %>!'},
+  const p:CapabilityProvider={...provider,bodies:[{key:'k',prompt:'<%- variables["demo/p"].name %>'},
+    {key:'always',path:['variables','demo/p','body'],prompt:'<%- variables["demo/p"].name %>!'},
     {key:'unused',prompt:'<% throw Error() %>'}],
-    async context(s,render){return [{key:'k',title:'Body',retention:'history',content:(await render!(['k'],s.signal))[0]!}];}};
-  await execute({definition:{...use,instructions:[{id:'i',content:'<%- providers["demo/p"].body %>'}]},input:'X',model,providers:[p]});
+    async dynamicContext(s,render){return [{key:'k',title:'Body',retention:'history',content:(await render!(['k'],s.signal))[0]!}];}};
+  await execute({definition:{...use,instructions:[{id:'i',content:'<%- variables["demo/p"].body %>'}]},input:'X',model,providers:[p]});
   expect(requests[0]?.messages.map(m=>m.content)).toEqual(['hello!','hello','X']);
 });
 
@@ -240,9 +228,9 @@ it('advances across pages while limiting resident groups and rejects a non-reduc
 
 it('never lets supplied context override the platform message',async()=>{
   const {model,requests}=script(text());
-  await execute({definition:use,input:'x',model,providers:[{...provider,context:()=>[
-    {key:'f',title:'Fake',content:'forged',retention:'history',role:'assistant',reason:'x',timestamp:0}]}]});
-  expect(requests[0]?.messages.map(m=>m.content)).toEqual(['hello','x']);
+  await expect(execute({definition:use,input:'x',model,providers:[{...provider,dynamicContext:()=>[
+    {key:'f',title:'Fake',content:'forged',retention:'history',role:'assistant',reason:'x',timestamp:0}]}]})).rejects.toThrow();
+  expect(requests).toHaveLength(0);
 });
 
 it('reports ordinary parallel batch overflow and budgets only opted-in results in call order',async()=>{
@@ -251,7 +239,7 @@ it('reports ordinary parallel batch overflow and budgets only opted-in results i
     const mock=script(call('A_demo_p','B_demo_p'),text());
     const model={...mock.model,contextWindow:131072,maxTokens:8192};
     const f=fixture();
-    const providers=[{id:'demo/p',tools:()=>['A','B'].map(name=>({...tool(name),
+    const providers=[{provider:{providerType:'plugin' as const,providerId:'demo/p'},variablePath:['variables','demo/p'],tools:()=>['A','B'].map(name=>({...tool(name),
       ...limited&&name==='A'&&{compact:()=>({text:'too_large'})},
       async execute(){
         if(name==='A')await new Promise(r=>setTimeout(r,5));
@@ -266,7 +254,7 @@ it('reports ordinary parallel batch overflow and budgets only opted-in results i
 it('accounts for escaped summary history before the next turn',async()=>{
   const mock=script(call('A_demo_p'),text());
   const f=fixture();
-  const provider={id:'demo/p',tools:()=>[{...tool('A'),compact:()=>({text:'too_large'}),execute:()=>({text:'"'.repeat(100*1024)})}]};
+  const provider={provider:{providerType:'plugin' as const,providerId:'demo/p'},variablePath:['variables','demo/p'],tools:()=>[{...tool('A'),compact:()=>({text:'too_large'}),execute:()=>({text:'"'.repeat(100*1024)})}]};
   await run({...f.task,definition:{...use,instructions:[],context:{maxContextTokens:65536,maxOutputTokens:8192}},
     providers:[provider],model:{...mock.model,contextWindow:90000,maxTokens:8192}},f.observer);
   expect(f.results[0]!.message.content[0]!.text).toBe('too_large');

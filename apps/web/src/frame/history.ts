@@ -24,21 +24,21 @@ export function merge(old:Message|undefined,d:Delta,timestamp:number):Message|nu
 }
 
 export function removeRun(page:RunPage,d:RunDeletion):RunPage{
-  if(d.threadId!=='main'||!page.items.some(r=>r.id===d.deletedRunId))return page;
+  if(!page.items.some(r=>r.threadId===d.threadId&&r.id===d.deletedRunId))return page;
   const head=page.items[0]?.id===d.deletedRunId;
   return {...page,items:page.items.filter(r=>r.id!==d.deletedRunId),
     tipEntryId:head?d.tipEntryId:page.tipEntryId,
     activeRunId:page.activeRunId===d.deletedRunId?null:page.activeRunId};
 }
 
-export function reduce(page:RunPage,e:PlatformEvent,agentId:string,refresh:(runId:string)=>void):RunPage{
+export function reduce(page:RunPage,e:PlatformEvent,refresh:(runId:string)=>void,threadId='main'):RunPage{
   if(e.event==='run.deleted')return removeRun(page,e.data);
-  if(!('runId' in e.data)||!('threadId' in e.data)||e.data.threadId!=='main')return page;
+  if(!('runId' in e.data)||!('threadId' in e.data)||e.data.threadId!==threadId)return page;
   const id=e.data.runId,run=page.items.find(r=>r.id===id);
   if(run?.finishedAt!=null)return page;
   if(e.event==='run.created'){
     if(run)return page;
-    const created:RunView={id,threadId:'main',agentId,status:'running',stopReason:null,finishedAt:null,createdAt:e.data.timestamp,
+    const created:RunView={id,threadId,agentId:e.data.agentId,status:'running',stopReason:null,finishedAt:null,createdAt:e.data.timestamp,
       messages:e.data.messages,tools:[],usage:{inputTokens:0,outputTokens:0,totalTokens:0,cacheReadTokens:0,cacheWriteTokens:0,complete:false}};
     return {...page,items:[created,...page.items],activeRunId:id,tipEntryId:e.data.tipEntryId};
   }

@@ -15,8 +15,8 @@ export async function launch(overrides:Partial<Launch>&{assetRoot?:string}={}){
     const built='apps/server/dist/bootstrap';
     const index=JSON.parse(await readFile(join(built,'index.json'),'utf8'));
     await cp(join(built,'builtin'),join(assetRoot,'builtin'),{recursive:true});
-    const body=JSON.stringify({specVersion:standard.specVersion,id:'narrative-template',version:'1.0.0',
-      context:standard.context,instructions:standard.instructions,plugins:standard.plugins});
+    const body=JSON.stringify({specVersion:standard.specVersion,id:'narrative-template',version:index.template.version,
+      context:standard.context,instructions:standard.instructions,useWorld:standard.useWorld,plugins:standard.plugins});
     await writeFile(join(assetRoot,'builtin/templates',index.template.file),body);
     index.template.sha256=createHash('sha256').update(body).digest('hex');
     index.themes=index.themes.filter((theme:{defaultFor?:string})=>theme.defaultFor);
@@ -27,14 +27,14 @@ export async function launch(overrides:Partial<Launch>&{assetRoot?:string}={}){
 export function start(options:Launch&{assetRoot:string}){
   return compose(options,{assetRoot:options.assetRoot});
 }
-export async function service(url?:string,world=true,policy?:Launch['canAccessSession'],mediaFetch?:typeof fetch, overrides:Partial<Launch>&{assetRoot?:string}={}){
+export async function service(url?:string,policy?:Launch['canAccessSession'],mediaFetch?:typeof fetch, overrides:Partial<Launch>&{assetRoot?:string}={}){
   const options=await launch({...overrides,...policy&&{canAccessSession:policy}});
   const registry=builtinModels();
   const provider=registry.getProvider(textConfig.providerId)!;
   const chat=registry.getModel(textConfig.providerId,textConfig.modelId)!;
   const local={...chat,contextWindow:100000,baseUrl:url??'http://127.0.0.1:1/v1'};
   registry.setProvider({...provider,baseUrl:local.baseUrl,getModels:()=>[local],getAllModels:()=>[local]});
-  const running=await compose(options,{registry,assetRoot:options.assetRoot,...mediaFetch&&{mediaFetch}},world);
+  const running=await compose(options,{registry,assetRoot:options.assetRoot,...mediaFetch&&{mediaFetch}});
   const server=await listen(running);
   onTestFinished(server.close);
   const root=server.url+'/api/v1';
@@ -59,7 +59,7 @@ export async function service(url?:string,world=true,policy?:Launch['canAccessSe
 }
 export function platformStream(response:Response){
   return stream(response,(type,value)=>{
-    if(type!=='session.event'||value.provider!=='platform'||typeof value.event!=='string'||!value.data)
+    if(type!=='session.event'||value.provider!==null||typeof value.event!=='string'||!value.data)
       throw Error('Expected a platform session event: '+JSON.stringify({type,value}));
     return {event:value.event,data:value.data as Record<string,unknown>};
   });

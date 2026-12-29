@@ -1,3 +1,4 @@
+import {sameProvider} from '@sillyrealms/contracts/plugin';
 import {layoutMotion,usePresence} from '../ui/components/ui/usePresence.js';
 import {TurnDialog} from './copy-dialog.js';
 import {useTranslation} from 'react-i18next';
@@ -87,10 +88,10 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
   const ambiguous=!cmd&&parsed.matches.length>1;
   const matches=useMemo(()=>isCommandDraft(text)?groups.flatMap(group=>{
     const rows=ambiguous?parsed.matches.filter(c=>c.group===group):commands.filter(c=>c.group===group&&
-      [c.item.id,c.ownerId,label(c.item.title,r.locale),c.group==='plugin'?sources?.[c.token.providerId]?.name:undefined]
+      [c.item.id,c.providerId,label(c.item.title,r.locale),c.group!=='system'?sources?.find(d=>sameProvider(d,c.token))?.name:undefined]
         .some(key=>key?.toLocaleLowerCase(r.locale).includes(query)));
     return group==='system'?rows:rows.sort((a,b)=>label(a.item.title,r.locale).localeCompare(label(b.item.title,r.locale),r.locale)
-      ||a.item.id.localeCompare(b.item.id)||a.ownerId.localeCompare(b.ownerId));
+      ||a.item.id.localeCompare(b.item.id)||a.providerId.localeCompare(b.providerId));
   }):[],[commands,text,query,r.locale,ambiguous,parsed.matches,sources]);
   const open=expanded&&!dismissed&&isCommandDraft(text)&&!chosen&&!(cmd&&parsed.editingArgs);
   const menu=useRef<HTMLDivElement>(null);
@@ -209,7 +210,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
       return warn(t('sessions:commandUnavailable'));
     }
     if(cmd?.item.disabledReason)return warn(label(cmd.item.disabledReason,r.locale));
-    if(!cmd&&(!view?.effectiveAgentId||!view.runtimeConfig.apiModelConfigId))return warn('请先选择可用的会话预设和模型');
+    if(!cmd&&(!view?.effectiveAgentId||!view.runtimeConfig.apiModelConfigId))return warn('请先选择可用的会话Agent和模型');
     const clear=()=>{if(r.draft().revision===draft.revision)edit('');};
     warn('');cancelVoice();
     if(cmd){
@@ -284,7 +285,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
               <strong>{t('sessions:commandGroup.'+group)}</strong>
               {rows.map(entry=>{
                 const i=visibleCommands.indexOf(entry),{item}=entry,title=label(item.title,r.locale);
-                const source=entry.group==='plugin'?sources?.[entry.token.providerId]?.name:undefined;
+                const source=entry.group!=='system'?sources?.find(d=>sameProvider(d,entry.token))?.name:undefined;
                 const detail=label(item.disabledReason??item.description,r.locale);
                 return <button type="button" key={entry.group==='system'?item.id:JSON.stringify(entry.token)} role="option" className={themeClass('command-option')} id={'cmd-'+i}
                   aria-selected={i===index} aria-disabled={!!item.disabledReason} onMouseDown={e=>e.preventDefault()}

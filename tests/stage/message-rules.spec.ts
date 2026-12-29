@@ -29,7 +29,7 @@ it('counts applicable rules per role and never truncates or splits a 101-rule jo
   await frame.getByText('Hello Player',{exact:true}).waitFor();
   await frame.getByText(/100 条/).waitFor();
   expect(await counts()).toEqual([]);
-  expect((await call(session)).runtimeConfig.ui.messageRules).toHaveLength(102);
+  expect((await call(session)).runtimeConfig.ui.messageRules).toHaveLength(0);
   await page.getByRole('button',{name:'会话面板',exact:true}).click();
   await page.locator('#tab-rules').click();
   await page.getByText(/101 \/ 100/).waitFor();

@@ -1,6 +1,6 @@
 import {outgoing,methods,type Boot,type FrameReply,type Draft,type Feedback,type StageUpdate} from '@sillyrealms/contracts/frame';
 import {session} from '../client/session.js';
-import {resources} from './providers.js';
+import {resources} from './components.js';
 import type {Deployment} from '@sillyrealms/contracts/deployment';
 import type {drafts} from './draft.js';
 import {ServerError,type Client} from '../transport/http.js';
@@ -99,7 +99,7 @@ export function mount(frame:HTMLIFrameElement,deployment:Deployment,client:Clien
   frame.src=url.href;
   function bind(items:Caller[]){
     for(const item of items)callers.set(item.scope,item);
-    if(sid)callers.set('platform',{providerId:'platform',ownerKind:'platform',ownerId:'',scope:'platform'});
+    if(sid)callers.set('platform',{providerType:'platform',providerId:'',scope:'platform'});
   }
   return {send,init(data:Boot,items:Caller[]){
     if(data.kind==='session'){

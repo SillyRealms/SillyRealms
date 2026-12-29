@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {PluginUninstall} from './PluginUninstall.js';
 import {PluginInstall} from './PluginInstall.js';
+import type {CapabilityPatch} from '@sillyrealms/contracts/plugin';
 import {watchPlugins} from '../../client/plugins.js';
 import {errorMessage} from '../../../ui/i18n/errors.js';
-import { CircleArrowUp, Copy, LockKeyhole, Trash2 } from 'lucide-react';
+import { CircleArrowUp, Copy, Trash2 } from 'lucide-react';
 import { Navigate, useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../../ui/components/ui/Notifications.js';
@@ -19,7 +20,7 @@ import { ErrorNotice, Loading } from '../../../ui/app/ui.js';
 import { PluginSourceBadge } from '../../controls/management/ManagementData.js';
 import { useResource } from '../../controls/management/data.js';
 import { api } from '../../client/request.js';
-import { PluginCapabilities } from './PluginCapabilities.js';
+import { CapabilitySettings } from './PluginCapabilities.js';
 import { pluginDisplayText, type PluginItem } from './catalog.js';
 import { currentLocale } from '../../../ui/i18n/instance.js';
 
@@ -33,27 +34,34 @@ function PluginStatus({ plugin }: { plugin: PluginItem }) {
   </Badge>;
 }
 
-function PluginDetailSections({ plugin, children }: { plugin: PluginItem; children: ReactNode }) {
+function PluginDetailSections({plugin,children,busy,patch}:{plugin:PluginItem;children:ReactNode;busy:boolean;patch:(change:CapabilityPatch)=>void}) {
   const { t } = useTranslation('common');
-  const [active, setActive] = useState<'settings' | 'management'>('management');
+  const [active, setActive] = useState<'settings'|'management'|'capabilities'>('management');
   const surface=useSurface();
-  const hasSettings = !!plugin.manifest?.settings && !plugin.error;
+  const hasSettings = plugin.enabled && !!plugin.manifest?.settings && !plugin.error;
   const showSettings = hasSettings && active === 'settings';
-  const tabs = useTabIndicator(showSettings ? 'settings' : 'management');
+  const showCapabilities=active==='capabilities';
+  const tabs=useTabIndicator(showSettings?'settings':showCapabilities?'capabilities':'management');
 
   return <>
     <nav ref={tabs} className={styles.tabs} aria-label={plugin.name || plugin.id}>
-      <Button variant="tab" aria-current={!showSettings ? 'page' : undefined} onClick={() => setActive('management')}>
+      <Button variant="tab" aria-current={!showSettings&&!showCapabilities ? 'page' : undefined} onClick={() => setActive('management')}>
         {t('pluginManagement')}
+      </Button>
+      <Button variant="tab" aria-current={showCapabilities?'page':undefined} onClick={()=>setActive('capabilities')}>
+        {t('pluginCapabilities')}
       </Button>
       {hasSettings && <Button variant="tab" aria-current={showSettings ? 'page' : undefined} onClick={() => setActive('settings')}>
         {t('pluginSettings')}
       </Button>}
     </nav>
+    {showCapabilities&&<section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginCapabilities')}>
+      <CapabilitySettings plugin={plugin} busy={busy} patch={patch}/>
+    </section>}
     {showSettings && <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginSettings')}>
       <PackageView {...surface} id={plugin.id}/>
     </section>}
-    <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginManagement')} hidden={showSettings}>
+    <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginManagement')} hidden={showSettings||showCapabilities}>
       {children}
     </section>
   </>;
@@ -106,19 +114,20 @@ export function PluginsPage() {
   if (publisher && catalog.value && !selected) return <Navigate to="/plugins" replace/>;
   const title = selected?.name;
   const github = selected?.github;
-  const updateVersion = github?.status==='available' ? github.version : undefined;
+  const updateVersion=selected?.upgrade?.version;
   const updateLabel = updateVersion && t('pluginUpdateTo',{version:updateVersion});
 
-  async function change(path: string, method: string, enabled?: boolean) {
+  async function change(path: string, method: string, body?: {enabled:boolean}|CapabilityPatch) {
     if (!selected || busy || target!==undefined) return;
     setBusy(true);
     try {
       await api('/plugins/' + selected.id + '/' + path, {
-        method, ...enabled!==undefined&&{body:JSON.stringify({enabled})},
+        method, ...body&&{body:JSON.stringify(body)},
       });
       catalog.replace(await api<{ items: PluginItem[] }>('/plugins'));
     } catch (error) {
       notify({ error });
+      if(path==='capabilities')catalog.reload();
     } finally {
       setBusy(false);
     }
@@ -133,7 +142,7 @@ export function PluginsPage() {
   }
 
   return <section className={styles.page}>
-    {removing&&<PluginUninstall plugin={removing} close={()=>setRemoving(undefined)} removed={()=>{
+    {removing&&<PluginUninstall plugin={removing} close={()=>{setRemoving(undefined);catalog.reload();}} removed={()=>{
       setRemoving(undefined);
       catalog.reload();
       navigate('/plugins',{replace:true});
@@ -166,34 +175,27 @@ export function PluginsPage() {
             </Button>}
             <PluginStatus plugin={selected}/>
           </header>
-          <PluginDetailSections plugin={selected}>
+          <PluginDetailSections plugin={selected} busy={busy} patch={body=>void change('capabilities','PATCH',body)}>
             <dl className={styles.facts}>
               <dt>{t('pluginPublisher')}</dt>
               <dd className={styles.identifier}><code>{selected.id}</code>{typeof navigator.clipboard?.writeText === 'function' && <IconButton size="compact" aria-label={t('pluginCopyId')} onClick={() => void copyId(selected.id)}><Copy size={14}/></IconButton>}</dd>
               {selected.version && <><dt>{t('pluginVersion')}</dt><dd>{selected.version}</dd></>}
               {github&&<><dt>{t('pluginGithub')}</dt><dd>{github.repository} · {github.commit.slice(0,8)}</dd></>}
-              {github?.issue&&<><dt>{t('pluginCheckFailed')}</dt><dd>{errorMessage(github.issue)}</dd></>}
               {selected.description && <><dt>{t('pluginIntro')}</dt><dd>{selected.description}</dd></>}
-              <PluginCapabilities manifest={selected.manifest}/>
-              {selected.source==='builtin'?<>
-                <dt>{t('pluginEnable')}</dt>
-                <dd className={styles.lock}><LockKeyhole size={14} aria-hidden="true"/>{t('pluginAlwaysEnabled')}</dd>
-              </>:!selected.error && <>
+              {!selected.error && <>
                   <dt><label htmlFor="plugin-enabled">{t('pluginEnable')}</label></dt>
                   <dd><Switch id="plugin-enabled" checked={selected.enabled} disabled={busy} label={t('pluginEnable')}
-                    onChange={v => void change('enabled', 'PATCH', v)}/></dd>
+                    onChange={v => void change('enabled','PATCH',{enabled:v})}/></dd>
               </>}
-              {selected.manifest?.runtime?.provider?.tools?.map(tool=><div key={tool.name}><dt>{tool.title}</dt><dd>{tool.name}</dd></div>)}
-              {selected.manifest?.agent&&<><dt>{t('presets:title')}</dt><dd>{selected.manifest.agent.id}</dd></>}
             </dl>
 
             {selected.error==='GITHUB_PLUGIN_ID_MISMATCH'?<p role="alert">{errorMessage(selected.error)}</p>:
               selected.error&&<ErrorNotice message={selected.error} onRetry={busy?undefined:()=>void change('retry','POST')}/>}
-            {selected.source!=='builtin'&&<div className={styles.uninstall}>
+            <div className={styles.uninstall}>
               <Button intent="danger" disabled={busy} icon={<Trash2 size={16}/>} onClick={()=>setRemoving(selected)}>
                 {t('pluginUninstall')}
               </Button>
-            </div>}
+            </div>
           </PluginDetailSections>
         </section> : publisher && <div className={styles.empty}><p>{t('pluginMissing')}</p></div>}
       </>}

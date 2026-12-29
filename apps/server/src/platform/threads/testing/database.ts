@@ -25,7 +25,7 @@ export function lease(threads:Threads,runId='r',target=t){
 }
 export const admission=(l:WriteLease)=>({executionId:l.runId,target:l.history.target,agentId:'agent',
   input:{role:'user' as const,content:'U',timestamp:1},
-  contexts:[{role:'user',type:'context' as const,payload:{key:'X',title:'Title',message:{role:'user' as const,content:'C',timestamp:0}}}]});
+  contexts:[{provider:{providerType:'world' as const,providerId:'user'},type:'context' as const,payload:{key:'X',title:'Title',message:{role:'user' as const,content:'C',timestamp:0}}}]});
 export function start(threads:Threads,id='r',target=t) {
   const l=lease(threads,id,target);
   const receipt=l.record.accept(admission(l));
@@ -40,11 +40,11 @@ export function finish(l:WriteLease) {
   return result;
 }
 export function batch(l:WriteLease,name:string,complete=true) {
-  const toolRef={provider:'p',name:'test'};
+  const toolRef={providerType:'plugin' as const,providerId:'demo/p',name:'test'};
   const {entryId}=l.record.assistant({...answer(name),calls:[{id:'1',modelName:'test_p',toolRef}],message:{role:'assistant',stopReason:'toolUse',timestamp:1,
     content:[{type:'toolCall',id:'1',name:'test_p',arguments:{}}]}});
   const result={assistantEntryId:entryId,toolRef,order:0,status:'success' as const,
-    references:[{source:'p',ref_id:name},{source:'p',ref_id:name}],message:{role:'toolResult' as const,timestamp:2,
+    references:[{providerType:'plugin' as const,providerId:'demo/p',refId:name},{providerType:'plugin' as const,providerId:'demo/p',refId:name}],message:{role:'toolResult' as const,timestamp:2,
       toolCallId:'1',toolName:'test_p',isError:false,content:[{type:'text' as const,text:'result'}]}};
   if(complete) l.record.toolResult(result);
   return result;

@@ -6,9 +6,6 @@ const sha=z.string().regex(/^[a-f0-9]{40}$/);
 const pathPattern=/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
 export const origin=z.object({repositoryId:z.string().regex(/^[1-9]\d*$/),repository:z.string().regex(pathPattern),commit:sha});
 export type Origin=z.infer<typeof origin>;
-export const checked=z.object({version,commit:sha,checkedAt:z.number().int().nonnegative(),notes:z.string().optional(),
-  specVersion:z.union([z.string(),z.number()]),minHostVersion:version.optional()});
-export type Checked=z.infer<typeof checked>;
 export function repository(url:string){
   const raw=/^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)\/?$/i.exec(url)?.[1]?.replace(/\.git$/i,'');
   if(!raw||!pathPattern.test(raw)||/\/\.+$/.test(raw))throw Error('GITHUB_INVALID_URL');
@@ -17,7 +14,7 @@ export function repository(url:string){
 const info=z.object({id:z.number().int().positive(),full_name:z.string().regex(pathPattern),private:z.literal(false)});
 const release=z.object({draft:z.literal(false),prerelease:z.literal(false),tag_name:z.string(),body:z.string().nullish()});
 const reference=z.object({object:z.object({type:z.enum(['tag','commit']),sha})});
-const header=z.object({id:z.string(),version,specVersion:checked.shape.specVersion,minHostVersion:version.optional()});
+const header=z.object({id:z.string(),version,specVersion:z.union([z.string(),z.number()]),minHostVersion:version.optional()});
 
 // Only the API repository name is case-insensitive. Never rewrite a manifest ID.
 export function matchesRepository(id:string,repository:string){
@@ -103,8 +100,7 @@ export async function latest(repo:string,signal:AbortSignal,expected?:Expected){
   if(tag!=='v'+data.version)throw Error('GITHUB_INVALID_TAG');
   const manifest=pinned??(compatible(data)?parseManifest(raw):undefined);
   const github={repository:meta.full_name,repositoryId:String(meta.id),commit};
-  const update:Checked={version:data.version,commit,specVersion:data.specVersion,minHostVersion:data.minHostVersion,
-    checkedAt:Date.now(),notes:body?body.slice(0,16384)+(body.length>16384?'…':''):undefined};
+  const update={version:data.version,commit,notes:body?body.slice(0,16384)+(body.length>16384?'…':''):undefined};
   return {github,update,manifest};
 }
 export async function download(github:Origin,signal:AbortSignal){

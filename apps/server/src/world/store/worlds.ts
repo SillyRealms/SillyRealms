@@ -1,6 +1,6 @@
 import type {Storage} from '../../infra/sqlite/connection.js';
 import type {Content,WorldCard} from '../content/card.js';
-import type {Json} from '../content/state-validation.js';
+import type {Json} from '../state/schema/definition.js';
 type Position={id:string;createdAt:number};
 type Page={q?:string|undefined;tags:string[];limit:number;before?:Position|undefined};
 type Summary=Position & Pick<Content,'name'|'publication'> & {cover:string|null;revision:number;updatedAt:number;
@@ -62,11 +62,11 @@ export function worlds(db:Storage) {
     return {specVersion:row.spec_version,data} as WorldCard;
   }
   function presentation(id:string) {
-    const row=db.prepare(`SELECT revision,name,cover,ui_json,resources_json,
+    const row=db.prepare(`SELECT revision,name,cover,resources_json,
       (SELECT json_group_array(json_object('id',c.value->>'id','name',c.value->>'name','avatar',c.value->>'avatar'))
        FROM json_each(w.characters_json) c) AS characters FROM worlds w WHERE id=?`).get(id);
     if(!row) throw Error('WORLD_NOT_FOUND');
-    return {id,revision:Number(row.revision),name:String(row.name),cover:row.cover as string|null,ui:JSON.parse(String(row.ui_json)) as NonNullable<Content['ui']>|null,
+    return {id,revision:Number(row.revision),name:String(row.name),cover:row.cover as string|null,
       resources:JSON.parse(String(row.resources_json)) as NonNullable<Content['resources']>|null,
       characters:JSON.parse(String(row.characters)) as {id:string;name:string;avatar:string|null}[]};
   }
@@ -125,9 +125,9 @@ export function worlds(db:Storage) {
     return Number(row.revision);
   }
   function ui(id:string){
-    const row=db.prepare('SELECT ui_json FROM worlds WHERE id=?').get(id);
+    const row=db.prepare('SELECT name,revision,ui_json FROM worlds WHERE id=?').get(id);
     if(!row)throw Error('WORLD_NOT_FOUND');
-    return JSON.parse(String(row.ui_json)) as NonNullable<Content['ui']>|null;
+    return {name:String(row.name),revision:Number(row.revision),ui:JSON.parse(String(row.ui_json)) as NonNullable<Content['ui']>|null};
   }
   return {get,page,content,presentation,revision,ui,patch,insert,replace,installed,findInstall,verify,
     candidates:(id:string,name:string)=>query(' WHERE w.id=? OR w.name=?',[id,name]),

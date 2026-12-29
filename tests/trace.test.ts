@@ -11,12 +11,12 @@ it('traces actual requests, commits and hook owners without leaking to a differe
   const model=await modelServer('ok','note','ok','ok','ok');
   const {setup,call,request,options}=await service(model.url);
   const {session,sessionId,runs}=await setup(),base=session+'/traces';
-  await call(runs,'POST',{input:'unobserved'});
+  await call(runs,'POST',{agentId:'narrative',input:'unobserved'});
   const path=join(options.dataRoot,'.runtime','observation');
   expect(await readdir(path)).toEqual([]);
   await installZip(call,await pack());
-  const ui=(await call(session+'/ui/prepare','POST',{})).ui['demo/test'];
-  const [owner]=await call(session+'/providers/components','POST',{providerId:'demo/test',version:ui.version,components:ui.components});
+  const ui=(await call(session+'/ui')).ui.find((row:{providerId:string})=>row.providerId==='demo/test');
+  const [owner]=await call(session+'/ui/components','POST',{providerType:'plugin',providerId:'demo/test',version:ui.version,components:ui.components});
   const plugin={...on,'X-SR-Binding':owner.binding.token};
   const result=await call(runs,'POST',{agentId:'plugin:demo/test#story',input:'hello'},on);
   expect(result.status).toBe('completed');
@@ -24,10 +24,10 @@ it('traces actual requests, commits and hook owners without leaking to a differe
   await call('/agent/complete','POST',{sessionId,messages:[{role:'user',content:'direct'}]},plugin);
   await expect.poll(async()=> (await call(base)).items.filter((r:{status:string;pendingNodes:number})=>r.status==='completed'&&!r.pendingNodes).length).toBe(3);
   expect((await call(base+'/sources')).items.map((s:{source:{name:string};count:number})=>[s.source.name,s.count])).toEqual([['Demo',2],['Platform',1]]);
-  const first=await call(base+'?source=plugin%3Ademo%2Ftest&limit=1');
+  const first=await call(base+'?source=%5B%22plugin%22%2C%22demo%2Ftest%22%5D&limit=1');
   expect(first.items[0]).toMatchObject({mode:'complete',threadId:null,agentId:null});
   expect((await call(base+'/'+first.items[0].executionId)).supported).toEqual([]);
-  const next=await call(base+'?source=plugin%3Ademo%2Ftest&cursor='+first.cursor);
+  const next=await call(base+'?source=%5B%22plugin%22%2C%22demo%2Ftest%22%5D&cursor='+first.cursor);
   expect(next.items[0]).toMatchObject({mode:'execute',threadId:'main',agentId:'narrative'});
   expect((await call(base+'/'+next.items[0].executionId)).supported).toHaveLength(6);
   const run=base+'/'+result.runId;
@@ -50,7 +50,7 @@ it('traces actual requests, commits and hook owners without leaking to a differe
   expect(response.content).toContain('tool_calls');
   const hook=run+'/nodes/'+nodes.find((n:{kind:string;meta:{name:string;phase:string}})=>n.meta.name==='Stop').nodeId;
   const stop=await call(hook);
-  expect(stop.children[0]).toMatchObject({status:'completed',meta:{participant:{id:'demo/test',version:'1.0.0',name:'Demo'}}});
+  expect(stop.children[0]).toMatchObject({status:'completed',meta:{participant:{providerType:'plugin',providerId:'demo/test',version:'1.0.0',name:'Demo'}}});
   expect(JSON.parse((await call(hook+'/payload?part=input')).content).runId).toBe(result.runId);
   const other=(await call('/world-sessions','POST',choice)).sessionId;
   for(const route of [run,detail,detail+'/payload?part=request']){
@@ -83,7 +83,7 @@ it('separates a temporary summary request from the initial request and returns o
   const mock=await modelServer('unicode','ok','ok','ok','ok');
   const {call,setup}=await service(mock.url);
   const {runs,session,sessionId}=await setup(),base=session+'/traces';
-  await call(runs,'POST',{input:'饭'.repeat(640)},on);
+  await call(runs,'POST',{agentId:'narrative',input:'饭'.repeat(640)},on);
   await expect.poll(async()=>(await call(base)).items[0]?.status).toBe('completed');
   const snapshot=await call(base);
   const changes=base+'?since='+snapshot.watermark;
@@ -108,7 +108,7 @@ it('retains Interrupt and Stop after the initiating connection leaves, then dele
   const mock=await modelServer('hold');
   const {setup,request,call,options,server}=await service(mock.url);
   const {session,runs}=await setup(),base=session+'/traces';
-  const channel=stream(await request(runs,'POST',{input:'go'},{...on,accept:'text/event-stream'}));
+  const channel=stream(await request(runs,'POST',{agentId:'narrative',input:'go'},{...on,accept:'text/event-stream'}));
   const {runId}=await channel.until('accepted');
   await expect.poll(async()=>(await call(base)).items[0]?.status).toBe('running');
   await channel.cancel();
@@ -128,7 +128,7 @@ it('retains Interrupt and Stop after the initiating connection leaves, then dele
   await mkdir(stale);
   await writeFile(join(stale,'trace.sqlite'),'old data');
   await mkdir(join(directory,'keep'));
-  const fresh=await service(undefined,true,undefined,undefined,{dataRoot:options.dataRoot});
+  const fresh=await service(undefined,undefined,undefined,{dataRoot:options.dataRoot});
   expect(await readdir(directory)).toEqual(['keep']);
   expect((await fresh.call(base)).items).toEqual([]);
   expect((await fresh.call(runs)).items).toHaveLength(2);
@@ -137,11 +137,11 @@ it('retains Interrupt and Stop after the initiating connection leaves, then dele
 it('isolates host policy failures, a failed hook and a broken observation store from the run',async()=>{
   const mock=await modelServer('ok','ok');
   let denied=false;
-  const {call,request,setup,options}=await service(mock.url,true,async()=>!denied);
+  const {call,request,setup,options}=await service(mock.url,async()=>!denied);
   const {runs,session}=await setup(),base=session+'/traces';
   const broken=script.replace('return {deny:true}',"throw TypeError('角色不存在 token=private-hook-value')");
   await installZip(call,await pack(manifest,broken));
-  const {runId,status}=await call(runs,'POST',{input:'test'},on);
+  const {runId,status}=await call(runs,'POST',{agentId:'narrative',input:'test'},on);
   expect(status).toBe('completed');
   const path=base+'/'+runId;
   await expect.poll(async()=>(await call(base)).items[0]?.pendingNodes).toBe(0);
@@ -168,7 +168,7 @@ it('isolates host policy failures, a failed hook and a broken observation store 
   expect(second.options.dataRoot).not.toBe(options.dataRoot);
   await rmdir(join(second.options.dataRoot,'.runtime','observation'));
   await writeFile(join(second.options.dataRoot,'.runtime','observation'),'unavailable');
-  expect((await second.call(setup2.runs,'POST',{input:'test'},on)).status).toBe('completed');
+  expect((await second.call(setup2.runs,'POST',{agentId:'narrative',input:'test'},on)).status).toBe('completed');
   await new Promise(resolve=>setTimeout(resolve,100));
   expect((await second.call(setup2.runs)).items).toHaveLength(2);
 });
@@ -177,7 +177,7 @@ it('reports rejected requests without leaking authentication material or replayi
   const model=await modelServer('failed');
   const {call,setup,options}=await service(model.url);
   const {session,runs}=await setup(),base=session+'/traces';
-  const {runId}=await call(runs,'POST',{input:'rejected'},on);
+  const {runId}=await call(runs,'POST',{agentId:'narrative',input:'rejected'},on);
   await expect.poll(async()=>(await call(base)).items[0]?.status).toBe('failed');
   const path=base+'/'+runId;
   const timeline=await call(path);

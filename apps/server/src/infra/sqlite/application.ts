@@ -2,7 +2,7 @@ import {closeSync,existsSync,lstatSync,mkdirSync,openSync,readFileSync,readdirSy
 import {isAbsolute,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {openDatabase} from './connection.js';
-import {checkIntegrity,migrate,validatePlan,type MigrationPlan} from './migrate.js';
+import {checkIntegrity,checkLayout,migrate,validatePlan,type MigrationPlan} from './migrate.js';
 export type {MigrationPlan} from './migrate.js';
 
 const id=0x53525633;
@@ -74,6 +74,7 @@ export async function application(root:string,schemas:readonly string[],plan:Mig
           const actual=new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(row=>row.name));
           for(const [,name] of schemas.join('\n').matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(\w+)/gi))
             if(!name||!actual.has(name))throw Error('DATABASE_INCOMPLETE');
+          checkLayout(db,schemas);
         }
       }
       let closed=false;

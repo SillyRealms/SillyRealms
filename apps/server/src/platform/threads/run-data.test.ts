@@ -8,7 +8,7 @@ it('commits only validated providers with the run and rolls back on admission er
   data.set('scene',1);
   l.runData('plugin/b','b').set('scene',2);
   expect(s.runs(t).items).toEqual([]);
-  const input={...admission(l),contextProviders:['a']};
+  const input={...admission(l),contextProviders:[{providerType:'plugin' as const,providerId:'a'}]};
   db.exec("CREATE TRIGGER fail BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT,'fault'); END");
   expect(()=>l.record.accept(input)).toThrow('fault');
   expect(db.prepare('SELECT * FROM run_data').all()).toEqual([]);
@@ -58,14 +58,14 @@ it('drops the entire draft when cancelled before admission and starts the next r
   data.set('scene',{floor:4});
   controller.abort(Error('cancelled'));
   expect(()=>data.get('scene')).toThrow('cancelled');
-  expect(()=>l.record.accept({...admission(l),contextProviders:['a']})).toThrow('cancelled');
+  expect(()=>l.record.accept({...admission(l),contextProviders:[{providerType:'plugin' as const,providerId:'a'}]})).toThrow('cancelled');
   l.release();
   expect(s.runs(t).items).toEqual([]);
   const next=lease(s,'next');
   const fresh=next.runData('plugin/a','a');
   expect(fresh.get('scene')).toBeNull();
   expect(fresh.page({key:'scene'})).toEqual({items:[]});
-  next.record.accept({...admission(next),contextProviders:['a']});
+  next.record.accept({...admission(next),contextProviders:[{providerType:'plugin' as const,providerId:'a'}]});
   finish(next);
   expect(s.runData(t,'next','plugin/a').get('scene')).toBeNull();
 });
@@ -84,7 +84,7 @@ it('merges variable drafts with only accepted context changes once per key',asyn
     expect(a.get('x')?.value).toBe('A');
   }
   expect(s.runs(t).items).toEqual([]);
-  l.record.accept({...admission(l),contextProviders:['kept']});
+  l.record.accept({...admission(l),contextProviders:[{providerType:'plugin' as const,providerId:'kept'}]});
   finish(l);
   expect(s.runData(t,l.runId,'kept').get('x')).toMatchObject({value:'B',version:2});
   expect(s.runData(t,l.runId,'kept').get('remove')).toBeNull();
@@ -149,7 +149,7 @@ it('shares submit writes with variables, then follows the same target after admi
   const context=first.runData(ns,'a','context');
   context.set('x','accepted',2);
   expect(()=>hook.set('x','racing',2)).toThrow('VERSION_CONFLICT');
-  first.record.accept({...admission(first),contextProviders:['a']});
+  first.record.accept({...admission(first),contextProviders:[{providerType:'plugin' as const,providerId:'a'}]});
   expect(hook.get('x')).toMatchObject({value:'accepted',version:3});
   expect(hook.set('x','running',3).version).toBe(4);
   finish(first);

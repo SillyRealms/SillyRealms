@@ -7,7 +7,7 @@ it.each([
   {touch:true,width:390,theme:'warm-white'},
   {touch:false,width:1024,theme:'cream-wild-pixel-classic'},
 ])('leaves modal controls alone until keyboard navigation or text entry at $width px',async({touch,width,theme})=>{
-  const {page:host,webOrigin}=await browser([],true,resolve('apps/server/dist/bootstrap'));
+  const {page:host,webOrigin}=await browser([],resolve('apps/server/dist/bootstrap'));
   const page=await host.context().browser()!.newPage({viewport:{width,height:844},hasTouch:touch});
   page.setDefaultTimeout(6000);
   const errors:string[]=[];

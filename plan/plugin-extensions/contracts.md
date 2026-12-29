@@ -5,9 +5,9 @@
 <a id="versions"></a>
 ## 版本唯一表
 
-这是目标版本，不表示当前已发布。每种协议一个读取器、一种合法形状，旧版、混用和多余字段拒绝。不同协议可以有各自的版本号。
+下表记录本次工作区协议和上一版基线。应用的对外发布另行验收。每种协议一个读取器、一种合法形状，旧版、混用和多余字段拒绝。不同协议可以有各自的版本号。
 
-| 载体 | 当前 → 目标 | 同步检查 |
+| 载体 | 基线 → 工作区 | 同步检查 |
 | --- | --- | --- |
 | SQLite | 8 → 9 | main/migrations.ts 的 baseline=current=9、steps=[]，发行清单 minSchema=maxSchema=9，核对桌面与 Android |
 | 插件清单 | 0.1 → 0.2 | contracts/plugin 的 pluginSpec、文件夹、ZIP、GitHub、预装快照、作者工具 |
@@ -16,9 +16,10 @@
 | Frame | 10 → 11 | Host、Frame 双向守卫，旧握手直接失败 |
 | Contracts、插件 SDK | 各 0.1.0 → 0.2.0 | 包导出、运行时守卫、工作区依赖、类型断言和消费项目 |
 | 舞台 SDK | 0.2.0 → 0.3.0 | 编译器允许的导出、组件、命令和宿主客户端 |
-| HTTP、资源索引、初装待办 | 保留 /api/v1、schemaVersion 1、schemaVersion 1 | 新端点及严格请求体，索引和待办的外层格式不变，内容另按所属协议核验 |
+| HTTP、初装待办 | 保留 /api/v1、initialization.json schemaVersion 1 | 请求与响应一次切换，待办 pending.plugins、pending.worlds 仍为 ID 数组 |
+| bootstrap/index.json | schemaVersion 1 → 2 | 构建与运行时共用 resourceIndex，严格仅接受 schemaVersion、template、themes、worlds、preinstalledPlugins。旧 plugins 即使为空也拒绝 |
 
-版本只在所有者处定义，构建脚本复用公开常量或经同一校验器验证。不得单独在构建脚本继续接受旧版本。若落地前已有其他布局占用目标编号，必须同时调整目标与所有检查点，不发布同号异构协议。作品 release.version、插件 version 和应用发行号独立。本次不分配未知的正式插件版本或摘要。
+版本只在所有者处定义，构建脚本复用公开常量或经同一校验器验证。不得单独在构建脚本继续接受旧版本。若落地前已有其他布局占用目标编号，必须同时调整目标与所有检查点，不发布同号异构协议。作品 release.version、插件 version 和应用发行号独立。正式预装插件的版本、提交和归档摘要见[发行清单](../../distribution/manifest.json)。
 
 <a id="manifest"></a>
 ## 1. 插件作者如何声明
@@ -191,7 +192,7 @@ useWorld 只决定本次是否提供世界变量、常驻资料、关键词贡�
 
 ### 编辑器、保存与解析
 
-保留 `/api/v1/agent-definitions` 的列表、详情、创建、复制、更新、恢复、删除、模板、导入导出及引用检查。移除旧 /agent-definitions/extensions。编辑器展示「使用世界能力」开关及有序插件列表，支持手动添加、移除和排序。插件列表从 GET /plugins 的已校验元数据选择，显示停用和缺失项。只读展示包能力及变量提示。世界变量提示复用 World 导出的静态说明，不增加内置能力选择接口。不可按安装、启停、打开、另存或导出自动增删依赖。预设没有单项能力开关。空列表保持为空。
+保留 `/api/v1/agent-definitions` 的列表、详情、创建、复制、更新、恢复、删除、模板、导入导出及引用检查。移除旧 /agent-definitions/extensions。编辑器展示「使用世界能力」开关及有序插件列表，支持手动添加、移除和排序。系统定义同样可以手动编辑插件列表，删除插件来源锁，保留系统预设本身的防删除和主动恢复规则。插件列表从 GET /plugins 的已校验元数据选择，显示停用和缺失项。只读展示包能力及变量提示。世界变量提示复用 World 导出的静态说明，不增加内置能力选择接口。不可按安装、启停、打开、另存或导出自动增删依赖。预设没有单项能力开关。空列表保持为空。
 
 导入和安装可保留当前未安装的依赖，执行时严格按[依赖处理表](capabilities.md#dependencies)检查。作者在启用的指令里直接引用未列入的插件时，定义校验报告具体节点，编辑器允许保留未保存草稿。世界资料可由多份定义共用，导入卡片只验证语法，执行时仅对本次可达的正文检查依赖。
 
@@ -247,9 +248,9 @@ type Temporary = Request & { agentId: string }
 | 技能 | 每个技能一项，展示名称和摘要 | 从工具目录剔除，助手不能访问该技能的文件或脚本 |
 | 生命周期事件 | 每个已订阅事件一项，保留删除事件的全局范围说明 | 不派发对应事件，不影响其他订阅 |
 
-例如同时声明两项工具和一项事件时，首行展示「工具」「生命周期事件」两个标签，下方展示三个开关。变量与动态上下文保留独立开关，均不归入 Hook。原生插件与纯技能插件同样从宿主已校验的目录取得明细，不依赖脚本清单是否存在，不执行插件方法。
+例如同时声明两项工具和一项事件时，首行展示「工具」「生命周期事件」两个标签，下方展示三个开关。变量与动态上下文保留独立开关，均不归入 Hook。静态包和纯技能插件同样从宿主已校验的目录取得明细，不依赖脚本清单是否存在，不执行插件方法。
 
-**全局配置**　安装记录、总开关和定义依赖分别管理。首次安装、离线预装和卸载后重装一律 enabled=false，包括行动建议。已登记的原生扩展也遵循首次关闭和手动启用规则，保留原有内置卸载保护。安装时仍校验脚本签名和静态元数据，并按 install 指令提交用户副本。预检沙箱随检查结束释放，未启用不创建可调用实例、不挂 UI 或设置页、不订阅事件、不开放包内 ID。插件详情仍可查看声明及停用原因。
+**全局配置**　安装记录、总开关和定义依赖分别管理。首次安装、离线预装和卸载后重装一律 enabled=false，包括行动建议。`PluginSource = 'local' | 'github'`，ZIP 本地安装为 local，远端及已锁定的 GitHub 预装为 github。预装无第三种来源或管理标志。删除 native 与内置包入口、ID 保留表、覆盖保护、强制启用、锁图标与卸载限制。所有安装均可手动启停、正常覆盖及卸载。保留来源核验、用户确认、安装修订和删除私有数据时的在用检查。管理与舞台中插件沿用 github 先于 local、组内完整 ID 升序，不再有特殊排序权重，执行顺序仍由定义决定。安装时仍校验脚本签名和静态元数据，并按 install 指令提交用户副本。预检沙箱随检查结束释放，未启用不创建可调用实例、不挂 UI 或设置页、不订阅事件、不开放包内 ID。插件详情仍可查看声明及停用原因。
 
 首次分项偏好默认开启，总开关关闭时显示为不可操作。用户明确启用并成功加载后才可获得实例。启用或重试失败显示真实加载状态，不产生半有效回调。停用立即阻止新获取并撤销舞台绑定。重启、直接覆盖安装或升级保留已有总开关和仍存在的同名分项偏好。新增分项默认开启，移除时清理对应键，卸载后重装重置偏好。私有数据遵循原卸载选项。正在执行的任务及其后续回调使用已取快照。删除通知按删除提交点取有效订阅。启停和升级不改写用户定义依赖，用户确认覆盖安装副本时仍写入包内原文。
 
@@ -267,62 +268,312 @@ type Temporary = Request & { agentId: string }
 - 已安装版本、来源仓库和提交仍属安装信息。仅在当前进程发现经过核验且可升级的版本时保留升级所需的临时候选，提供原有升级操作。不展示「已是最新」、不兼容、异常或失败等检查状态。不持久化检查结果或时间，启动时不从安装记录恢复旧候选。保留检查并发、限流、取消和来源校验。
 - 手动升级失败只在当前操作中反馈，不保存失败结果。预检失败不替换已安装实例、不改开关。成功时写入新的安装事实并清除已消费候选。实际插件加载失败仍按原逻辑显示和重试，与版本检查失败分开处理。
 
-分项请求的 installationRevision 为插件详情提供的当前不透明安装修订，包含宿主管理的内置包。单项更新在事务中只修改对应关闭键，键为 `{kind}` 或 `{kind,name}`，按键去重；enabled 和 installationRevision 不入关闭数组。同键并发以最后成功提交为准，过期安装返回冲突并刷新。正在加载的失败包只显示可核验信息，不能凭猜测生成开关。插件管理和能力页面都不展示 World。
+分项请求的 installationRevision 为插件详情提供的当前不透明安装修订，两种来源都必有该字段。单项更新在事务中只修改对应关闭键，键为 `{kind}` 或 `{kind,name}`，按键去重；enabled 和 installationRevision 不入关闭数组。同键并发以最后成功提交为准，过期安装返回冲突并刷新。正在加载的失败包只显示可核验信息，不能凭猜测生成开关。插件管理和能力页面都不展示 World。
 
 移除 `GET /plugins/:publisher/:name/update`，`GET /plugins/updates` 的 SSE 通知只反映当前可操作候选及其清除。刷新列表不重新触发远端检查。预装、手工安装和升级共用包校验与批量定义校验。保留 GitHub 仓库身份、提交、摘要和来源验证。应用自身更新流程不随插件检查调整。
 
-### 新增或调整的 HTTP 负载
-
-以下为 data 内的目标字段。保留 [response.ts](../../apps/server/src/api/response.ts) 成功与错误信封，流式请求沿用现有流事件。未涉及的分页、安装身份、作品展示和模型字段维持现状。
+### 管理接口形状
 
 ```ts
-type NewSave = {
-  worldId:string, expectedRevision:number, userCharacterId:string, openingId:string,
-  title?:string|null, runtimeConfig?: {
-    agentId?:string, apiModelConfigId?:string|null,
-    thinkingLevel?:ThinkingLevel|null, fontSize?:number
-  }
-}
-type RuntimeConfig = {
-  agentId:string, apiModelConfigId:string|null,
-  thinkingLevel:ThinkingLevel|null, fontSize:number, ui:Selection
-}
 type CapabilityKey = {kind:'variables'|'dynamicContext'} |
   {kind:'tools'|'skills'|'hooks',name:string}
-type CapabilityPatch = CapabilityKey & {
-  installationRevision:string, enabled:boolean
-}
+type CapabilityPatch = CapabilityKey & {installationRevision:string,enabled:boolean}
 type Switch = CapabilityKey & {enabled:boolean}
 type AgentChange = {agentId:string,name:string,revision:number|null,references:number}
 type DefinitionSummary = {id:string,agentId:string,name:string,install:boolean}
 type PluginFields = {
-  installationRevision:string, enabled:boolean, agents:DefinitionSummary[],
-  capabilities:Switch[], variables:string[], dynamicContext:boolean,
+  source:'local'|'github', installationRevision:string, enabled:boolean,
+  agents:DefinitionSummary[], capabilities:Switch[], variables:string[], dynamicContext:boolean,
   tools:ToolDeclaration[], skills:SkillDescription[], hooks:string[]
 }
-
 ```
 
-| 入口 | 校验和结果 |
-| --- | --- |
-| POST /world-sessions | NewSave，expectedRevision 为详情页返回的安装修订正整数。服务端事务中复验，过期返回冲突并重新获取详情。成功 201 返回 `{sessionId}`。角色与开局错误保留 INVALID_USER_CHARACTER、INVALID_OPENING。字体仍限 13 至 21 |
-| GET /sessions/:id、POST /sessions/:id/ui/prepare | 保留 SessionBase、main、effectiveAgentId 和原准备元数据，RuntimeConfig 定义如上，新增 world 及目录形状见[舞台](stage.md#identity) |
-| GET /agent-definitions、/options、/template、/items/:id | 沿用原有分页与版本检查，详情和模板返回统一定义或对应包装。插件管理信息只从插件目录取得 |
-| GET /plugins、PATCH /plugins/:publisher/:name/capabilities | 列表为 `{items}`，每项合并 PluginFields。PATCH 传 CapabilityPatch，安装修订为当前 UUID，成功返回 `{item}`。enabled 分项值保留用户偏好，实际生效另与总开关、加载状态取交集 |
-| POST /plugins/inspect、包级 inspect、POST /plugins/install | 预览在原数据上增加有序 `agentChanges:AgentChange[]`，只含待写入项，null 表示新增。原 installId 绑定已验包及这份预览，确认仍只传 installId，任一冲突终止整个批次 |
+列表及详情从同一已验目录派生，SkillDescription 沿用 name、description、disableModelInvocation、revision。加载失败项保留可核验安装事实和错误，不虚构能力。安装预览用 agentChanges 代替单个 preset 和 hasPreset，安装票据绑定整个批次。定义列表和详情移除 requiredProviders，选择来自定义自身。完整管理、定义、执行和配套请求见[其他接口实例](examples.md#http-more)。
 
-上表路径省略 /api/v1。ToolDeclaration 沿用清单示例，SkillDescription 保留 name、description、disableModelInvocation、revision。DefinitionSummary 的 id 为文件局部 ID，agentId 为可调用的包内完整 ID。公开声明数组与开关由同一目录一次投影，禁止分别存两份。缺安装元数据的失败包返回原失败项与可核验信息，不宣称可执行。
+<a id="opening-schema"></a>
+## 世界卡 1.1 与开局
 
-**会话配置示例**　NewSave.runtimeConfig.agentId 允许省略，用于建档时选择库中默认项。该规则不适用于任何 run 或 execute 请求。世界三项绑定只存于 world_sessions。
-
-```json
-{
-  "agentId":"narrative",
-  "apiModelConfigId":"model-001",
-  "thinkingLevel":"medium",
-  "fontSize":16,
-  "ui":{"components":[],"messageRules":[]}
+```ts
+type StateDefinition = {
+  id:string, type:'string'|'number'|'boolean'|'json', value:Json,
+  description:string, rules?:Record<string,string>, min?:number, max?:number
 }
+type StateSchema = Partial<Record<'global'|'session'|'run',StateDefinition[]>>
+type Opening = {
+  id:string, name:string, content:string, userCharacterIds?:string[],
+  presentation?:Presentation, state?:{run:Record<string,Json>}
+}
+```
+
+- data.state 可省略。每域 id 唯一。value 必填且符合类型。沿用 [state-validation](../../apps/server/src/world/state/schema/definition.ts) 的安全键、有限数字、数值闭区间、JSON 深度、非空 description 与规则路径检查。rules 仍是说明文字，校验形状和路径，不解释为可执行规则。沿用现有姓名占位符检查。
+- opening 的 id、name、content、角色限制与展示规则保持不变。state 存在时只允许 run 对象。键必须是 data.state.run 的完整根 ID，值直接是新 value。只覆盖该字段整体，JSON 对象和数组不深合并。禁止路径、声明数组、其他域、未知或危险键、类型转换和越界。空覆盖等于没有覆盖，无定义时非空覆盖非法。按自有属性存在性取值，保留 0、false、空字符串和合法 JSON null。
+- [openingSchema](../../apps/server/src/world/content/validation.ts) 先检查原始键，再做严格结构与引用校验。World State 提供独立函数，按定义遍历，取覆盖或默认值，复用 validateStateValue 校验并深拷贝。导入、替换、发行预检对每个开局检查，建档复验所选开局，不修改定义，导出保留作者的稀疏覆盖。卡错误指向 `$.data.openings[i].state.run.<id>`，按原 INVALID_WORLD_CARD 规则反馈。客户端不能在建档请求自带覆盖。见[完整卡片](examples.md#opening-example)与[事务](design.md#opening)。
+
+<a id="session-api"></a>
+## 会话、舞台和线程 HTTP 契约
+
+以下为完整业务报文。路径显式写出 /api/v1。省略通用连接头，沿用已有认证、管理端限制和会话访问检查。有 JSON 体用 Content-Type application/json，无体 GET 不传请求体。除标明状态外，成功为 200。响应按 [response.ts](../../apps/server/src/api/response.ts) 统一封装。success 表示调用成功，data 为结果，errorCode 成功时 null，errorMessage 成功时空串。失败时 data 为 null，错误码提供程序判断，消息用于定位。示例使用短 ID 和毫秒时间，生产 ID 仍按原入口生成。字段说明按同名字段复用。
+
+### 配置只存一份
+
+```ts
+type AgentConfig = Readonly<{
+  agentId:string, apiModelConfigId:string|null, thinkingLevel:ThinkingLevel|null
+}>
+type RuntimeConfig = AgentConfig & Readonly<{
+  fontSize:number, observationEnabled:boolean, storyAfterExpanded:boolean,
+  storyRunAsideExpanded:boolean, ui:Selection
+}>
+type SessionInfo = {sessionId:string,title:string|null,runtimeConfig:RuntimeConfig,
+  effectiveAgentId:string|null}
+type SessionDetail = SessionInfo & {world:WorldDisplay|null}
+type NewSave = {
+  worldId:string, expectedRevision:number, userCharacterId:string, openingId:string,
+  title?:string|null, runtimeConfig?:Partial<AgentConfig> & {fontSize?:number}
+}
+```
+
+[Selection 和 WorldDisplay](stage.md#identity) 按其唯一形状解析。Sessions.create 显式创建全部默认字段，decode 严格验证新结构，不拆分或补救旧 JSON。内部 Session 行仍有 id、createdAt、updatedAt。Host 收完整 RuntimeConfig。Session Runtime 从同一配置白名单提取 AgentConfig 给执行目标及插件 BaseCtx，agentId 仅表示会话选择，实际调用以必填请求 ID 为准。模型端只取模型相关字段。字体、观测、展开与 ui 不进入 Agent、脚本、模型或历史。观测由 Host 独立控制采集。Frame 和组件只取[舞台投影](stage.md#enter-flow)。
+
+### 无会话介绍页加载
+
+```http
+GET /api/v1/worlds/inn-local/ui/component-sources?expectedRevision=42&id=Intro
+
+HTTP/1.1 200 OK
+{
+  "success":true,
+  "data":[{
+    "id":"Intro",
+    "path":"components/Intro.tsx",
+    "files":{"components/Intro.tsx":"export default function Intro(){return <div>渡口客栈</div>}"}
+  }],
+  "errorCode":null,"errorMessage":""
+}
+```
+
+仅供 Host。路径传世界安装 ID，expectedRevision 必须是世界详情返回的正整数修订且只传一次。每个 id 指向同包局部组件 ID，可重复参数请求多个入口，至少一个。data 按请求顺序返回，id 标识入口，path 是去掉资源协议前缀的包内路径，files 按包内路径映射到源码，包含入口、所需同包依赖及实际使用的依赖包。缺失修订或格式错误返回 400。读取前后核对目标，修订失效返回 409 WORLD_CONFLICT，Host 重新读取世界详情。无会话绑定令牌，不创建存档。会话组件另走[舞台接口](stage.md#identity)。
+
+### 建档和读取详情
+
+```http
+POST /api/v1/world-sessions
+Content-Type: application/json
+
+{
+  "worldId": "inn-local", "expectedRevision": 42, "userCharacterId": "player", "openingId": "poor",
+  "title": "渡口",
+  "runtimeConfig": {"agentId":"narrative","apiModelConfigId":null,"thinkingLevel":null,"fontSize":16}
+}
+
+HTTP/1.1 201 Created
+{"success":true,"data":{"sessionId":"s1"},"errorCode":null,"errorMessage":""}
+```
+
+worldId 为安装 ID，expectedRevision 为世界详情 revision 正整数，在事务内复核，过期返回 409 WORLD_CONFLICT。userCharacterId 是可选玩家 ID，openingId 是允许该玩家的开局 ID，非法分别返回 INVALID_USER_CHARACTER、INVALID_OPENING。title 缺省取开局名，显式 null 无标题。可选 runtimeConfig 只接受示例四个键。未传 agentId 取默认库定义，省略模型沿用建档默认策略，显式 null 表示未选。无模型时 thinkingLevel 为 null。返回新 sessionId，实际开局值见[建档演算](examples.md#opening-example)。
+
+```http
+GET /api/v1/sessions/s1
+
+HTTP/1.1 200 OK
+{
+  "success": true,
+  "data": {
+    "sessionId": "s1", "title": "渡口", "effectiveAgentId": "narrative",
+    "runtimeConfig": {
+      "agentId": "narrative", "apiModelConfigId": null, "thinkingLevel": null, "fontSize": 16,
+      "observationEnabled": false, "storyAfterExpanded": true, "storyRunAsideExpanded": false,
+      "ui": {"slots":[],"messageRules":[],"messageRuleOrder":[]}
+    },
+    "world": {
+      "id": "inn-local", "revision": 42, "name": "渡口客栈", "userCharacterId": "player", "openingId": "poor",
+      "characters": [{"id":"player","name":"小舟"}], "resources": []
+    }
+  },
+  "errorCode": null, "errorMessage": ""
+}
+```
+
+| 字段 | 读写含义 |
+| --- | --- |
+| sessionId、title、effectiveAgentId | 路径目标、可空标题、校验库中选择得到的有效 ID。缺失时有效 ID 为 null，原选择保留 |
+| runtimeConfig.agentId、apiModelConfigId、thinkingLevel | 库中选择、可空模型引用、可空思考等级。等级沿用 off/minimal/low/medium/high/xhigh/max，按模型校验 |
+| fontSize、observationEnabled | 13–21 整数，默认 16。观测初始偏好默认 false，仅 Host 获取 |
+| storyAfterExpanded、storyRunAsideExpanded | 叙事附属区与轮次伴随栏的手动展开偏好，默认 true、false |
+| ui.slots、messageRules、messageRuleOrder | 分别为挂载项开关例外、规则开关例外、显式规则顺序。三者默认空，均不存组件源码或完整目录 |
+| world | 无绑定为 null。有绑定时 id 对应安装，revision 为读取修订，name 为展示名，可选 cover 为封面，另含两个建档 ID。characters 仅给 id、name、可选 avatar。resources 按现有 WorldView 给 type、items 及各项 id、asset、可选 characterIds 和 metadata。缺数组给 []。不返回资料正文、状态、UI 声明、样式或线程 |
+
+### 目录、组件与事件
+
+[舞台契约](stage.md#identity)逐字段定义 `GET /sessions/:id/ui` 和 `POST /sessions/:id/ui/components` 的完整报文。两个入口均仅供 Host，移除旧 POST prepare、enter 和 providers/components。本方案所有 GET 查询只读，包括订阅，不补模型、不改偏好、不更新活动时间、不修复安装。会话详情与两种 PATCH 回执包含 Host 偏好，路由均执行 management(c) 与访问检查，组件经绑定桥读取受限投影。Session 存在与授权须独立核对，不为订阅创建执行目标或读取 main。
+
+```http
+GET /api/v1/sessions/s1/events
+Accept: text/event-stream
+
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+
+: connected
+
+event: session.event
+data: {"provider":null,"event":"run.created","data":{"sessionId":"s1","threadId":"main","runId":"r2","agentId":"narrative","timestamp":2000,"provider":null,"model":null,"tipEntryId":"e2","messages":[{"id":"e2","role":"user","content":"进门","timestamp":2000,"status":"complete"}]}}
+
+event: plugins.changed
+data: {}
+
+event: session.event
+data: {"provider":null,"event":"session.configuration.updated","data":{"sessionId":"s1"}}
+
+event: world.changed
+data: {"sessionId":"s1"}
+```
+
+connected 为连接注释。session.event 按[事件契约](#events)解码。外层 provider 是来源或平台 null，event 是业务事件名，data 是负载。内层 provider、model 为可空模型供应商及模型名，runId 为新轮，agentId 为实际受理定义，timestamp 为发生时间，tipEntryId 为已提交末条 ID。messages 是本轮用户消息，字段见下。配置变化只带目标 sessionId。plugins.changed 是既有全局目录失效提示，world.changed 是新增的当前存档世界展示与目录失效提示，二者和 trace.changed 一样只发给管理连接，不作为插件事件。沿用断开与删除行为，无历史重放承诺。
+
+### Thread 与展示历史
+
+```http
+GET /api/v1/sessions/s1/threads?limit=5
+
+HTTP/1.1 200 OK
+{
+  "success": true, "data": {"items":[{"id":"chat-alice"},{"id":"main"}],"nextCursor":null}, "errorCode": null,
+  "errorMessage": ""
+}
+```
+
+```http
+GET /api/v1/sessions/s1/threads/chat-alice
+
+HTTP/1.1 200 OK
+{"success":true,"data":{"id":"chat-alice"},"errorCode":null,"errorMessage":""}
+```
+
+沿用 ThreadRef，id 为当前会话内的线程 ID。列表按创建时间、ID 倒序，items 为本页引用，详情只验证并返回指定引用，不为其读取历史和活动轮。两个分页 GET 均接受正整数 limit（默认 5）和不透明 cursor，缺省首屏，nextCursor 为下页输入或 null，越目标游标拒绝。主叙事直接读以下页面，跳过列表与详情。
+
+```http
+GET /api/v1/sessions/s1/threads/main/runs?limit=5
+
+HTTP/1.1 200 OK
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "r2", "threadId": "main", "agentId": "narrative", "createdAt": 2000, "finishedAt": null,
+        "status": "running", "stopReason": null,
+        "messages": [
+          {"id":"e2","role":"user","content":"进门","timestamp":2000,"status":"complete"},
+          {"id":"e3","role":"assistant","content":"请","timestamp":2010,"status":"streaming"}
+        ],
+        "tools": [],
+        "usage": {
+          "inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "totalTokens": 0,
+          "complete": true
+        }
+      },
+      {
+        "id": "r1", "threadId": "main", "agentId": "narrative", "createdAt": 1000, "finishedAt": 1000,
+        "status": "completed", "stopReason": null,
+        "messages": [{"id":"e1","role":"assistant","content":"你身无分文。","timestamp":1000,"status":"complete"}],
+        "tools": [],
+        "usage": {
+          "inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "totalTokens": 0,
+          "complete": true
+        }
+      }
+    ],
+    "nextCursor": null, "hasMore": false, "tipEntryId": "e3", "activeRunId": "r2"
+  },
+  "errorCode": null, "errorMessage": ""
+}
+```
+
+| RunPage / RunView 字段 | 语义 |
+| --- | --- |
+| items、nextCursor、hasMore | 轮按 seq 倒序，hasMore 表示有下页。首屏 items[0]?.id 给出最新轮，旧页不提供新的最新轮 |
+| tipEntryId、activeRunId | 当前线程末条记录与正在运行或停止中的轮 ID，均可空。活动状态从对应 RunView.status 取得 |
+| id、threadId、agentId、createdAt、finishedAt | 轮 ID、所属线程、受理时定义、创建与结束毫秒时间。未结束的 finishedAt 为 null |
+| status、stopReason | running、stopping、completed、stopped。仅 stopped 有停止原因 |
+| messages | 按原顺序的展示消息，id 是 Entry ID，role 为 user 或 assistant，content 为正文，timestamp 为毫秒时间，status 为 complete、streaming 或 partial，助手可含 reasoning_content |
+| tools、budgetFailure | 原 ToolView 列表和可选预算失败详情。保留 [session-events.ts](../../packages/contracts/src/session-events.ts) 的字段，不把参数、结果正文或 RunData 拼入页面 |
+| usage | inputTokens、outputTokens、cacheReadTokens、cacheWriteTokens、totalTokens 分别是输入、输出、读缓存、写缓存和合计，complete 表示用量完整性，与生成终态分开 |
+
+空线程返回 items=[]、nextCursor=null、hasMore=false、tipEntryId=null、activeRunId=null。保留单轮 GET 及按需详情。无须另发 latest、active 或 main 查询。
+
+<a id="patch"></a>
+### 修改配置与条件补模型
+
+保留 PATCH 的单操作请求与条件键，响应数据统一用 SessionInfo，避免重新查询世界和线程。标题和配置在最新记录上局部修改，禁止客户端传整份 runtimeConfig。UI 目标与排序校验见[偏好算法](stage.md#sparse)。
+
+```http
+PATCH /api/v1/sessions/s1
+Content-Type: application/json
+
+{"onlyIfModelUnset":true}
+
+HTTP/1.1 200 OK
+{
+  "success": true,
+  "data": {
+    "sessionId": "s1", "title": "渡口", "effectiveAgentId": "narrative",
+    "runtimeConfig": {
+      "agentId": "narrative", "apiModelConfigId": "model-001", "thinkingLevel": null, "fontSize": 16,
+      "observationEnabled": false, "storyAfterExpanded": true, "storyRunAsideExpanded": false,
+      "ui": {"slots":[],"messageRules":[],"messageRuleOrder":[]}
+    }
+  },
+  "errorCode": null, "errorMessage": ""
+}
+```
+
+下表每行均是上述 PATCH 的一个完整替代请求体，返回相同的 SessionInfo 结构。以刚补完模型的响应为独立起点，除写入列外其余值不变。
+
+| 请求 JSON | 字段说明及返回结果 |
+| --- | --- |
+| `{"agentId":"custom","expectedAgentId":"narrative"}` | 新库选择和预期旧选择。校验存在，agentId 与 effectiveAgentId 均变为 custom |
+| `{"apiModelConfigId":"model-002","expectedModelConfigId":"model-001"}` | 新文本模型与预期旧模型（可 null）。换模型时重置 thinkingLevel=null |
+| `{"thinkingLevel":"medium","expectedModelConfigId":"model-001"}` | 新等级或 null，预期当前模型非空 |
+| `{"fontSize":18}`、`{"title":null}` | 分别是设置字号、清空标题的两次独立请求 |
+| `{"observationEnabled":true}`、`{"storyAfterExpanded":false}`、`{"storyRunAsideExpanded":true}` | 分别设置一个布尔偏好，返回在 runtimeConfig 内 |
+| `{"ui":{"op":"slot.enabled","target":{"providerType":"world","providerId":"inn-local","id":"map-left"},"enabled":false}}` | op 指定挂载项操作，target 指向挂载项，enabled 为玩家选择，结果见[示例](examples.md#ui-example) |
+| `{"ui":{"op":"messageRule.enabled","target":{"providerType":"world","providerId":"inn-local","id":"port"},"enabled":false}}` | 同结构按规则 ID 禁用，写入 ui.messageRules |
+| `{"ui":{"op":"messageRules.order","order":[{"providerType":"world","providerId":"inn-local","id":"port"}]}}` | order 为当前目录全部可用规则键的自定义排列，包含已关闭项。空数组恢复声明顺序 |
+
+onlyIfModelUnset 仅接受 true。复用 [selection.patch](../../apps/server/src/platform/session-runtime/selection.ts) 的事务内二次检查和默认模型存在性查询。模型已被其他窗口选定或无可用默认项时返回当前配置，不写入、不清空选项。无变化不发事件。普通选择冲突按本节末尾示例响应。UI 排序与当前声明集合冲突同样返回 CONFIG_CONFLICT。移除旧 component.enabled、rule.enabled、rules.order 名称，拒绝旧结构和多操作混用。实际变化提交后发一次 session.configuration.updated。UI、观测和展开偏好保持原行为，不更新活动时间。保留现有世界存档列表、摘要、重命名与删除入口，世界存档 PATCH 复用同一配置写入和 SessionInfo 回执，禁止写绑定。
+
+```http
+PATCH /api/v1/world-sessions/s1
+Content-Type: application/json
+
+{"title":"渡口之夜","fontSize":17}
+
+HTTP/1.1 200 OK
+{
+  "success": true,
+  "data": {
+    "sessionId": "s1", "title": "渡口之夜", "effectiveAgentId": "narrative",
+    "runtimeConfig": {
+      "agentId": "narrative", "apiModelConfigId": "model-001", "thinkingLevel": null, "fontSize": 17,
+      "observationEnabled": false, "storyAfterExpanded": true, "storyRunAsideExpanded": false,
+      "ui": {"slots":[],"messageRules":[],"messageRuleOrder":[]}
+    }
+  },
+  "errorCode": null, "errorMessage": ""
+}
+```
+
+此入口仅允许标题和字号，至少一个。预期值过期的错误示例如下。
+
+```http
+PATCH /api/v1/sessions/s1
+Content-Type: application/json
+
+{"agentId":"custom","expectedAgentId":"deleted"}
+
+HTTP/1.1 409 Conflict
+{"success":false,"data":null,"errorCode":"CONFIG_CONFLICT","errorMessage":"CONFIG_CONFLICT"}
 ```
 
 ## 4. SDK 调用环境和数据来源
@@ -335,12 +586,14 @@ type PluginFields = {
 | 世界介绍页 | 对应安装的展示投影、资源、global 的 query/update、模型列表和参数、UI 本地服务 | 无 session、Thread、媒体调用或 Agent，不能使用 session 状态 |
 | 插件设置页 | 本插件的数据、支持的文件读取、模型公开信息、UI 本地服务 | 无会话时不能假借设置页读取某个存档 |
 | 插件组件含设置页 | useSRPlugin().pluginData 的 get/list/set/delete | 限当前插件。世界组件不能借用。服务端决定命名空间 |
-| 变量、动态方法 | ScriptScope、ctx.sessionId、runtimeConfig、signal、history、pluginData.get/list、runData | history 为固定 Thread 窗口。正式按阶段草稿读写，临时只有 page 和指定 runId 的 get |
+| 变量、动态方法 | ScriptScope、ctx.sessionId、runtimeConfig（仅 AgentConfig）、signal、history、pluginData.get/list、runData | history 为固定 Thread 窗口。正式按阶段草稿读写，临时只有 page 和指定 runId 的 get |
 | 插件工具 | 同一目标和历史，pluginData 正式可写、临时只读 | 没有 runData、events、任意 Agent 或媒体端口 |
 | 普通通知、完成和删除 | 按下一节的事件类型给端口 | 无 history 或组件 SDK，禁止通过类型断言取得额外端口 |
 | 技能脚本 | 既有 run(input,ctx)、signal、resources.readText/readBytes | 仅该技能的已验文件。无插件通用上下文 |
 
 插件组件和世界组件继续共享下例业务 API。脚本没有 React 或任意 HTTP 端口。只恢复原先从 runtimeConfig.provider 可见的三项 ID。由 World 按 sessionId 提供只读投影，在变量、动态和工具共用的 BaseCtx 增加 `world: Readonly<{worldId:string,userCharacterId:string,openingId:string}> | null`。有世界时允许 `ctx.world?.openingId`，无世界返回 null。仅按需读取一次绑定列，与调用快照一致。useWorld=false 仍可读取绑定元数据，禁止借此取得世界正文、状态、文件路径或凭据。普通 Hook、完成、删除、技能脚本沿用各自原有端口，不扩大权限。
+
+脚本的 runtimeConfig 只包含 agentId、apiModelConfigId、thinkingLevel。组件与 Frame 的类型和可见字段见 [ComponentConfig 与 FrameConfig](stage.md#identity)。原 useSRWorld、useSRAssets 和 Frame 消息默认资源解析都应从会话 world 获取安装身份，不从 UI 目录推断，世界无 UI 时也可读取。
 
 **两种会话组件共用的回调示例**　以下 Hook 在组件顶层获取，操作由点击或命令触发。world 增加会话绑定的可选 userCharacterId、openingId，id 对应实际安装，保留 name、cover、characters、resources 显示字段。无展示信息时 optional 模式返回 null。
 
@@ -369,7 +622,7 @@ async function move() {
 
 - session.threads 提供 create/list/get/delete，runs 提供 query/get/delete。用 nextCursor 继续翻页至 null 可取完整可见轮次。模型仍按定义、窗口、有效历史和预算读取。session 提供 usage、stop、events、setDraft、offerComposerPrediction。session.runData 按 threadId、runId、key 调 get/set/delete，保留 version 和现有目标校验，宿主将实际来源编码为私有分区。该通用存储无世界语义。
 - 两种会话组件均可用 `await agent.run({agentId:'narrative',input:'登船'},{onAccepted,signal})`、execute、complete、`await models.list()`、`await models.describe({modelConfigId,operation:'tts'})`、`await media.generateImages(imageInput,{signal})`、`await media.tts(ttsInput,{signal})`。沿用 contracts/media 的请求与结果，不返回连接密钥。插件组件另可用 `await plugin.pluginData.get({scope:'session',scopeId:session.sessionId,key:'notes'})`，其中 plugin 来自 useSRPlugin()。scopeId 只是插件自定义数据键。
-- 保留原 state.query/update 的 global、session 请求和逐路径结果，useSRState 监听平台 state.changed。删除轮次分支和专用订阅。无会话越界报 SESSION_REQUIRED，世界缺失报 WORLD_UNAVAILABLE，缺少必要绑定报 BINDING_REQUIRED，世界组件请求插件数据报 PLUGIN_REQUIRED。沿用现有 HTTP 错误信封和流式错误出口。
+- 保留原 state.query/update 的 global、session 请求和逐路径结果，useSRState 监听平台 state.changed。删除原 state API 的轮次目标、历史查看和专用订阅。保留卡片定义、开局初值和模板读取。无会话越界报 SESSION_REQUIRED，世界缺失报 WORLD_UNAVAILABLE，缺少必要绑定报 BINDING_REQUIRED，世界组件请求插件数据报 PLUGIN_REQUIRED。沿用现有 HTTP 错误信封和流式错误出口。
 
 历史翻页的 type=context 使用可选 provider:ProviderRef 过滤。返回项用 provider 加原 payload，存储 role 只在 Threads 内可见。type=message 仍用 role 过滤。无类型查询保留原混合分页，禁止同时指定两类过滤条件。
 
@@ -393,6 +646,7 @@ async function move() {
 })
 ```
 
+<a id="events"></a>
 ## 5. 订阅、回调和事件
 
 [通知调度](../../apps/server/src/platform/session-runtime/hooks.ts)继续按实际事件派发。实例与订阅取自[调用绑定](capabilities.md)，无 Agent 能力交集要求。按现有登记顺序启动监听，不等待其业务完成，不保证完成次序。保持同步提交点的先后。异常、拒绝、超时按插件和事件独立记录，不阻断其他订阅、不修改主结果、不重试。凭证、草稿及已完成写入见[失败契约](capabilities.md#failures)。

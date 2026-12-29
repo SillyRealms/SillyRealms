@@ -3,7 +3,7 @@ import type {Hono,Context} from 'hono';
 import {z} from 'zod';
 import type {createModels,Query} from '../../platform/models/index.js';
 import type {createSettings} from '../../platform/settings/index.js';
-import type {createPresets} from '../../platform/presets/index.js';
+import type {createPresets} from '../../platform/agent-definitions/index.js';
 import {ok} from '../response.js';
 import {id,json,query,pageFields} from '../request.js';
 
@@ -50,14 +50,14 @@ export function modelRoutes(api:Hono,models:Omit<ReturnType<typeof createModels>
   api.post(base+'/:id/test',async c=>ok(await models.test(id(c),c.req.raw.signal)));
 }
 type Presets=ReturnType<typeof createPresets>;
-export function presetRoutes(api:Hono,presets:Pick<Presets,'template'|'options'|'details'|'extensions'|'create'|'update'|'copy'|'reset'|'remove'>){
+export function presetRoutes(api:Hono,presets:Pick<Presets,'template'|'options'|'details'|'create'|'update'|'copy'|'reset'|'remove'>){
   const base='/agent-definitions',item=base+'/items/:id';
+  api.use(base+'/*',async(c,next)=>{management(c);await next();});
   for(const path of [base,base+'/options'])api.get(path,c=>{
     const {cursor,limit,id}=z.strictObject({...pageFields,id:z.string().min(1).optional()}).parse(query(c));
     return ok(presets.options({...cursor&&{cursor},...limit&&{limit},...id&&{id}}));
   });
   api.get(base+'/template',()=>ok(presets.template()));
-  api.get(base+'/extensions',()=>ok(presets.extensions()));
   api.get(item,c=>ok(presets.details(id(c))));
   type Definition=Parameters<Presets['update']>[1];
   api.post(base,async c=>ok(presets.create((await json<{definition:Definition}>(c)).definition),201));

@@ -10,18 +10,17 @@ import {textConfig} from '../fixtures/model-credentials.js';
 
 it('restores a closed workspace with a real save, encrypted credential boundary and original entries',async()=>{
   const model=await modelServer('ok','unchanged');
-  const {call,options,server}=await service(model.url,true,undefined,undefined,{assetRoot:resolve('apps/server/dist/bootstrap')});
+  const {call,options,server}=await service(model.url,undefined,undefined,{assetRoot:resolve('apps/server/dist/bootstrap')});
   await call('/worlds/import','POST',process.env.SR_TEST_WORLDS?await readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.3.0.zip')):await shopFixture());
   const {id}=await call('/api-model-configs','POST',textConfig);
-  const {sessionId}=await call('/world-sessions','POST',{worldId:'sr-world-xiaofanguan',userCharacterId:'keeper',openingId:'morning-service'});
+  const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',userCharacterId:'keeper',openingId:'morning-service'});
   const path='/sessions/'+sessionId,thread=path+'/threads/main/runs';
-  await call(path+'/ui/prepare','POST',{});
-  const {runtimeConfig}=await call(path,'PATCH',{ui:{op:'component.enabled',target:{providerId:'sillyrealms/world',id:'inn-header'},enabled:false}});
-  const {runId}=await call(thread,'POST',{input:'谈谈武学'});
+  await call(path+'/ui');
+  const {runtimeConfig}=await call(path,'PATCH',{ui:{op:'slot.enabled',target:{providerType:'world',providerId:'sr-world-xiaofanguan',id:'inn-header'},enabled:false}});
+  const {runId}=await call(thread,'POST',{agentId:'narrative',input:'谈谈武学'});
   const original=await call(thread);
   expect(original.items).toHaveLength(2);
-  await expect.poll(()=>model.requests.length).toBe(2);
-  expect(model.requests[1]!.payload.messages.at(-1)?.content).toContain('【本轮状态结算】');
+  expect(model.requests).toHaveLength(1);
   await server.close();
   const root=options.dataRoot+'-restore';
   await cp(options.dataRoot,root,{recursive:true});
@@ -38,7 +37,7 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
     expect(columns).toEqual(JSON.parse(await readFile('tests/fixtures/columns.json','utf8')));
     const t=createThreads(db),h=t.history({sessionId,threadId:'main'}).reader;
     const context=h.page({view:'full'}).items.find(row=>row.type==='context');
-    expect(context).toMatchObject({role:'sillyrealms/world',runId,payload:{key:'lorebook:martial-world'}});
+    expect(context).toMatchObject({provider:{providerType:'world',providerId:'sr-world-xiaofanguan'},runId,payload:{key:'lorebook:martial-world'}});
     if(context?.type!=='context')throw Error('context');
     expect(context.payload).toEqual({key:'lorebook:martial-world',title:expect.any(String),detail:expect.any(String),message:expect.any(Object)});
     expect(context).not.toHaveProperty('ext_data');
@@ -54,8 +53,8 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   }
   expect(await get(thread)).toEqual(original);
   expect((await get(path)).runtimeConfig.ui).toEqual(runtimeConfig.ui);
-  expect((await get(path)).runtimeConfig.provider['sillyrealms/world'].openingId).toBe('morning-service');
+  expect((await get(path)).world.openingId).toBe('morning-service');
   expect((await get('/api-model-configs/'+id)).credentialStatus).toBe('missing');
-  expect((await get('/plugins')).items[0].enabled).toBe(true);
-  expect(model.requests).toHaveLength(2);
+  expect((await get('/plugins')).items[0].enabled).toBe(false);
+  expect(model.requests).toHaveLength(1);
 },30000);

@@ -6,6 +6,7 @@ import { ignored, isTest, modules, sqliteRoot, tables } from './modules.mjs';
 
 const code = /\.[mc]?[jt]sx?$/;
 const json = file => JSON.parse(readFileSync(file,'utf8'));
+const owns=(rule,file)=>inside(rule.path,file)&&!rule.exclude?.some(path=>inside(path,file));
 const inside = (root,file) => file===root || file.startsWith(root+'/');
 
 function* sources(dir,root=dir) {
@@ -112,7 +113,7 @@ export function check(directory,rules=modules) {
           report({from},'dependency',name);
       continue;
     }
-    const hits=rules.filter(r=>inside(r.path,from));
+    const hits=rules.filter(r=>owns(r,from));
     if(hits.length!==1) {report({from},hits.length?'ambiguous':'unknown',from); continue;}
     const owner=hits[0];
     owners.set(from,{...owner,name:owner.name??owner.path.split('/').at(-1)});
@@ -154,7 +155,7 @@ export function check(directory,rules=modules) {
         if(!existsSync(asset))return fail('unresolved');
         const to=relative(root,realpathSync(asset));
         if(!inside('apps/web/src',to)||!to.endsWith('.css'))return fail('outside',to);
-        const hits=rules.filter(r=>inside(r.path,to));
+        const hits=rules.filter(r=>owns(r,to));
         if(hits.length!==1)return fail('unknown',to);
         const dest=hits[0],name=dest.name??dest.path.split('/').at(-1);
         if(owner.name!==name && !owner.imports[name]?.includes(relative(dest.path,to)))fail('boundary',to);

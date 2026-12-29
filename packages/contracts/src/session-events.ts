@@ -1,16 +1,13 @@
 import {z} from 'zod';
-import {pluginIdPattern,worldProviderId} from './plugin.js';
+import {isProviderRef,type ProviderRef} from './plugin.js';
 import type {Json,JsonObject} from './stage.js';
 import type {ImageResult,TtsResult} from './media.js';
 export type ThreadTarget = { threadId?: string }
 export type PageQuery = { cursor?: string, limit?: number }
 export type ThreadRef = { id: string }
-export type ContextItem = {entryId:string;runId:string;timestamp:number} & (
-  | {providerId:string;key:string;title:string}
-  | {providerId:null;key:null;title:null}
-)
+export type ContextItem = {entryId:string;runId:string;timestamp:number;provider:ProviderRef;key:string;title:string}
 export type ContextEntries = {threadId:string;throughEntryId:string|null;items:ContextItem[]}
-export type ContextList = ContextEntries & {providerNames:Record<string,string>}
+export type ContextList = ContextEntries & {providerNames:(ProviderRef & {name:string})[]}
 export type ContextDetail = {entryId:string;title:string|null;detail?:string;content:string}
 export type Message = { id: string, content: string, timestamp: number } & (
   | { role: 'user', status: 'complete' }
@@ -75,8 +72,7 @@ export type Delta = {
   }]
 }
 export type MediaBase = {
-  sessionId: string, invocationId: string, ownerKind: 'world' | 'plugin'
-  ownerId: string, componentId: string, seq: number, timestamp: number
+  sessionId: string, invocationId: string, componentId: string, seq: number, timestamp: number
 }
 export type MediaEvents<Op extends 'image' | 'tts', Result> = {
   [E in `${Op}.created`]: MediaBase
@@ -98,7 +94,7 @@ export type SessionEventData = {
   'thread.deleted': ThreadEvent
   'run.deleted': RunDeleted
   'run.created': RunEvent & {
-    tipEntryId: string, messages: readonly [Extract<Message, {role:'user'}>]
+    agentId:string, tipEntryId: string, messages: readonly [Extract<Message, {role:'user'}>]
   }
   'run.summarizing': RunEvent
   'run.summarized': RunEvent & { entryId: string }
@@ -111,15 +107,14 @@ export type SessionEventData = {
   'state.changed': { scope: 'global' | 'session', path: string, value: Json }
 }
 export type PlatformEvent<K extends keyof SessionEventData = keyof SessionEventData> = {
-  [N in K]: Readonly<{ provider:'platform', event:N, data:Readonly<SessionEventData[N]> }>
+  [N in K]: Readonly<{ provider:null, event:N, data:Readonly<SessionEventData[N]> }>
 }[K]
-export {worldProviderId};
-export type ProviderId = `${string}/${string}`
+
 export type MediaEvent<K extends keyof MediaEventData = keyof MediaEventData> = {
-  [N in K]: Readonly<{provider:ProviderId;event:N;data:Readonly<MediaEventData[N]>}>
+  [N in K]: Readonly<{provider:ProviderRef;event:N;data:Readonly<MediaEventData[N]>}>
 }[K]
 export type HookEvent<K extends string = string> = Readonly<{
-  provider:ProviderId
+  provider:ProviderRef
   event:K
   data:Readonly<{sessionId:string;threadId?:string|undefined;runId?:string|undefined;timestamp:number;payload:JsonObject}>
 }>
@@ -135,14 +130,14 @@ export type ToolDetail={
   content:{type:'text';text:string}[];
 };
 export const eventName=z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/);
-export const eventProvider=z.custom<ProviderId>(v=>typeof v==='string'&&pluginIdPattern.test(v));
-const pluginId=z.string().regex(pluginIdPattern);
-const provider=z.union([z.literal('platform'),eventProvider]);
+export const eventProvider=z.custom<ProviderRef>(isProviderRef);
+const provider=eventProvider.nullable();
 export const eventEnvelope=z.strictObject({provider,event:eventName,data:z.unknown()});
 const names=z.array(eventName).nonempty();
 export const eventFilter=z.strictObject({provider:provider.optional(),events:names.optional()});
 const payload=z.record(z.string(),z.json());
-export const hookEmission=z.strictObject({event:eventName,data:payload});
+const controlEvents=new Set(['session.event','session.deleted','plugins.changed','world.changed','trace.changed']);
+export const hookEmission=z.strictObject({event:eventName.refine(name=>!controlEvents.has(name)),data:payload});
 const providerData=z.strictObject({sessionId:key,threadId:key.optional(),runId:key.optional(),timestamp:count,payload})
   .refine(v=>v.runId===undefined||v.threadId!==undefined);
 
@@ -158,7 +153,7 @@ const schemas={
   'session.configuration.updated':z.strictObject({sessionId:key}),
   'thread.created':thread,'thread.deleted':thread,
   'run.deleted':thread.extend({deletedRunId:key,latestRunId:key.nullable(),tipEntryId:key.nullable(),timestamp:count}),
-  'run.created':run.extend({tipEntryId:key,messages:z.tuple([message])}),
+  'run.created':run.extend({agentId:key,tipEntryId:key,messages:z.tuple([message])}),
   'run.summarizing':run,'run.summarized':run.extend({entryId:key}),
   'run.delta':run.extend({messageId:key,offset:count,reasoningOffset:count.optional(),status:z.enum(['streaming','complete','partial']),
     messages:z.tuple([z.strictObject({role:z.literal('assistant'),delta:fields,snapshot:fields.optional()})])})
@@ -170,34 +165,33 @@ const schemas={
   'storage.error':thread.extend({runId:key,errorCode:key}),
   'state.changed':z.strictObject({scope:z.enum(['global','session']),path:key,value:z.json()}),
 };
-const mediaBase=z.strictObject({sessionId:key,invocationId:key,ownerKind:z.enum(['world','plugin']),ownerId:key,componentId:key,seq:count,timestamp:count});
+const mediaBase=z.strictObject({sessionId:key,invocationId:key,componentId:key,seq:count,timestamp:count});
 const phases={
   created:mediaBase,persisted:mediaBase.extend({assets:z.array(key).nonempty()}),
   stopped:mediaBase.extend({reason:key,code:key}),
   image:mediaBase.extend({result:z.strictObject({images:z.array(key).nonempty(),text:z.string().optional()})}),
   tts:mediaBase.extend({result:z.strictObject({audio:key})}),
 };
-export function mediaEvent(event:string,raw:unknown):MediaEvent {
+export function mediaEvent(provider:ProviderRef,event:string,raw:unknown):MediaEvent {
   const match=/^(tts|image)\.(created|persisted|completed|stopped)$/.exec(event);
   if(!match)throw Error('UNKNOWN_EVENT');
   const phase=match[2]==='completed'?match[1]:match[2];
   const data=phases[phase as keyof typeof phases].parse(raw);
-  const provider=data.ownerKind==='world'?worldProviderId:pluginId.parse(data.ownerId);
+  if(!isProviderRef(provider))throw Error('EVENT_OWNER');
   return {provider,event,data} as MediaEvent;
 }
 export function readPlatformEvent(event:string,raw:unknown,sessionId:string):PlatformEvent {
   if(!Object.hasOwn(schemas,event))throw Error('UNKNOWN_EVENT');
   const data=schemas[event as keyof typeof schemas].parse(raw);
   if('sessionId' in data&&data.sessionId!==sessionId)throw Error('EVENT_TARGET');
-  return {provider:'platform',event,data} as PlatformEvent;
+  return {provider:null,event,data} as PlatformEvent;
 }
 export function readSessionEvent(raw:unknown,sessionId:string):SessionEvent {
   const {provider,event,data}=eventEnvelope.parse(raw);
-  if(provider==='platform')return readPlatformEvent(event,data,sessionId);
+  if(provider===null)return readPlatformEvent(event,data,sessionId);
   // Only a host-issued media notice carries an invocation ID outside the payload.
   if(data&&typeof data==='object'&&Object.hasOwn(data,'invocationId')){
-    const media=mediaEvent(event,data);
-    if(media.provider!==provider)throw Error('EVENT_OWNER');
+    const media=mediaEvent(provider,event,data);
     if(media.data.sessionId!==sessionId)throw Error('EVENT_TARGET');
     return media;
   }

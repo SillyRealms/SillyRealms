@@ -48,7 +48,7 @@ it('applies packaged CSS to the platform layout and shares unlisted assets with 
     'assets/stage.css':'[data-sr-stage]{background-image:url(bg.png)} [data-sr-message][data-role="assistant"]{border-radius:31px;color:#234567}',
     'assets/bg.png':png}));
   await installZip(call,await plugin('image',{components:[component('Art')],slots:[slot('Art')]},{
-    'components/Art.tsx':"import {useSRAssets} from '@sillyrealms/sdk';import {useEffect,useState} from 'react';export default function Art(){const a=useSRAssets(),[src,set]=useState();useEffect(()=>{a.get({uri:'assets/bg.png',source:'world'}).then(f=>set(f.url))},[a]);return src?<img alt='shared' src={src}/>:null}"}));
+    'components/Art.tsx':"import {useSRAssets} from '@sillyrealms/sdk';import {useEffect,useState} from 'react';export default function Art(){const a=useSRAssets(),[src,set]=useState();useEffect(()=>{a.get({uri:'assets/bg.png',providerType:'world',providerId:'demo'}).then(f=>set(f.url))},[a]);return src?<img alt='shared' src={src}/>:null}"}));
 
   const {sessionId}=await call('/world-sessions','POST',choice);
   await enter(sessionId);
@@ -61,8 +61,8 @@ it('applies packaged CSS to the platform layout and shares unlisted assets with 
   expect(errors).toEqual([]);
 },30000);
 
-it('loads custom contributions lazily, shares a module, bounds recursion and works without a world provider',async()=>{
-  const {call,setup,enter,frame,requests,errors}=await browser([],false);
+it('loads custom contributions lazily, shares a module, bounds recursion and works without any world UI',async()=>{
+  const {call,setup,enter,frame,requests,errors}=await browser([]);
 
   const {sessionId}=await setup();
   await installZip(call,await plugin('reader',{slots:[slot('Reader')],components:['Reader','Action','Private'].map(component)},{
@@ -70,7 +70,7 @@ it('loads custom contributions lazily, shares a module, bounds recursion and wor
       import {useState} from 'react'
       export default function Reader(){
         const [open,set]=useState(false)
-        if(useSRWorld({optional:true})!==null)throw Error()
+        if(useSRWorld({optional:true})?.id!=='demo')throw Error()
         return <><button onClick={()=>set(!open)}>1 actions</button>
           {open&&<><SR.Component component="Action"/><SR.Component component="Action"/></>}</>
       }`,
@@ -198,7 +198,7 @@ it('supports a header extension with paged history, world audio, explicit draft 
       import {useSRSession,useSRAssets} from '@sillyrealms/sdk'
       export default function Player(){
         const {events,runs,setDraft}=useSRSession(),assets=useSRAssets(),[src,load]=useState()
-        useEffect(()=>{assets.get({source:'world',uri:'assets/test.wav'}).then(f=>load(f.url))},[assets])
+        useEffect(()=>{assets.get({providerType:'world',providerId:'demo',uri:'assets/test.wav'}).then(f=>load(f.url))},[assets])
         const [count,show]=useState(0),[note,set]=useState(''),audio=useRef(null)
         useEffect(()=>{
           let epoch=0
@@ -226,7 +226,7 @@ it('supports a header extension with paged history, world audio, explicit draft 
       }`}));
   const {sessionId}=await call('/world-sessions','POST',choice);
   const runs='/sessions/'+sessionId+'/threads/main/runs';
-  await call(runs,'POST',{input:'first'});
+  await call(runs,'POST',{agentId:'narrative',input:'first'});
   await enter(sessionId);
   await frame.getByText('Turns 2').waitFor();
   expect(await frame.locator('.sr-story').count()).toBe(1);
