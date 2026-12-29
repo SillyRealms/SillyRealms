@@ -1,145 +1,202 @@
-# 统一插件扩展模型
+# 统一能力提供与插件扩展模型
 
-Beta 评审稿 · 2026-12-28 · 基于 `2d47c7a` · **尚未实施**
+正式设计 · 基于 SillyRealms `fca916f9` · 待实施
 
-[契约与示例](contracts.md) · [评审结论](questions.md) · [实施清单与验收](tasks.md)
+本目录是唯一实施依据。世界原生化已合入同一套契约、任务和验收。此次仅交付方案。任何代码变更、数据库重建、发行操作均未执行。
 
-**目标**　插件统一登记并提供能力。每个 `agentId` 对应一份完整的 Agent 配置，决定指令、预算和能力组合。用户在插件主页管理全局开关，在输入框选择叙事 Agent 和模型。调用方不能临时改写配置。删除扩展领域的 Provider 抽象。
-
-**改造边界**　允许在插件扩展领域破坏性重构公开契约、模块、存储和调用链。只交付一套新版实现，旧协议、旧包与旧数据不兼容，存量库不迁移。本文不授权现在改代码、写入业务库或发布制品。
-
-## 1. 要解决的问题
-
-当前[清单](../../apps/server/src/platform/plugins/manifest.ts)把变量、上下文和工具放在 `runtime.provider` 中，Hook 与它平级。纯 UI 插件没有推理入口，却仍由舞台用 `providerId` 定位组件。[Source.bind](../../apps/server/src/platform/session-runtime/extension.ts) 返回另一个持有 ID 的能力对象。同一插件的身份和能力需要反复对齐。
-
-当前选择分散在 Agent 配置投影、[会话绑定](../../apps/server/src/platform/session-runtime/bind.ts)、[Agent 定义限制](../../apps/server/src/platform/agent/definition.ts)和[工具筛选](../../apps/server/src/platform/agent/tools/select.ts)。参与者、变量和上下文来源、工具与订阅各自过滤，可能遗漏纯事件插件或静默丢失显式选择。
-
-**插件是唯一可登记、启停和更新的运行时扩展主体。** 一个插件只登记一次，独立提供任意受支持的能力。删除扩展领域的 Provider 身份、公开类型、注册层和脚本分组。Agent 只调用本次绑定的能力。
-
-| 概念 | 表达的事实 | 边界 |
-| --- | --- | --- |
-| `pluginId` | 稳定插件 ID，贯穿清单、会话、工具、UI、事件和观测 | 同 ID 无法证明实例仍有效 |
-| 插件实例 | 某次启用产生的实现，持有版本、资源、任务和租约 | 同 ID 同版本重装也必须区分实例 |
-| `agentId` | 唯一的 Agent 配置引用，贯穿会话、执行、历史、Hook 和观测 | 读取定义不会启用插件，也不绑定模型 |
-| `worldId` | 世界作品、资源与存档归属 | 世界卡不额外登记运行时扩展 |
-| 组件归属 | 服务端确认的实际资源与数据主体 | 目录键、ID 前缀、组件请求均不授予数据权限 |
-
-世界卡和插件分别安装、管理资源。世界引擎为原生内置插件 `sillyrealms/world`，按当前会话读世界卡。Agent、Threads 与通用插件运行时不解释角色、世界书、状态规则或具体玩法。
-
-## 2. 作者提供什么
-
-| 能力 | 声明 | 运行行为 |
-| --- | --- | --- |
-| Agent 配置 | 顶层 `agents` 数组 | 可以提供多份定义，只将 `install: true` 的条目安装到 `agent_definitions` |
-| 设置、UI | 包内文件与静态声明 | 按需读取，纯静态包无需脚本执行器 |
-| 技能 | 现有技能目录 | 索引元数据，按选择加载主文、资源和脚本 |
-| 变量 | `runtime.variables` | 渲染模板前等待并校验结果 |
-| 动态上下文 | `runtime.dynamicContext` | 等待贡献，按来源去重、预算准入与保留策略处理 |
-| 工具 | `runtime.tools` | 绑定候选、生成模型声明、按模型选择执行并返回结果 |
-| 生命周期事件 | `runtime.hooks` | 按订阅分派，返回值不进入消息装配 |
-
-四个运行时字段互相独立。QuickJS 直接导出相应字段，原生实现经过同一登记和绑定机制。变量、动态上下文和工具保留各自的返回类型、时限、取消和失败处理。纯 UI、纯技能、纯事件、纯 Agent 配置都合法。详见[作者契约](contracts.md#manifest)。
-
-### 输入框和插件共用一种 Agent 配置
-
-玩家在输入框分别选择叙事 Agent 和模型。会话保存 `runtimeConfig.agentId` 和原有模型选择。「叙事预设」仅为面向玩家的界面名称。配置继续使用 `agent_definitions` 表和 `/agent-definitions` 接口。全仓的领域类型、模块、编辑器、路由与作者文档统一使用 Agent 和 Agent Definition。
-
-一个 VN 插件可以提供一份叙事配置和多份分析配置。`install` 默认 `false`，控制是否在安装时将定义写入用户库。所有声明都能按包内 `agentId` 使用。叙事配置可声明 `install: true`，玩家选中后使用可编辑的库中副本。场景分析、表情判断各用自己的包内 ID，无须出现在输入框。两种来源不互相回退。详见[交付与调用契约](contracts.md#package-agents)。
-
-### 插件主页与全局开关
-
-在现有[插件详情页](../../apps/web/src/host/pages/plugins/PluginsPage.tsx)增加「插件能力」标签页。保留「插件管理」为默认页，已有作者设置页按声明显示。
-
-| 标签页 | 内容与操作 |
+| 阅读目的 | 唯一规则位置 |
 | --- | --- |
-| 插件管理 | 查看已安装版本、来源、介绍，管理插件整体启停、升级与卸载。总开关只放在这里，内置插件沿用现有限制 |
-| 插件能力 | 首行用标签列出该插件实际提供的能力类别，下方按 Agent 能力逐项展示开关、名称与说明。开关作用于全部会话后续的 Agent 调用 |
-| 插件设置 | 仅展示作者提供的设置组件，不承载宿主的启停开关 |
+| 职责、存档、调用和数据根 | 本文 |
+| 内部 Provider、一次选择、模板、Context、工具与失败 | [执行契约](capabilities.md) |
+| 版本、清单、配置、管理、脚本、SDK 与事件 | [公开契约](contracts.md) |
+| 十个完整定义及实际执行结果 | [场景样例](examples.md) |
+| 进入舞台、组件装载和资源边界 | [舞台链路](stage.md) |
+| 两份原稿的冲突裁决、变化推演和风险 | [评审结论](questions.md) |
+| 实现对照、依赖、文件树、删除与联合验收 | [任务清单](tasks.md) |
 
-从管理页移走能力标签、工具明细和能力说明，避免两处维护。管理页删除「检查未完成」及所有检查结果状态。启动检查或升级失败不保存结果。预检失败保留已安装版本和开关。仅在本次运行发现可用新版本时提供升级操作。具体布局、可用性与失败处理见[插件管理契约](contracts.md#management)。
+## 1. 设计结论
 
-## 3. 一次调用如何决定使用什么
+系统只有通用 Agent。同一套指令渲染、上下文、推理和工具循环，按一份 Agent Definition 完成叙事、分析或其他任务。来源决定由谁提供数据和执行实现，定义决定请求什么，调用准备层决定本次交付给 Agent 的内容。舞台按资源来源独立加载。
+
+当前 [createWorldSource](../../apps/server/src/world-provider/index.ts) 同时读世界、投影 UI、绑定推理、复制状态和挂完成回调。[组合根](../../apps/server/src/main/compose.ts) 先把它登记为插件，再还原实际资源所有者。[预设投影](../../apps/server/src/platform/presets/definition.ts) 从插件目录反推参与者，[绑定](../../apps/server/src/platform/session-runtime/bind.ts)、[定义限制](../../apps/server/src/platform/agent/definition.ts)和[工具选择](../../apps/server/src/platform/agent/tools/select.ts)又各过滤一次。这解释了为何关闭一个来源会同时改变模板、资料、事件和 UI，纯订阅者也可能遗漏。
+
+本次让三种操作分别有独立入口。读世界存档直接走 World，登记扩展只走 Plugins，求值只走一次调用的已绑定能力。Provider 是内部函数契约，无持久化身份、注册表、生命周期、配置页或插件作者声明。
+
+### 模块责任及依赖
 
 ```mermaid
 flowchart TB
-  N[原生实现] --> P[Plugins 校验与启停]
-  K[插件包] --> P
-  P -->|仅 install 为 true| DB[agent_definitions]
-  P -->|已校验包内定义| D[按 agentId 解析一份完整定义]
-  DB --> D
-  C[输入框选择或插件调用] -->|agentId| D
-  D --> R[Session Runtime 固定配置与实例]
-  M[独立模型选择] --> R
-  P -->|声明与全局开关| R
-  T[Threads 读写窗口] --> R
-  R --> B[按插件合并能力需求并绑定]
-  B --> A[Agent 准备消息与执行工具]
-  B --> H[绑定事件订阅]
-  A -->|实际发生的事件| H
-  P --> I[Session Runtime 当前实例表]
-  I --> U[会话按需加载 UI]
-  I -->|删除成功后| G[当前已开启删除订阅的实例]
+  M[main 组合根] --> R[Session Runtime]
+  M --> W[World]
+  M --> P[Plugins 与 Plugin Runtime]
+  API[会话与推理入口] --> R
+  API --> W
+  R --> D[Agent Definitions]
+  R --> S[Sessions]
+  R --> T[Threads]
+  R --> B[调用准备 bind]
+  B -->|注入的函数| WP[worldProvider]
+  B -->|注入的函数| PP[pluginProvider]
+  B --> K[Skills]
+  W --> WP
+  P --> PP
+  WP --> WR[World Read]
+  PP --> I[已获取的插件实例]
+  B -->|已绑定能力| A[通用 Agent]
+  A --> X[模板与模型执行端口]
+  V[会话视图] --> WR
+  V --> I
+  V --> F[Host / Frame / SDK]
 ```
 
-### 安装与登记
+图示运行调用和装配关系。实现依赖由 main 注入。Session Runtime 只通过端口获取已选定义、世界能力、插件实例和 UI，禁止它读取世界表或维护第二份插件表。Agent 定义内部消费类型，World 和 Plugin Runtime 通过允许的类型入口实现它。Agent 不导入具体提供方。插件安装调用注入的定义校验和批量写入函数，定义库不导入 Plugins。Threads 保留历史事实、窗口、写入凭证和 RunData，不解释资料或组件。新增依赖方向及禁止反例见[任务](tasks.md)。
 
-Plugins 持有安装记录、声明、整体启停和全局能力开关。原生实现及脚本适配器各提交一份插件登记，包含可用性判断、可选 UI 读取、能力绑定、订阅及释放行为。复用[现有实例表和租约](../../apps/server/src/platform/session-runtime/hooks.ts)，合并当前 `source`、`participant` 和独立登记参数中的重复身份。静态 UI 和技能目录保留按需读取。管理列表读取已校验元数据，不执行用户脚本。
-
-### 选择与绑定
-
-**配置决定用什么。** Agent 定义保存有序指令、上下文预算、动态上下文、工具及技能。模板按实际依赖读取变量，Hook 根据会话、调用阶段与订阅独立分派。Agent 编辑器按能力选择具体条目。全局开关只限制可用性，安装新插件、开启能力均不会自动扩充已有定义。
-
-**调用只指定配置身份。** 正式发送省略 `agentId` 时使用当前会话的选择，临时执行必须提供 `agentId`。需要不同组合时另写一份定义。请求没有插件名单、能力名单或配置覆盖参数。直接消息接口和完成回调的受限追加推理保持原有职责。
-
-**一次计算，一次绑定。** Session Runtime 解析唯一的 `agentId`，固定会话、Thread、目标、模型、定义修订、能力开关与实例。按[绑定规则](contracts.md#selection)从定义引用、实际变量依赖和有效订阅推导参与实例。全局关闭项静默排除，过滤为空时保持为空。每个实例只获取一次、最多绑定一次。临时回调集合没有独立身份、登记和生命周期。分别记录声明、可用性、绑定、调用和采纳结果。
-
-Agent 接收有序回调、工具候选、必要的来源标识和历史窗口，只负责验证、执行、记录。它不读取插件目录、业务配置或再次计算参与名单。各阶段只获得当时有效的数据端口。
-
-### 执行与失败
-
-1. 受理前校验调用格式、Agent 定义、引用和目标。未知 ID、未声明的能力和非法覆盖参数在正式受理和模型请求前失败。全局关闭的能力按[绑定契约](contracts.md#selection)跳过。
-2. 模板必需变量取值失败须终止。变量、动态贡献、工具的结果分别校验。合法空贡献属于成功。上下文装不下时直接失败，不为适配预算丢弃内容。
-3. 插件执行失败保留已完成的数据修改，不引入插件事务或阶段回滚。已受理后的执行故障按正式停止语义结算。临时任务不取得正式轮写权限。
-4. 通知 Hook 独立隔离失败，不改变主调用结果。正式完成、过程通知、全局删除各自使用独立的范围和端口。
-
-### 更新、停用与退出
-
-新版本预检通过后切换登记。预检失败不发布。沿用现有安装错误处理和数据库事务，不承诺异常中断时文件、数据库与实例跨介质一致，不新增恢复协议。停用或替换后，新调用不能获取旧实例。已绑定的执行按原实例完成或取消，禁止改投新实例。后台回调持有独立租约，等待活跃使用者及后台任务全部释放后关闭旧实例。卸载清理不能破坏仍在使用的资源。组件加载、资源地址与异步回包在交付前复核实例、目标和内容修订。
-
-### 扩展性推演
-
-- **词典插件**同时声明变量、关键词资料、查询工具和完成 Hook。只需变量的 Agent 在模板中引用词典变量，能力列表留空。临时任务不派发正式完成事件，实际发生且已订阅的过程事件仍会分派。新增同类插件无需改 Agent。
-- **纯事件插件**只声明过程 Hook，无需 Agent 引用它的其他能力就能收到对应事件。移除后新任务不再分派，旧任务按租约结束。仅订阅删除的插件在删除成功且该订阅全局开启时独立接收通知。
-- **纯 UI 插件**只声明组件和插槽。开舞台时按需读取，关闭插件后释放挂载和命令。无须创建推理接口或调用 QuickJS。
-- **世界状态**由[世界引擎](../../apps/server/src/world-provider/index.ts)根据主线和实际准备的数据决定是否结算。动态贡献关闭时，平台仍按订阅分派完成事件。缺少结算输入时由引擎记录跳过原因，通用运行时不添加世界分支。
-
-## 4. 世界引擎只提供一个 UI 出口
-
-保留一个 `readUI()` 和一个组件加载入口。世界引擎内部合并自身及当前卡片的声明和组件索引，生成统一修订，平台按 `pluginId + id` 定位条目。
-
-| 场景 | 目录的 pluginId | 实际所有者 |
+| 所有者 | 负责的结果 | 明确边界 |
 | --- | --- | --- |
-| 普通插件组件 | 插件 ID | `plugin` + 插件 ID |
-| 世界引擎自身组件 | `sillyrealms/world` | `plugin` + `sillyrealms/world` |
-| 当前世界卡组件 | `sillyrealms/world` | `world` + 当前世界 ID |
+| Agent | 一个通用执行循环、上下文构建、预算、模型、工具与记录 | 不解析 agentId，不重选能力，不访问插件表、世界表或舞台 |
+| Agent Definitions | 格式、编译校验、库中定义管理与不可变定义读取 | 不根据当前安装情况改写定义，不存模型、插件开关或 Hook 名单 |
+| Session Runtime | 固定本次目标、定义及模型，取得窗口、组合能力、发布正式终态与分派任务 | 使用来自插件模块的租约和订阅，不持有插件安装策略 |
+| World | 安装、替换、删除、作品协议、存档、资料、资源、worldProvider、视图与源码 | 无插件登记和运行时开关。组件与资源不进入推理准备 |
+| Plugins | 目录、安装记录、开关、技能来源、包内定义、当前与退役实例、租约、更新、私有数据 | 唯一需要登记和管理的扩展主体是插件 |
+| Plugin Runtime | 作为插件实现适配层，负责 QuickJS 签名与端口、pluginProvider、Hook 实现 | 不另立插件表，不把适配器当成来源 |
+| Skills | 发现、主文、修订、受限文件与脚本、助手工具 | 复用工具与 Context 形状，无合成插件或独立 Provider 登记 |
 
-- [现有组合根](../../apps/server/src/main/compose.ts)按插件确定所有者。目标由服务端将组件 ID、路径、声明来源、所有者及修订关联，签发与复验使用同一归属解析。Host 持有凭证，Frame 不提交所有者。复用现有 `ownerKind`、`ownerId`，不新增 `scopeId`。作者无需重复声明身份。
-- 引擎保留合法前缀 `srEngine_`，分别用于组件、插槽和规则 ID。前缀只防冲突，文件及权限取自登记时记录的实际来源。声明冲突在内容校验时拒绝，不覆盖任一方。合并时同步校验插槽和消息规则引用，世界卡不能引用引擎保留组件。
-- 顶层组件按已启用的槽位或规则分别加载。嵌套加载按父子实际归属校验，拒绝跨归属的隐式嵌套。切换会话时舞台运行时独立，内容或实例更新后旧绑定失效。无卡片 UI 时仍可交付引擎组件。
-- 目录可携带世界展示数据，`useSRWorld()` 按当前世界取值，`useSRPlugin()` 看组件的实际所有者，资源遵循已有解析边界。普通插件的同名键不会映射到世界私有状态。同一会话内，UI 局部状态按组件实际归属隔离，见[组件契约](contracts.md#ui)。
-- [组件请求、命令与批量复验](contracts.md#ui)分别由 Host 管理凭证、Frame 登记命令、服务端校验归属。用同一目录内的引擎和卡片组件验证加载、命令、资源和数据隔离。
+## 2. 存档、资源和配置的唯一事实
 
-## 5. 影响与完成标准
+```mermaid
+erDiagram
+  WORLDS ||--o{ WORLD_SESSIONS : owns
+  SESSIONS ||--o| WORLD_SESSIONS : binds
+  SESSIONS ||--|{ THREADS : contains
+  THREADS ||--o{ RUNS : orders
+  RUNS ||--o{ ENTRIES : records
+  RUNS ||--o{ RUN_DATA : scopes
+  WORLDS ||--o{ WORLD_FILES : owns
+  PLUGINS ||--o{ PLUGIN_FILES : owns
+  WORLDS {
+    string id PK
+    int revision
+    json state
+  }
+  WORLD_SESSIONS {
+    string session_id PK
+    string world_id FK
+    string user_character_id
+    string opening_id
+    json state
+  }
+  SESSIONS {
+    string id PK
+    json runtime_config
+  }
+  PLUGINS {
+    string id PK
+    boolean enabled
+    json disabled_capabilities
+  }
+```
 
-| 项目 | 判断 | 范围 |
+文件实体表示包内目录，不新增文件表。当前世界安装的 ID 和修订定位内容。插件使用完整插件 ID 和实际实例定位包。稳定的资源身份为 `source + sourceId`，修订、实例与调用句柄另外复验。[舞台链路](stage.md)规定其格式与隔离。
+
+- `world_sessions` 保留 session_id 主键、world_id 外键及 state，在新建表语句中一次加入 user_character_id 和 opening_id，均为 TEXT NOT NULL 且检查非空和首尾无空白。绑定建档后不可修改。用户选择的另存副本有独立安装 ID，同版本替换也递增修订。[当前建档](../../apps/server/src/world/sessions/create.ts)写入的 `runtimeConfig.provider` 及从中取数据的 `sessions.providerData` 一起删除。没有真实会话插件配置消费者，不预留 `runtimeConfig.plugins` 空袋。
+- `sessions.runtime_config` 保存 agentId、模型引用、思考选项、字体、视图选择和已有偏好。会话投影把 World 绑定只读返回，禁止经配置 Patch 修改。模型配置和密钥仍由原模块管理。
+- [现有世界状态](../../apps/server/src/world/state/index.ts)的 global 归 worlds.state，session 归 world_sessions.state。保留定义约束、初始化、查询、路径更新、逐项结果和提交后通知。两者只在作者模板引用时参与求值。不得自动产生状态消息。新卡不接受 `data.state.run`。移除旧世界轮次分支，不创建状态插件任务。通用 RunData、PluginData、Hook、追加推理和媒体调用照常工作。
+- `agent_definitions` 保留表、主键、source、revision、时间与索引。document 保存新定义除 id 外的字段。移除 JSON 内按插件例外计算的投影。来源为包内时直接读取预检过的文件定义，不建第二张定义表。
+- `plugins` 既有元数据仅保留安装事实。新增 `disabled_capabilities TEXT NOT NULL DEFAULT '[]'`，约束合法 JSON 数组，成员是[开关契约](contracts.md#management)的键，不存显示名和启用项。去除更新检查缓存。保留 plugin_data 和安装来源保护。
+- 完整建表输入由 [bootstrap](../../apps/server/src/main/bootstrap.ts) 沿用原模块入口收集。调整 sessions 的 JSON CHECK 和读取 schema，世界关联保留主外键及按 world_id 的索引。现有 Context role 和工具 JSON 记录[新身份](capabilities.md#identity)，沿用范围索引。无新增能力、Provider、授权或状态表。
+
+## 3. 从首次打开到一次正式运行
+
+### 3.1 工作区、安装与会话
+
+1. 校验发行资源与标准叙事模板。空根在锁内建立数据库与初装待办，初始化服务，恢复中断任务，校验安装文件，加载插件并执行待办。main 直接连接 World 的读取和能力端口。插件集合为空时标准模板仍然可解析。
+2. 导入世界时由 World 校验卡片版本、角色与开局、资料加载、资源 URI、组件引用及既有两种状态定义。安装创建 global 初值。展示介绍页只用安装数据。存在新格式存档时，替换须重新校验关联角色、开局及其准入关系，沿用 global/session 结构兼容检查。拒绝破坏有效存档的替换。
+3. `POST /api/v1/world-sessions` 接收 worldId、expectedRevision、userCharacterId、openingId、可选标题和通用运行选择。服务端确认目标和修订，校验角色可选、开局存在且允许该角色。选定库中定义或默认定义，模型可暂未选。开局按现有姓名占位符替换，空正文拒绝。
+4. 一个同步事务创建 Sessions、唯一世界绑定和 session 初值、main Thread、开局 Run 与 assistant Entry。开局仍是正式历史的起点，不调用模型、不分派完成 Hook、不写世界专用 RunData。失败整笔回滚。提交后才发布 session.created 和返回 sessionId。
+5. 进入已有存档时以 sessionId 解析绑定，读取标题、主线末端、活动任务和有效定义。缺定义可读档及改选，不私换配置。明确 enter 时才允许在仍未选模型的条件下补入默认值。重进不重复建档。舞台走[独立视图流程](stage.md)，无 UI 的服务端调用也能工作。
+
+### 3.2 正式调用时序
+
+```mermaid
+sequenceDiagram
+  participant H as Host 或 SDK
+  participant R as Session Runtime
+  participant P as Plugins
+  participant T as Threads
+  participant B as 调用准备
+  participant A as 通用 Agent
+  participant M as 模型
+  H->>R: run 输入、目标和可选 agentId
+  R->>R: 严格校验并解析一次定义与独立模型选择
+  R->>P: 取得本次适用的订阅和实例引用
+  R->>T: 获取写入凭证与固定历史窗口
+  R--)P: UserPromptSubmit
+  R->>B: 目标、定义、窗口、输入、取消信号
+  B->>P: 核对能力和开关，复用已取实例并补齐依赖
+  B->>B: 固定模型信息，两个 Provider 按需绑定，组合技能
+  B-->>R: 有序能力和释放句柄
+  R->>A: 已绑定能力、记录器和模型端口
+  A->>A: prepare，admit 内去重和准入
+  A->>R: record.accept
+  R->>T: 原子写 Run、获准草稿、持久 Context 和用户输入
+  T-->>R: 受理回执
+  R--)P: RunAccepted
+  R-->>H: run.created 和 accepted
+  R--)P: 用户 MessageCommitted
+  A->>A: 最终工具声明与预算对象
+  loop 初次推理及工具续调
+    A->>A: assemble，必要时压缩
+    A->>M: 消息与本次工具
+    M-->>A: 流式输出与用量
+    A->>T: 经记录器保存消息和用量
+    A-->>H: 经 Runtime 推送进度
+    opt 工具批次
+      A->>A: 按调用表执行
+      A->>T: 经记录器按原顺序保存工具结果
+    end
+  end
+  A->>R: settle
+  R->>T: 终态、用量和会话活动时间
+  R->>T: 释放写入凭证
+  R--)P: Stop
+  R-->>H: 平台完成或停止事件
+  opt 正式成功且存在订阅
+    R--)P: run.completed 持有原实例后台租约
+  end
+  R->>P: 释放调用租约
+```
+
+图中包内定义读取与取得实例共用一次调用的租约集合。定义解析遇到包内 ID 即固定所属实例，后续参与合并不再获取它。所有失败路径都有 finally 清理。UserPromptSubmit 的时点保持在取得写凭证和订阅后、执行变量或动态方法前，异步通知无返回依赖。能力绑定只创建函数和读取必要的元数据，不执行插件业务方法。
+
+[perform](../../apps/server/src/platform/agent/execute.ts) 的实序是 prepare → admit → accept → select → budget → drive → settle。沿用这条路径。前置核对的是定义、引用、目录及本次可执行实现。受理后 select 只把已定候选落实为模型调用表。不得把完整预算、模型调用、摘要或用户脚本移入 accept。具体失败、技能准入和历史边界见[执行契约](capabilities.md#failures)。
+
+受理前复验访问权、取消信号、原世界修订和固定窗口。模型、工具和回调不得在事务内执行。受理前断开则取消，受理后观察断开不终止任务。主动停止须匹配 sessionId、threadId 和 runId，第一次成功触发 Interrupt。存储失败继续上抛，终态写入失败不能伪造成功、Stop 或完成通知。恢复仅收束中断记录，不重放模型和 Hook。
+
+### 3.3 其他入口
+
+| 入口 | 目标、读取和副作用 |
+| --- | --- |
+| 其他 Thread 的 run | 使用本会话绑定和该 Thread 的窗口、写凭证、历史与用量。主线没有另一套能力算法 |
+| 有会话 execute | 指定 agentId，固定只读窗口，走同一准备及推理，允许内存压缩、适用步骤事件。无正式 Run、正式记录、持久压缩、Thread 用量写入或完成事件 |
+| 无会话 execute | 明确 agentId 和独立模型，无 Thread、世界、会话插件能力或事件。可用纯指令定义，包括已启用包内纯定义。需要会话的显式能力按不可用处理 |
+| complete | 字面消息直调，保留模型选择、超时和生成选项，不读定义、历史及扩展 |
+| 删尾、重新生成 | Threads 在事务内验证目标和空闲条件，拒绝开局、非尾轮和活动任务。随 Run 级联删除 Entry、RunData，提交后发布同一回执并独立通知删除订阅。重新生成创建新 ID、重读窗口和当前选择 |
+| 替换、删档与退出 | 文件交付复验修订。已受理调用使用已固定资料。删档按关联及现有占用约束清理并关闭会话连接。关服取消执行并等待回调、脚本和租约退出 |
+
+## 4. 开发重建与交付
+
+[版本唯一表](contracts.md#versions)同时约束建表、清单、生成器和校验器。直接切换到完整新版结构，拒绝旧库、异构同版本和旧包。无迁移、双写、旧字段转换、兼容路由、旧 ID 识别或版本降级。
+
+- [application](../../apps/server/src/infra/sqlite/application.ts) 持有 `.sr-v3.pid` 锁，校验 application_id 与 user_version。当前同版只检查完整性和必要表名，无法排除同名旧列布局。复用 [migrate.ts 的 layout](../../apps/server/src/infra/sqlite/migrate.ts) 与同一组 DDL 在内存构建的预期布局比较。现有 layout 比较列、外键、索引、表标志与非表对象，但没有比较表 SQL。补充对同一建表输入产生的 sqlite_schema 表 SQL 的比对，覆盖只改 CHECK 的异构布局，不能仅检查列名。复用同版打开及中断建库验证，失败在服务初始化前退出，不运行升级步骤。
+- [prepareWorkspace](../../apps/server/src/platform/initialization/index.ts) 仅在干净目录或合法 `.sr-creating` 中恢复初装。先写待办，再建库和校验，发布 application.sqlite 与 initialization.json。只删 SQLite 而留下记录、themes、worlds、plugins、上传目录或旁文件，会触发 FOREIGN_DATA_ROOT 或产生不完整现场。已有库丢失或损坏记录时 worklist 禁用自动预装，不能靠删记录补装。
+- **开发重建步骤**　停止占用该根的所有宿主，确认绝对路径和进程退出，保留完整原根。首选指向全新空目录。若必须使用原路径，将旧根整体移到隔离位置再建空目录。仅在完全可丢弃、没有其他内容的开发根才可单独移除 SQLite 实例。不要手工拼接旧待办、旧包目录、日志或旁文件，不在应用启动中增加自动删除。按 [openWorkspace](../../apps/server/src/main/initialize-resources.ts) 从匹配的本地 bootstrap 初始化，核对新库身份、待办完成与重启不重复安装。
+- 恢复时停止新程序，用原程序、原资源及完整旧根副本独立打开。新数据不回写旧根。发行端必须核验独立发布的默认预装件、作品、模板与授权。插件安装不新增异常中断下文件和数据库跨介质原子承诺。
+
+| 影响项 | 判断 | 交付边界 |
 | --- | --- | --- |
-| 数据库 | 涉及 | 插件表保存全局能力开关，移除检查结果缓存。保留 `agent_definitions` 结构和索引，更新其 `document` 中的能力引用，同步会话 JSON、SQLite 约束和历史引用。具体基线见 [Q1](questions.md#q1) |
-| 架构 | 涉及 | 唯一登记、Plugins 管全局开关、Agent 定义组合能力、Session Runtime 按需绑定 |
-| 接口 | 涉及 | 清单、脚本、两套 SDK、Contracts、Host、Frame、事件、组件及诊断 |
-| 依赖 | 不涉及 | 不新增第三方依赖。模块改名同步边界清单，保持依赖方向 |
-| 安全 | 涉及 | 保留沙箱、凭据、实例和归属隔离。无新增 Agent 访问控制或客户端授权参数 |
-| 兼容策略 | 涉及 | Beta 只建新版库，旧库、旧包、旧请求及混用格式明确拒绝 |
-
-完成时生产路径只有一条。删除独立 Provider 的声明、注册、调度、类型、导出、旧路由及测试专用入口。禁止同义包装、回退、兼容适配器、版本分流、双读双写、隐式转换和数据搬运。新数据根按完整新版结构一次建库，旧库在业务初始化前被拒绝，保留原文件。服务端、SDK、Host、Frame、预装内容、文档、工具和正向样例同版交付，独立验证安装、重启、更新、执行与卸载。
-
-内部文件拆分、算法和测试夹具可自行调整。模型供应商、第三方协议、Agent 各方法的业务语义及具体世界玩法在本次范围外。其他计划中的提案不自动合入本方案。
+| 数据库 | 涉及 | 单一新基线，存档、会话 JSON、定义文档、插件偏好和历史身份 |
+| 架构 | 涉及 | 通用 Agent、两种内部提供实现、插件唯一登记、视图独立 |
+| 接口 | 涉及 | 定义、模板、插件、会话、SDK、组件、事件、诊断与历史 |
+| 依赖 | 涉及 | 调整工作区模块边和类型导出，不新增第三方依赖或相邻仓库依赖 |
+| 安全 | 涉及 | 原有沙箱、绑定、实例和私有存储隔离，无新增世界访问等级 |
+| 兼容策略 | 涉及 | 仅新格式，完整原根恢复，禁止自动清库 |
