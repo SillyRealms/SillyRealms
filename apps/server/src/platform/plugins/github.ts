@@ -1,6 +1,6 @@
 import {Readable} from 'node:stream';
 import {z} from 'zod';
-import {pluginId,parts,version,compatible,parseManifest} from './manifest.js';
+import {pluginId,parts,version,compatible,parseManifest,requirePluginSpec} from './manifest.js';
 
 const sha=z.string().regex(/^[a-f0-9]{40}$/);
 const pathPattern=/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
@@ -98,6 +98,7 @@ export async function latest(repo:string,signal:AbortSignal,expected?:Expected){
   const data=header.parse(raw);
   if(!matchesRepository(data.id,meta.full_name))throw Error('GITHUB_PLUGIN_ID_MISMATCH');
   if(tag!=='v'+data.version)throw Error('GITHUB_INVALID_TAG');
+  requirePluginSpec(data);
   const manifest=pinned??(compatible(data)?parseManifest(raw):undefined);
   const github={repository:meta.full_name,repositoryId:String(meta.id),commit};
   const update={version:data.version,commit,notes:body?body.slice(0,16384)+(body.length>16384?'…':''):undefined};

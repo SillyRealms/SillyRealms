@@ -11,7 +11,7 @@ import {textConfig} from '../fixtures/model-credentials.js';
 it('restores a closed workspace with a real save, encrypted credential boundary and original entries',async()=>{
   const model=await modelServer('ok','unchanged');
   const {call,options,server}=await service(model.url,undefined,undefined,{assetRoot:resolve('apps/server/dist/bootstrap')});
-  await call('/worlds/import','POST',process.env.SR_TEST_WORLDS?await readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.3.0.zip')):await shopFixture());
+  await call('/worlds/import','POST',process.env.SR_TEST_WORLDS?await readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.5.0.zip')):await shopFixture());
   const {id}=await call('/api-model-configs','POST',textConfig);
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',userCharacterId:'keeper',openingId:'morning-service'});
   const path='/sessions/'+sessionId,thread=path+'/threads/main/runs';

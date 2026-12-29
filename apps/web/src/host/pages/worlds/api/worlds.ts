@@ -37,7 +37,7 @@ export type LoreEntry={id:string;title?:string;prompt:string;enabled?:boolean;lo
 export type WorldDetail=WorldVersionSummary & {id:string;contentKey:string;revision:number;publication:WorldPublication;name:string;cover:string|null;coverMosaicEnabled:boolean;tags:string[];
  presentation:Presentation|null;characters:Character[];openings:Opening[];
  resources:ResourceGroup[]|null;
- lorebook:{entries:LoreEntry[]}|null;stateDefinition:StateSchema|null;
+ sourceId:string;specVersion:"1.0";lorebook:LoreEntry[]|null;stateDefinition:StateSchema|null;
  ui:WorldUI|null;extensions:unknown;
  createdAt:number;updatedAt:number};
 export type WorldPatch=Partial<Pick<WorldDetail,'name'|'tags'|'coverMosaicEnabled'>>;

@@ -7,7 +7,7 @@ class TemplateError extends Error {
 }
 
 export type TextNode = { id: string; prompt: string };
-export type MaterialBody = TextNode & { path: readonly (string | number)[] };
+export type MaterialBody = TextNode & { nodeIds?: readonly string[]; path: readonly (string | number)[] };
 type RenderInput = { nodes: TextNode[]; data: Record<string, unknown>; bodies: MaterialBody[]; scope?: 'isolated' | 'material' };
 
 

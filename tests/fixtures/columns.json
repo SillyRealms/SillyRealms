@@ -75,6 +75,7 @@
     "publication_json",
     "resources_json",
     "revision",
+    "source_id",
     "spec_version",
     "state",
     "state_definition_json",

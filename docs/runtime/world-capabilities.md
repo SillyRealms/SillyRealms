@@ -10,35 +10,25 @@ World 由服务端直接接入。会话绑定、展示、UI 和推理各自按�
 
 ## 模板变量
 
-作者在预设指令、常驻角色和世界书正文、关键词命中的正文中显式引用变量。例如下列指令只向模型提供玩家姓名、开局和常驻世界书的渲染结果。
+组件 `useSRWorld()`、服务端插件 `ctx.world` 和模板 `world` 共享世界卡定义。根字段为 `id`、`publication`、`name`、`presentation`、`tags`、`cover`、`characters`、`openings`、`lorebook`、`state`、`resources`、`ui`、`extensions`。缺省的 tags、lorebook、resources 读为空数组，其他可选字段保留缺省。保留所有角色、未启用条目、原始正文、定义约束和扩展数据。文件引用保持 URI。
+
+`world.id` 是作品 ID。安装信息为 `world.worldId`、`world.revision` 和协议 `world.specVersion`。存档提供 `userCharacterId` 和 `openingId`。模板另可读 `world.user.id`、`world.user.name` 以及 `world.system.language`。
 
 ```ejs
 玩家 <%- world.user.name %>
 开局 <%- world.openingId %>
-<% for (const entry of world.lorebook.entries) { %>
-<%- entry.prompt %>
-<% } %>
+条目数量 <%- world.lorebook.length %>
+默认金额 <%- world.state?.run?.find(x => x.id === 'gold')?.value %>
+当前金额 <%- state.run.gold %>
 ```
 
-| 路径 | 可读内容 |
-| --- | --- |
-| `world.user` | 所选角色的 `id`、`name`，与角色正文的加载方式无关 |
-| `world.system.language` | 本次调用的语言名称 |
-| `world.openingId` | 所选开局 ID |
-| `world.characters` | 常驻角色的 `id`、`name`、可选 `avatar` 与 `prompt` |
-| `world.lorebook.entries` | 启用的常驻世界书条目的 `id`、可选 `title` 与 `prompt` |
-| `world.resources` | 分组类型、分组提示词和条目 ID、提示词 |
-| `world.state.global`、`world.state.session`、`world.state.run` | 按定义顺序排列的字段数组 |
-
-模板编译器从启用的指令和仍需渲染的资料收集依赖。静态索引可以缩小到某一条，动态索引按最近的静态父路径准备。仅读取数组长度或某条的标题时无需加载正文。可达正文引用的其他材料继续参与依赖分析，实际求值时检测递归。与指令共享同一份变量和模板渲染环境。插件变量使用 `variables['作者/插件'].字段`，必须先由预设显式声明对应插件。变量定义和依赖分析本身不会向模型添加消息。
+直接读取定义保留作者原文，不执行字符串中的模板。内置叙事预设的原始角色和世界书指令筛选常驻条目，按顺序输出经渲染的正文。自定义指令直接访问 prompt 时得到原文。插件变量使用 `variables['作者/插件'].字段`，预设须显式声明对应插件。
 
 ## 按需读取状态
 
-状态数组各项提供 `id`、`type`、`description`、可选 `rules` 和实际保存的 `value`。说明与规则支持 `{{user.name}}`。例如 `<%- world.state.run.find(x => x.id === 'gold')?.value %>` 读取金币。字段约束参与校验，模板不返回上下界、版本或轮次 ID。
+`state.global`、`state.session`、`state.run` 是只读的字段 ID 到实际值的映射。`world.state` 始终保留定义，包括默认值、说明和规则。只有模板显式输出的内容才进入模型请求。
 
-访问 run 时，按当前会话、目标 Thread 和本次历史窗口的轮次上界，向前读取最近一次实际保存的[世界状态](world.md#状态定义与开局)。后续轮次没有写入时仍可读到此前的值。摘要压缩不影响此选择。删除尾轮后，下次查询只读取保留的轮次。模板不能指定 runId。
-
-没有定义时返回空数组。已有定义但该 Thread 尚未保存时，仅返回字段元数据并省略 value。不会从其他 Thread 或开局默认值补齐。最近一条已存数据损坏时，准备阶段直接失败。平台不会自动把状态写入模型请求。
+run 按当前会话、目标 Thread 和历史窗口上界，向前读取最近一次实际保存的[世界状态](world.md#状态定义与开局)。摘要压缩不影响选择。模板不能指定 runId。没有实存值时返回空对象，不跨线程补值。最近一条快照损坏时准备失败。删除尾轮后下次查询只读取保留的轮次。
 
 ## 资料加载
 
@@ -49,7 +39,7 @@ World 由服务端直接接入。会话绑定、展示、UI 和推理各自按�
 | `always` 或省略 | 常驻材料通过模板变量引用，由模板决定输出哪些内容 |
 | `onMention` | 命中关键词且通过有效历史去重，正文经模板渲染 |
 | `onDemand` | 模型从工具目录选择条目，调用后获得作者原文 |
-| `never` | 该条正文不提供给模型 |
+| `never` | 内置预设不自动输出该条正文 |
 
 ### 关键词与历史去重
 

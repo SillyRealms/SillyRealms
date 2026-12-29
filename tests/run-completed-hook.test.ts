@@ -58,7 +58,7 @@ it('schedules native callbacks after public delivery failure and expires all han
   services.publish=name=>{if(name==='run.completed'){order.push('publish');throw Error();}};
   for(const id of [quest,peer]){
     runtime.register(id,{source:{id,title:id,completion:true,tools:[],runDataNamespace:id,
-      bind:()=>({hooks:{'run.completed'(_,ctx){
+      bind:()=>({hooks:{'runCompleted'(_,ctx){
         order.push(id);
         if(id===quest)throw Error('sync');
         late=()=>ctx.events.emit({event:'late',data:{}});
@@ -90,8 +90,8 @@ it('never schedules failed model runs and retains completed work across disable'
 
 it('schedules a handler for a tool-only selection and does not rerun a stopped or truncated turn',async()=>{
   const {open,plugins,definition,services,notices,runtime,thread,target}=await setup();
-  const runtimeInfo={...manifest.runtime,hooks:['run.completed','Stop']};
-  await installAndEnable(plugins,await pack({...manifest,runtime:runtimeInfo},script.replace('hooks:{Stop(', 'hooks:{async "run.completed"(input,ctx){'+notify+'},Stop(')));
+  const runtimeInfo={...manifest.runtime,hooks:['runCompleted','runSettled']};
+  await installAndEnable(plugins,await pack({...manifest,runtime:runtimeInfo},script.replace('hooks:{runSettled(', 'hooks:{async "runCompleted"(input,ctx){'+notify+'},runSettled(')));
   definition.plugins=[manifest.id];
   const tool=await open().run(input,observer);
   expect(tool.status).toBe('completed');
@@ -150,7 +150,7 @@ it('limits concurrent callbacks per instance, permits peers, and awaits cleanup 
   const {runtime,open}=await setup();
   let started=0,cleaned=0,peerRuns=0;
   const off=runtime.register(quest,{source:{id:quest,title:quest,runDataNamespace:quest,tools:[],completion:true,
-    bind:()=>({hooks:{async 'run.completed'(_,ctx){
+    bind:()=>({hooks:{async 'runCompleted'(_,ctx){
       started++;
       await new Promise<void>(resolve=>ctx.signal.addEventListener('abort',()=>resolve(),{once:true}));
       await new Promise<void>(resolve=>setImmediate(resolve));
@@ -158,7 +158,7 @@ it('limits concurrent callbacks per instance, permits peers, and awaits cleanup 
     }}})}});
   for(let i=0;i<16;i++)await open().run(input,observer);
   runtime.register(peer,{source:{id:peer,title:peer,runDataNamespace:peer,tools:[],completion:true,
-    bind:()=>({hooks:{'run.completed'(){peerRuns++;}}})}});
+    bind:()=>({hooks:{'runCompleted'(){peerRuns++;}}})}});
   await open().run(input,observer);
   await expect.poll(()=>peerRuns).toBe(1);
   expect(started).toBe(16);
@@ -174,7 +174,7 @@ it('rejects reads, writes and emissions after tail removal while the callback re
   const gate=new Promise<void>(resolve=>{resume=resolve;});
   const results:string[]=[];
   runtime.register(quest,{source:{id:quest,title:quest,runDataNamespace:quest,tools:[],completion:true,
-    bind:()=>({hooks:{async 'run.completed'(_,ctx){
+    bind:()=>({hooks:{async 'runCompleted'(_,ctx){
       results.push('start');
       await gate;
       for(const work of [()=>ctx.runData.get('x'),()=>ctx.runData.page({key:'x'}),()=>ctx.runData.set('x',1),
@@ -212,7 +212,7 @@ it('reuses only the final narrative input, each selected source has a separate s
   const timeline=await call(path);
   expect(result.usage.totalTokens).toBe(12);
   expect(timeline.execution).toMatchObject({pendingNodes:0,status:'completed',usage:result.usage});
-  const hook=timeline.items.find((n:{meta:{name:string}})=>n.meta.name==='run.completed');
+  const hook=timeline.items.find((n:{meta:{name:string}})=>n.meta.name==='runCompleted');
   const handlers=await call(path+'/nodes/'+hook.nodeId);
   expect(handlers.children).toHaveLength(2);
   for(const child of handlers.children){
@@ -398,8 +398,8 @@ it.each(['disabled','broken'] as const)('preserves the continuation and tool dec
     const dir=join(options.dataRoot,'.runtime','observation');
     await rmdir(dir);await writeFile(dir,'unavailable');
   }
-  const runtime={...manifest.runtime,hooks:['run.completed','Stop']};
-  await installZip(call,await pack({...manifest,runtime},script.replace('hooks:{Stop(', 'hooks:{async "run.completed"(input,ctx){'+analyze+'},Stop(')));
+  const runtime={...manifest.runtime,hooks:['runCompleted','runSettled']};
+  await installZip(call,await pack({...manifest,runtime},script.replace('hooks:{runSettled(', 'hooks:{async "runCompleted"(input,ctx){'+analyze+'},runSettled(')));
   const watch=stream(await request(session+'/events'));
   onTestFinished(()=>watch.cancel());
   const run=await call(runs,'POST',{input:'go',agentId:'plugin:demo/test#story'},trace==='broken'?{'X-SR-Trace':'1'}:{});
@@ -472,7 +472,7 @@ it('reports committed versions, a conflict and a rejected notice separately with
   const path=base+'/'+result.runId;
   const timeline=await call(path);
   expect(timeline.execution.status).toBe('completed');
-  const hook=timeline.items.find((n:{meta:{name:string}})=>n.meta.name==='run.completed');
+  const hook=timeline.items.find((n:{meta:{name:string}})=>n.meta.name==='runCompleted');
   const [child]=(await call(path+'/nodes/'+hook.nodeId)).children;
   const body=async(part:string)=>(await call(path+'/nodes/'+child.nodeId+'/payload?part='+part)).content;
   const processing=await body('processing'),events=await body('events');

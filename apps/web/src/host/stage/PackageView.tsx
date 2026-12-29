@@ -23,7 +23,7 @@ export function PackageView({id,component,world,catalog,client,deployment,surfac
         const sources=await client.call<ComponentSource[]>('/worlds/'+segment(id)+'/ui/component-sources?id='+segment(component)+'&expectedRevision='+world.revision,'GET',undefined,{signal});
         const binding={scope,providerType:'world' as const,providerId:id};
         const first=sources[0];
-        if(!first||first.id!==component||world.id!==id)throw Error('STALE_COMPONENT');
+        if(!first||first.id!==component||world.worldId!==id)throw Error('STALE_COMPONENT');
         bridge.init({...surface,kind:'introduction',world,entry:component,files:[{...binding,...first}],
           catalog:catalog?.map(c=>({id:c.id,path:c.path.replace('sr-asset://','')}))??[first]},[binding]);
       }else{

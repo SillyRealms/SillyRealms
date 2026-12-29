@@ -15,7 +15,7 @@ export async function invokeTool({tool,ref}:Binding,id:string,raw:JsonObject,sig
   const args=copyJson(raw);
   const step={toolRef:ref,requestIndex,toolCallId:id};
   signal.throwIfAborted();
-  notify('PreToolUse',{...step,arguments:args});
+  notify('beforeToolUse',{...step,arguments:args});
   const node=trace?.begin('tool',{name:('builtin' in ref?'builtin':ref.providerId)+'.'+ref.name});
   node?.put('input',{...step,arguments:args});
   try {
@@ -27,14 +27,14 @@ export async function invokeTool({tool,ref}:Binding,id:string,raw:JsonObject,sig
       try {if(tool.display) display=displaySchema.parse(copyJson(tool.display(value)));} catch { /* generic presentation */ }
       node?.put('result',{value,display});
       node?.end();
-      notify('PostToolUse',{...step,status:'success',...(value.summary && {summary:value.summary})});
+      notify('afterToolUse',{...step,status:'success',...(value.summary && {summary:value.summary})});
       return {status:'success',value,...(display && {display})};
     };
     return tool.compact?{status:'success',value,finish}:finish(value);
   } catch(error) {
     node?.fail(error,signal.aborted);
     const status=signal.aborted?'interrupted':'failed';
-    notify('PostToolUse',{...step,status,errorCode:'TOOL_FAILED'});
+    notify('afterToolUse',{...step,status,errorCode:'TOOL_FAILED'});
     return {status,value:{text:status==='failed'?'Tool execution failed.':'Tool execution interrupted.'}};
   }
 }

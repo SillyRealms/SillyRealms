@@ -1,6 +1,6 @@
 {
   "name": "@sillyrealms/contracts",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -17,6 +17,10 @@
       "types": "./src/stage.ts",
       "default": "./dist/stage.js"
     },
+    "./world": {
+      "types": "./src/world.ts",
+      "default": "./dist/world.js"
+    },
     "./session": {
       "types": "./src/session.ts",
       "default": "./dist/session.js"
@@ -24,6 +28,10 @@
     "./plugin": {
       "types": "./src/plugin.ts",
       "default": "./dist/plugin.js"
+    },
+    "./plugin-manifest": {
+      "types": "./src/plugin-manifest.ts",
+      "default": "./dist/plugin-manifest.js"
     },
     "./hooks": {
       "types": "./src/hooks.ts",

@@ -5,8 +5,8 @@ import type {Target} from '@sillyrealms/contracts/session';
 import type {JsonObject} from '@sillyrealms/contracts/stage';
 import type {Package} from '../plugins/index.js';
 import type {Scope,CapabilityProvider,ToolCandidate,ToolResult,ContextContribution} from '../agent/capabilities.js';
-import type {Source,CompletedHook} from '../session-runtime/extension.js';
-import {ports,runDataPorts,hookPorts} from './ports.js';
+import type {Source,CompletedHook,Binding} from '../session-runtime/extension.js';
+import {ports,runDataPorts,hookPorts,statePorts} from './ports.js';
 
 function projection(providerId:string,{executionId,mode,input,target,definition,model}:Scope){
   return {providerType:'plugin',providerId,executionId,mode,input,target,definition,model};
@@ -18,15 +18,16 @@ function parameters(tool:ToolDeclaration){
 }
 const object=z.record(z.string(),z.json());
 const refs=z.array(z.strictObject({refId:z.string().min(1).refine(v=>v.trim()===v)}));
-export function pluginProvider(bundle:Package,script:Script|undefined,pluginData:PluginDataAPI,resourceVersion:string):Source {
+type ProviderBundle=Pick<Package,'manifest'|'view'|'components'|'skills'>;
+export function pluginProvider(bundle:ProviderBundle,script:Script|undefined,pluginData:PluginDataAPI,resourceVersion:string):Source {
   const {id,name,runtime,version,ui}=bundle.manifest;
   const ref={providerType:'plugin',providerId:id} as const;
   const tools=runtime?.tools??[];
-  const completed=runtime?.hooks?.includes('run.completed');
-  const finish:CompletedHook=(input,ctx)=>script!.callIndependent({
-    path:['hooks','run.completed'],args:[input],context:{sessionId:ctx.sessionId},
+  const completed=runtime?.hooks?.includes('runCompleted');
+  const finish=(binding:Binding):CompletedHook=>(input,ctx)=>script!.callIndependent({
+    path:['hooks','runCompleted'],args:[input],context:{sessionId:ctx.sessionId,world:binding.world??null},
     signal:ctx.signal,captureError:!!ctx.span,strictPortArgs:true,ports:{
-      ...hookPorts(pluginData,ctx),
+      ...hookPorts(pluginData,{...ctx,...binding.state&&{state:binding.state}}),
       'agent.complete':ctx.agent.complete as (raw:unknown)=>Promise<unknown>,
     },
   });
@@ -39,7 +40,7 @@ export function pluginProvider(bundle:Package,script:Script|undefined,pluginData
     const ctx={...target,world:binding.world??null,mode:binding.mode};
     function invoke(scope:Scope,method:'variables'|'dynamicContext') {
       const context=method==='dynamicContext';
-      const api=ports(pluginData,scope.history,false);
+      const api={...ports(pluginData,scope.history,false),...statePorts(binding.state,scope.signal,binding.mode==='execute')};
       const data=context?binding.runData:binding.variablesRunData;
       if(data) Object.assign(api,runDataPorts(data,scope.signal));
       return script!.call({path:[method],strictPortArgs:true,signal:scope.signal,context:ctx,
@@ -49,7 +50,10 @@ export function pluginProvider(bundle:Package,script:Script|undefined,pluginData
       ...(binding.need.skillNames?.length&&{current:()=>!binding.instanceSignal?.aborted}),
       ...(binding.need.includeVariables&&runtime?.variables?.length&&{async variables(scope:Scope){
         const value=object.parse(await invoke(scope,'variables'));
-        if(Object.keys(value).some(k=>!runtime.variables!.includes(k)))throw Error('UNDECLARED_VARIABLE');
+        const key=Object.keys(value).find(k=>!runtime.variables!.includes(k));
+        if(key!==undefined)throw Object.assign(Error('UNDECLARED_VARIABLE'),{
+          packageField:id+'.manifest.json.runtime.variables',exportName:key,reason:'undeclared',
+        });
         return value;
       }}),
       ...(binding.need.includeContext&&runtime?.dynamicContext&&{async dynamicContext(scope:Scope){
@@ -60,7 +64,7 @@ export function pluginProvider(bundle:Package,script:Script|undefined,pluginData
           name:tool.name,description:tool.description,parameters:parameters(tool),
           async execute(args:JsonObject,signal:AbortSignal){
             const output=await script!.call({path:['tools',tool.name],strictPortArgs:true,args:[args,projection(id,scope)],signal,
-              context:ctx,ports:ports(pluginData,scope.history,binding.mode==='run',signal)}) as ToolResult;
+              context:ctx,ports:{...ports(pluginData,scope.history,binding.mode==='run',signal),...statePorts(binding.state,signal,binding.mode==='execute')}}) as ToolResult;
             if(output.references===undefined)return output;
             return {...output,references:refs.parse(output.references).map(({refId})=>({...ref,refId}))};
           },
@@ -71,7 +75,7 @@ export function pluginProvider(bundle:Package,script:Script|undefined,pluginData
       .map(s=>({...s,provider:id,view:bundle.view,instance:resourceVersion}));
     return {skills,revision:version,
       ...runtime&&(binding.need.includeVariables||binding.need.includeContext||binding.need.toolNames.length)&&{provider},
-      ...completed&&binding.need.completion&&binding.mode==='run'&&{hooks:{'run.completed':finish}}};
+      ...completed&&binding.need.completion&&binding.mode==='run'&&{hooks:{runCompleted:finish(binding)}}};
   };
   return {id,title:name,variableNames:runtime?.variables??[],completion:!!completed,tools,runDataNamespace:'plugin/'+id,
     variables:!!runtime?.variables,dynamicContext:!!runtime?.dynamicContext,

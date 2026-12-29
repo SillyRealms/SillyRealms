@@ -11,7 +11,7 @@ async function setup(){
   return {...env,create};
 }
 const notify="await ctx.events.emit({event:'done',data:{}})";
-const tool=(id:string,value:string)=>pack({id,name:id,specVersion:"0.2",version:'1.0.0',
+const tool=(id:string,value:string)=>pack({id,name:id,specVersion:"0.3",version:'1.0.0',
   runtime:{entry:'quickjs',path:'runtime/main.js',tools:[{name:'search',title:'Search',description:'Search'}]}},
   '({tools:{search(){return {text:'+JSON.stringify(value)+'}}}})');
 
@@ -106,11 +106,11 @@ it('routes two same-name tools by exact model key and carries the original names
 it('pins preset, tool and all hook phases before submit, then refreshes the same session on its next call',async()=>{
   const {plugins,create,runtime,presets,services,open,requests,notices,script}=await setup();
   const a=create([quest]),b=create();
-  const bundle=(label:string)=>pack({id:quest,name:quest,specVersion:"0.2",version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['UserPromptSubmit','Stop','run.completed'],
+  const bundle=(label:string)=>pack({id:quest,name:quest,specVersion:"0.3",version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['userPromptSubmitted','runSettled','runCompleted'],
       tools:[{name:'search',title:'Search',description:label}]}},
     '({tools:{search(){return {text:"'+label+'"}}},hooks:{'+
-      ['UserPromptSubmit','Stop','run.completed'].map((key,i)=>'async "'+key+'"(input,ctx){await ctx.events.emit({event:"'+label+'.phase'+i+'",data:{}})}').join(',')+'}})');
+      ['userPromptSubmitted','runSettled','runCompleted'].map((key,i)=>'async "'+key+'"(input,ctx){await ctx.events.emit({event:"'+label+'.phase'+i+'",data:{}})}').join(',')+'}})');
   const first=await installAndEnable(plugins,await bundle('original'));
   await runtime.patch('s',{agentId:a,expectedAgentId:'story'});
   const rt=open();
@@ -172,7 +172,7 @@ it('reads task metadata once and retains it through a tool continuation and comp
 
 it('rejects integer and mixed preset declarations without replacing an installed preset',async()=>{
   const {plugins,presets}=await setup();
-  const fixture=(preset:object)=>pack({specVersion:'0.2',id:quest,name:'Paper',version:'1.0.0',
+  const fixture=(preset:object)=>pack({specVersion:'0.3',id:quest,name:'Paper',version:'1.0.0',
     agents:[{id:'paper',path:'agents/paper.json',install:true}]},'({})',{'agents/paper.json':JSON.stringify(preset)});
   await installAndEnable(plugins,await fixture(paperPreset));
   const id='plugin:'+quest+'#paper';

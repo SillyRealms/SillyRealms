@@ -1,7 +1,7 @@
 {
   "specVersion": "1.1",
   "id": "narrative-template",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "instructions": [
     {
       "id": "main",
@@ -9,11 +9,11 @@
     },
     {
       "id": "characterInfo",
-      "content": "Character profiles describe a character’s identity, personality, and relationships. A <material kind=\"character\"> block provides dynamically loaded character lore. Use the opening, current scene state, and events so far to determine whether a character is present or a relationship has already formed.\n\n<%- yaml(world.characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>"
+      "content": "Character profiles describe a character’s identity, personality, and relationships. A <material kind=\"character\"> block provides dynamically loaded character lore. Use the opening, current scene state, and events so far to determine whether a character is present or a relationship has already formed.\n\n<%- yaml(world.characters.filter(x => (x.load?.mode ?? 'always') === 'always').sort((a,b) => (a.load?.order ?? 0) - (b.load?.order ?? 0)).map(({ name, id, prompt }) => ({ name, id, prompt }))) %>"
     },
     {
       "id": "worldInfo",
-      "content": "Lorebook entries describe the setting, its rules, and the people and places within it. A <material kind=\"lorebook\"> block provides dynamically loaded world lore. Apply each rule when its stated conditions are met. A roster identifies people who exist in the world; use the current scene to determine who is present.\n\n<%- world.lorebook.entries.map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n') %>"
+      "content": "Lorebook entries describe the setting, its rules, and the people and places within it. A <material kind=\"lorebook\"> block provides dynamically loaded world lore. Apply each rule when its stated conditions are met. A roster identifies people who exist in the world; use the current scene to determine who is present.\n\n<%- world.lorebook.filter(x => x.enabled !== false && (x.load?.mode ?? 'always') === 'always').sort((a,b) => (a.load?.order ?? 0) - (b.load?.order ?? 0)).map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n') %>"
     }
   ],
   "context": {

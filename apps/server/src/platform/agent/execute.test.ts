@@ -11,7 +11,7 @@ const use={...definition,plugins:['demo/p'],
 const provider:CapabilityProvider={provider:{providerType:'plugin' as const,providerId:'demo/p'},variablePath:['variables','demo/p'],variables:()=>({name:'hello'}),
   dynamicContext:()=>[{key:'temp',title:'Temporary',retention:'temporary',content:'temp'},{key:'keep',title:'Keep',detail:'trigger',retention:'history',content:'keep'}],
   tools:()=>[tool('A'),tool('B')]};
-const names=(['PreCompact','PostCompact','PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','MessageCommitted'] as const);
+const names=(['beforeCompaction','afterCompaction','beforeModelRequest','afterModelRequest','beforeToolUse','afterToolUse','messageCommitted'] as const);
 function trace() {
   const hooks:ExecutionHooks={};
   const events:{name:string;event:Steps[keyof Steps]}[]=[];
@@ -43,9 +43,9 @@ it('formal execution compacts once and reuses preparations during both tool batc
   expect(requests[3]?.messages.slice(5).map(m=>m.role)).toEqual(['assistant','toolResult','assistant','toolResult']);
   expect(f.admissions[0]?.contexts).toEqual([{type:'context',provider:provider.provider,
     payload:{key:'keep',title:'Keep',detail:'trigger',message:requests[1]?.messages[3]}}]);
-  expect(events.map(e=>e.name)).toEqual(['MessageCommitted','PreCompact','PreModelRequest','PostModelRequest','PostCompact',
-    ...Array(2).fill(['PreModelRequest','PostModelRequest','MessageCommitted','PreToolUse','PostToolUse','MessageCommitted']).flat(),
-    'PreModelRequest','PostModelRequest','MessageCommitted']);
+  expect(events.map(e=>e.name)).toEqual(['messageCommitted','beforeCompaction','beforeModelRequest','afterModelRequest','afterCompaction',
+    ...Array(2).fill(['beforeModelRequest','afterModelRequest','messageCommitted','beforeToolUse','afterToolUse','messageCommitted']).flat(),
+    'beforeModelRequest','afterModelRequest','messageCommitted']);
   expect(events[4]?.event).toMatchObject({entryId:'E3',persisted:true,firstKeptEntryId:'E1'});
   const replay=script(text());
   await execute({definition,model:replay.model,input:'next',history:fixture([[{...f.admissions[0]!.contexts[0]!,entryId:'E1',seq:1,runId:'r'}],
@@ -70,8 +70,8 @@ it('temporary compression is in memory, rejected and pending hooks cannot deny a
   const {task}=fixture([[old(1,3300)]]);
   const post=vi.fn(),compact=vi.fn(),committed=vi.fn();
   const result=await execute({model:script(text('sum'),call('A_demo_p'),text()).model,definition:use,history:task.history,
-    providers:[provider],input:'input',hooks:{PreCompact:()=>({deny:true}),PostCompact:post,PreToolUse:()=>new Promise(()=>{}),
-      PostToolUse:()=>Promise.reject(Error('ignore')),MessageCommitted:committed,PreModelRequest:()=>{throw Error('ignore');}}},{compact});
+    providers:[provider],input:'input',hooks:{beforeCompaction:()=>({deny:true}),afterCompaction:post,beforeToolUse:()=>new Promise(()=>{}),
+      afterToolUse:()=>Promise.reject(Error('ignore')),messageCommitted:committed,beforeModelRequest:()=>{throw Error('ignore');}}},{compact});
   expect(result.usage.totalTokens).toBe(9);
   for(const fn of [compact,post]) expect(fn).toHaveBeenCalledWith(expect.objectContaining({persisted:false,entryId:null}));
   expect(committed).not.toHaveBeenCalled();
@@ -143,8 +143,8 @@ it.each(['budget','conflict','reject','thinking','length','summary'] as const)('
   expect(f.admissions[0]?.contexts).toHaveLength(1);
   expect(requests).toHaveLength(mode==='budget'?0:1);
   if(mode==='conflict')expect(requests[0]?.tools.map(t=>t.name)).toEqual(['A_demo_p','B_demo_p','A_demo_q']);
-  expect(events.filter(e=>e.name==='PreModelRequest')).toHaveLength(requests.length);
-  expect(events.filter(e=>e.name==='PostModelRequest')).toHaveLength(requests.length);
+  expect(events.filter(e=>e.name==='beforeModelRequest')).toHaveLength(requests.length);
+  expect(events.filter(e=>e.name==='afterModelRequest')).toHaveLength(requests.length);
   if(mode==='thinking') expect(f.answers.map(m=>m.status)).toEqual(['streaming','partial']);
   if(mode==='length') expect(done.stopReason).toBe('length');
   expect(f.log.filter(l=>l==='settle')).toHaveLength(1);

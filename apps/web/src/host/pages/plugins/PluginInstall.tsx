@@ -42,7 +42,7 @@ function Review({item}:{item:Preview}){
       <dt>{t('pluginVersion')}</dt><dd>v{manifest.version}</dd>
       <dt>{t('pluginCapabilities')}</dt>
       <dd className={styles.capabilities}><PluginCapabilityBadges manifest={manifest} skills={item.skills.length}/></dd>
-      {manifest.runtime?.hooks?.includes('run.deleted')&&<><dt>run.deleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
+      {manifest.runtime?.hooks?.includes('runDeleted')&&<><dt>runDeleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
       {item.source==='github'&&<><dt>{t('pluginReviewNotes')}</dt><dd className={styles.notes}>{item.notes||t('pluginNoNotes')}</dd></>}
       {!!agentChanges.length&&<><dt>{t('pluginInstallAgent')}</dt><dd>
         {agentChanges.map(change=><p key={change.agentId}>{change.name} · {change.agentId} · {change.revision===null?t('pluginNewAgent'):

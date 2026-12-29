@@ -1,6 +1,9 @@
-import {it,expect} from 'vitest';
+import {it,expect,expectTypeOf} from 'vitest';
+import {hookNames,stepHookNames,type HookName,type PluginManifest} from '@sillyrealms/contracts/plugin';
+import type {HookInputs} from '@sillyrealms/contracts/hooks';
+import {pluginManifestSchema,pluginManifestJsonSchema,pluginSpec} from '@sillyrealms/contracts/plugin-manifest';
 import {parseManifest,compareVersion} from './manifest.js';
-const base={id:'test/static',name:'Demo',specVersion:"0.2",version:'1.0.0'};
+const base={id:'test/static',name:'Demo',specVersion:pluginSpec,version:'1.0.0'};
 const parts={id:'shared',name:{default:'Bag',translations:{ja:'バッグ'}}};
 const slot={...parts,component:'Bag',slot:'sidebar.right'};
 const rule={...parts,description:'Inventory',roles:['assistant'],pattern:'hi',replacement:{type:'html',text:'Hello'}};
@@ -19,21 +22,69 @@ it('accepts static, text-only and mixed declarations and rejects the entire inva
     expect(()=>parseManifest({...base,ui:'slots' in invalid||'messageRules' in invalid?{...ui,...invalid}:invalid})).toThrow();
 });
 
-it('declares the exact completed hook key only once in protocol 0.2',()=>{
+it('uses one Hook vocabulary for manifest types, diagnostics, the host and editor',()=>{
   const parse=(...hooks:string[])=>parseManifest({...base,runtime:{entry:'quickjs',path:'runtime/main.js',hooks}});
-  expect(parse('run.completed').runtime?.hooks).toEqual(['run.completed']);
-  for(const key of ['run/completed','RunCompleted','run.completed\n'])expect(()=>parse(key)).toThrow();
-  expect(()=>parse('run.completed','run.completed')).toThrow();
-  expect(parse('run.deleted').runtime?.hooks).toEqual(['run.deleted']);
-  expect(parse('run.deleted','run.completed').runtime?.hooks).toEqual(['run.deleted','run.completed']);
-  expect(()=>parse('run.deleted','run.deleted')).toThrow();
-  expect(()=>parse('RunDeleted')).toThrow();
+  type StepKey={[K in HookName]:Extract<HookInputs[K],{mode:'execute'}> extends never?never:K}[HookName];
+  expectTypeOf<typeof stepHookNames[number]>().toEqualTypeOf<StepKey>();
+  expectTypeOf<typeof hookNames[number]>().toEqualTypeOf<HookName>();
+  expectTypeOf<NonNullable<NonNullable<PluginManifest['runtime']>['hooks']>[number]>().toEqualTypeOf<HookName>();
+  expect(parse(...hookNames).runtime?.hooks).toEqual(hookNames);
+  for(const key of ['UserPromptSubmit','RunAccepted','MessageCommitted','PreCompact','PostCompact',
+    'PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','Interrupt','Stop','run.completed','run.deleted',
+    'run/completed','RunCompleted','runCompleted\n','RunDeleted']){
+    expect(()=>parse(key)).toThrow(expect.objectContaining({packageField:'test/static.manifest.json.runtime.hooks.0'}));
+  }
+  for(const key of hookNames)expect(()=>parse(key,key)).toThrow();
+  expect(pluginManifestJsonSchema()).toMatchObject({
+    additionalProperties:false,properties:{
+      specVersion:{const:pluginSpec},runtime:{additionalProperties:false,properties:{
+        hooks:{items:{enum:hookNames},minItems:1,uniqueItems:true},tools:{items:{additionalProperties:false}},
+        dynamicContext:{const:true},variables:{minItems:1,uniqueItems:true},
+      }},
+      ui:{additionalProperties:false,properties:{
+        slots:{items:{properties:{slot:{enum:expect.arrayContaining(['sidebar.right'])}}}},
+        messageRules:{items:{properties:{replacement:{oneOf:expect.any(Array)}}}},
+        components:{items:{required:['id','path']}},
+      }},
+    },
+  });
+});
+
+it('shares static validation and keeps filesystem constraints and compatibility on the host',()=>{
+  expect(pluginManifestSchema.parse({...base,ui})).toEqual(parseManifest({...base,ui}));
+  const runtime={entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted']};
+  for(const fields of [
+    {runtime:{...runtime,hooks:['run.completed']}},{runtime:{...runtime,path:'runtime/../../evil.js'}},
+    {ui:{...ui,slots:[{...slot,component:'Missing'}]}},{ui:{messageRules:[{...rule,pattern:'['}]}},
+    {runtime:{...runtime,tools:[{name:'constructor',title:'x',description:'x'}]}},
+    {extra:'unsupported'},{locales:{fr:'fr.json'}},
+  ]){
+    const input={...base,...fields};
+    expect(pluginManifestSchema.safeParse(input).success).toBe(false);
+    expect(()=>parseManifest(input)).toThrow('INVALID_REQUEST');
+  }
+  for(const path of ['runtime/com1.js','runtime/'+('界'.repeat(90))+'.js']){
+    expect(()=>parseManifest({...base,runtime:{...runtime,path}})).toThrow(expect.objectContaining({
+      packageField:'test/static.manifest.json.runtime.path',
+    }));
+  }
+  const future={...base,minHostVersion:'9.0.0'};
+  expect(pluginManifestSchema.parse(future)).toEqual(future);
+  expect(()=>parseManifest(future)).toThrow('HOST_VERSION_UNSUPPORTED');
+});
+
+it('rejects old package versions before reporting obsolete declaration fields',()=>{
+  const previous={...base,specVersion:'0.2',runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.completed']}};
+  expect(pluginManifestSchema.safeParse(previous).success).toBe(false);
+  expect(()=>parseManifest(previous)).toThrow(expect.objectContaining({
+    message:'PLUGIN_SPEC_UNSUPPORTED',packageField:'test/static.manifest.json.specVersion',
+  }));
 });
 
 it('enforces the protocol type, SemVer identifiers, host boundaries and precedence without rounding',()=>{
   const valid={...base,settings:'components/Settings.tsx'};
   for(const specVersion of [8,'8',0.2,'0.1',null])expect(()=>parseManifest({...valid,specVersion})).toThrow();
-  for(const value of ['v1.2.0','1.0','01.0.0','1.0.0-01','1.0.0+.','1.0.0-x..y','1.0.0-β']){
+  for(const value of ['v1.2.0','1.0','01.0.0','1.0.0-01','1.0.0-alpha.01+build','1.0.0+.','1.0.0-x..y','1.0.0-β']){
     expect(()=>parseManifest({...valid,version:value})).toThrow();
     expect(()=>parseManifest({...valid,minHostVersion:value})).toThrow();
   }

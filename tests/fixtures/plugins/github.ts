@@ -14,7 +14,7 @@ export function releases(repo='alice/demo'){
   const state={
     version:'1.0.0',sha:'1'.repeat(40),id:repo.toLowerCase(),repo,fullName:'',repositoryId:1234,
     tag:'',draft:false,prerelease:false,annotated:true,code:200,notes:'Initial release',
-    specVersion:'0.2',minHostVersion:'0.1.0',location:'',delay:undefined as ((signal:AbortSignal)=>Promise<void>)|undefined,
+    specVersion:'0.3',minHostVersion:'0.1.0',location:'',delay:undefined as ((signal:AbortSignal)=>Promise<void>)|undefined,
     archiveName:'Memory',beforeDownload:undefined as ((signal:AbortSignal)=>Promise<void>)|undefined,
     manifest(){
       return {specVersion:this.specVersion,id:this.id,name:'Memory',version:this.version,minHostVersion:this.minHostVersion,

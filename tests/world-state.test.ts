@@ -60,7 +60,7 @@ it('reads committed values after reopening the database without any plugin host 
   }finally{reopened.close();}
 });
 
-it('rejects run targets at both legacy snapshot entry points',async()=>{
+it('requires a session for run queries and an explicit run for writes',async()=>{
   const {state,library,saves,store}=await world();
   await library.import(json(card()));
   const {sessionId}=saves.create(choice);
@@ -68,7 +68,8 @@ it('rejects run targets at both legacy snapshot entry points',async()=>{
     const target={scope:'run'};
     expect(()=>store.saves.state(id,'run' as never)).toThrow();
     expect(()=>store.saves.write(id,'demo','run' as never,'night',true)).toThrow();
-    expect(()=>state.query(id,{target})).toThrow();
+    if(typeof id==='string')expect(state.query(id,{target})).toEqual([]);
+    else expect(()=>state.query(id,{target})).toThrow('SESSION_REQUIRED');
     expect(()=>state.update(id,{target,updates:[{path:'night',value:true}]})).toThrow();
     expect(state.query(id,{target:global})[0]?.value).toBe(false);
   }

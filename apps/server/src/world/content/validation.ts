@@ -60,7 +60,8 @@ const resourceGroup = z.object({
   items: z.array(z.strictObject({
     id, asset: assetReference, prompt: nonblank,
     characterIds: z.array(id).min(1).optional(),
-    metadata: z.record(z.string(), z.json()).optional(),
+    metadata: z.custom<Record<string,Json>>(v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+      &&z.json().safeParse(v).success).optional(),
   })),
 }).strict();
 const resourceGroups = z.array(resourceGroup);
@@ -87,7 +88,7 @@ function unique(items:{id:string}[],ctx:z.RefinementCtx) {
 }
 const characters = z.array(character).superRefine(unique)
   .refine(items => items.some(item => item.userSelectable === true), 'Expected a selectable user character');
-const extensions = z.custom<Record<string, unknown>>(
+const extensions = z.custom<Record<string, Json>>(
   value => value !== null && typeof value === 'object' && !Array.isArray(value), 'Expected extension object',
 ).superRefine((value, ctx) => {
   for (const key of ['agents','defaultAgentId','cover_mosaic_enabled']) {
@@ -125,7 +126,7 @@ const worldData=z.object({
   characters,
   openings:z.array(openingSchema).min(1).superRefine(unique),state:atomicStateSchema.optional(),
   resources:resourceGroups.optional(),
-  lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),ui:worldUI.optional(),extensions:extensions.optional()
+  lorebook:z.array(lore).superRefine(unique).optional(),ui:worldUI.optional(),extensions:extensions.optional()
 }).strict();
 const schema = z.object({ specVersion: z.literal(WORLD_CARD_VERSION), data: worldData }).strict();
 export type WorldCard = z.infer<typeof schema>;
@@ -185,8 +186,8 @@ export function validateCard(raw: unknown): WorldCard {
   }
   const card: WorldCard = parsed.data;
   const characterIds = new Set(card.data.characters.map(character => character.id));
-  card.data.lorebook?.entries.forEach((entry, i) => {
-    if (characterIds.has(entry.id)) throw new CardError('$.data.lorebook.entries[' + i + '].id', 'Duplicate material ID: ' + entry.id);
+  card.data.lorebook?.forEach((entry, i) => {
+    if (characterIds.has(entry.id)) throw new CardError('$.data.lorebook[' + i + '].id', 'Duplicate material ID: ' + entry.id);
   });
   validatePresentationReferences(card.data);
   const selectableIds = new Set(card.data.characters.filter(character => character.userSelectable).map(character => character.id));

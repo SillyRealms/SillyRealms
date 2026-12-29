@@ -10,10 +10,7 @@ export function createWorldRead({saves,worlds}:WorldStore,root:string) {
     const binding=saves.binding(sessionId);
     if(!binding)return null;
     const {worldId,userCharacterId,openingId}=binding;
-    const {name,revision,cover,characters,resources}=worlds.presentation(worldId);
-    return {id:worldId,name,revision,userCharacterId,openingId,...cover&&{cover},
-      characters:characters.map(({id,name,avatar})=>({id,name,...avatar&&{avatar}})),
-      resources:(resources??[]).map(({type,items})=>({type,items:items.map(({prompt:_prompt,...publicItem})=>publicItem)}))};
+    return {...worlds.definition(worldId),userCharacterId,openingId};
   }
   function source(id:string){
     const {name,revision,ui:raw}=worlds.ui(id);

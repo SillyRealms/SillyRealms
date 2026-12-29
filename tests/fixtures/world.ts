@@ -2,7 +2,7 @@ import {createWorldSessions,createWorldStore,createWorldRead,createState,worldSc
 import {fixture} from './model-credentials.js';
 
 export function card(id='demo',name=id){
-  return {specVersion:'1.1',data:{id,name,tags:['A','B'],extensions:{custom:1},publication:{authors:[{name:'A'}],
+  return {specVersion:'1.0',data:{id,name,tags:['A','B'],extensions:{custom:1},publication:{authors:[{name:'A'}],
     release:{version:'1.0.0',publishedAt:'2026-01-01T00:00:00Z',notes:''},updateUrl:'https://example.org/versions'},
     characters:[{id:'me',name:'Player',userSelectable:true},{id:'other',name:'Other',userSelectable:true}],
     openings:[{id:'first',name:'Start',userCharacterIds:['me'],content:'Hello {{user.name}}'}],
@@ -26,7 +26,7 @@ export async function world(fetcher?:Parameters<typeof createWorldSessions>[3]){
   const deps={sessions,threads:thread,defaults:settings.get,requireAvailable:presets.requireAvailable,
     existingModelId:models.existingModelId,publish:(name:string,data:Record<string,unknown>)=>{events.push({name,data});}};
   const {saves,library}=createWorldSessions(store,root,deps,fetcher);
-  const state=createState(store,(target,e)=>events.push({name:e.event,data:{...target,...e.data}}));
+  const state=createState(store,(target,e)=>events.push({name:e.event,data:{...target,...e.data}}),thread);
   return {...f,saves,library,store,state,events,root,read:createWorldRead(store,root)};
 }
 

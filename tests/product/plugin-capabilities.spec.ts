@@ -44,8 +44,11 @@ it.each([
 it('shows one tag each for a skill-only and a hook-only plugin',async()=>{
   const {page,webOrigin,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await installZip(call,await completedPack('demo/events',''));
-  await installZip(call,await pack({id:'demo/skills',name:'Skills',specVersion:"0.2",version:'1.0.0'},'',{
+  await installZip(call,await pack({id:'demo/skills',name:'Skills',specVersion:"0.3",version:'1.0.0'},'',{
     'skills/sample/SKILL.md':'---\ndescription: Sample skill\n---\nSample body',
+  }));
+  await installZip(call,await pack({id:'demo/manual',name:'Manual',specVersion:'0.3',version:'1.0.0'},'',{
+    'skills/manual/SKILL.md':'---\ndescription: Manual only\ndisable-model-invocation: true\n---\nSample body',
   }));
   await page.goto(webOrigin+'/#/plugins/demo/events');
   const badges=page.locator('dd [data-kind]');
@@ -54,12 +57,25 @@ it('shows one tag each for a skill-only and a hook-only plugin',async()=>{
   await page.goto(webOrigin+'/#/plugins/demo/skills');
   await expect.poll(()=>badges.allTextContents()).toEqual(['技能']);
   expect(await page.getByRole('switch').count()).toBe(1);
+  await page.goto(webOrigin+'/#/plugins/demo/manual');
+  await page.locator('dd').getByText('demo/manual',{exact:true}).waitFor();
+  expect(await badges.allTextContents()).toEqual(['技能']);
+  await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
+  await page.getByRole('button',{name:'更多配置'}).click();
+  await page.getByRole('button',{name:'添加插件'}).click();
+  const dialog=page.getByRole('dialog',{name:'添加插件'});
+  await dialog.locator('[data-plugin="demo/skills"]').getByText('技能',{exact:true}).waitFor();
+  for(const id of ['demo/events','demo/manual']){
+    const row=dialog.locator('[data-plugin="'+id+'"]');
+    expect(await row.locator('[data-kind]').count()).toBe(0);
+    expect(await row.getByText('此插件没有可供预设使用的能力').isVisible()).toBe(true);
+  }
   expect(errors).toEqual([]);
 },20000);
 
 it('opens a settings-only plugin independently of its empty capability row',async()=>{
   const {page,webOrigin,call,frame,errors}=await browser([]);
-  const settings={id:'demo/settings',name:'Settings only',specVersion:'0.2',version:'1.0.0',settings:manifest.settings};
+  const settings={id:'demo/settings',name:'Settings only',specVersion:'0.3',version:'1.0.0',settings:manifest.settings};
   await installZip(call,await pack(settings,'',{'components/Setting.tsx':'export default ()=> <button>配置示例</button>;'}));
   await page.goto(webOrigin+'/#/plugins/'+settings.id);
   await page.locator('#plugin-enabled').waitFor();
@@ -82,8 +98,8 @@ it('discloses global deletion metadata before installation and in plugin details
   const dialog=page.getByRole('dialog');
   await dialog.getByRole('button',{name:'本地 ZIP'}).click();
   const id='demo/cleanup';
-  const buffer=await pack({id,name:'Cleanup',specVersion:'0.2',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.deleted']}},'({hooks:{"run.deleted"(){}}})');
+  const buffer=await pack({id,name:'Cleanup',specVersion:'0.3',version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runDeleted']}},'({hooks:{"runDeleted"(){}}})');
   await dialog.locator('input[type=file]').setInputFiles({name:'events.zip',mimeType:'application/zip',buffer});
   await dialog.getByRole('button',{name:'下一步'}).click();
   const scope=/所有会话和对话.*私有对话.*不含消息正文/;

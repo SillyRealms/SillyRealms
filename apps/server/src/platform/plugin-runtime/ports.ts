@@ -68,9 +68,20 @@ export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSi
   return api;
 }
 
+export function statePorts(state:Binding['state'],signal:AbortSignal,readOnly=false):Ports{
+  const call=(method:'query'|'update',request:unknown)=>{
+    signal.throwIfAborted();
+    if(!state)throw Error('WORLD_UNAVAILABLE');
+    return state[method](request);
+  };
+  return {'state.query':request=>call('query',request),
+    ...!readOnly&&{'state.update':(request:unknown)=>call('update',request)}};
+}
+
 export function hookPorts(data:PluginDataAPI,ctx:Omit<HostHookContext,'captureError'>,readOnly=false):Ports {
   return {
     ...ports(data,undefined,true,ctx.signal),
+    ...statePorts(ctx.state,ctx.signal,readOnly),
     ...ctx.runData&&runDataPorts(ctx.runData,ctx.signal,readOnly),
     ...ctx.events&&{'events.emit':ctx.events.emit as (raw:unknown)=>Promise<void>},
   };

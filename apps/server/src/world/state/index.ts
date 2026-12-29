@@ -1,27 +1,38 @@
 import {z} from 'zod';
 import {StateValidationError} from './schema/definition.js';
 import type {WorldStore} from '../store/index.js';
-import type {StateWriteResult,StateEvent,StateQueryRow} from './types.js';
+import type {StateUpdate,StateWriteResult,StateEvent,StateQueryRow} from './types.js';
 import {parseStatePath,prepareStatePatch,readSnapshotPath} from './paths.js';
 
-const target=z.strictObject({scope:z.enum(['global','session'])});
-const queryRequest=z.strictObject({target,paths:z.array(z.string()).optional()});
-const changeRequest=z.strictObject({target,updates:z.array(z.strictObject({path:z.string(),value:z.json()}))});
+import {stateTarget,stateWriteTarget} from '@sillyrealms/contracts/world';
+import {runState,type RunStorage,type Window} from './run.js';
+
+const queryRequest=z.strictObject({target:stateTarget,paths:z.array(z.string()).optional()});
+const changeRequest=z.strictObject({target:stateWriteTarget,updates:z.array(z.strictObject({path:z.string(),value:z.custom<StateUpdate['value']>(v=>z.json().safeParse(v).success)}))});
 type Target=string|{worldId:string};
 type Notify=(target:{worldId:string;sessionId?:string},event:StateEvent)=>unknown;
-export function createState({saves,transaction}:Pick<WorldStore,'saves'|'transaction'>,notify?:Notify) {
-  function query(sessionId:Target,request:unknown):StateQueryRow[]{
-    const {target:{scope},paths}=queryRequest.parse(request);
+export function createState(store:WorldStore,notify?:Notify,threads?:RunStorage) {
+  const {saves,transaction}=store;
+  const runs=runState(store,threads,(sessionId,worldId,data)=>{
+    const failed=()=>console.error({code:'STATE_OBSERVER_FAILED'});
+    try {void Promise.resolve(notify?.({sessionId,worldId},{event:'state.changed',data})).catch(failed);}catch{failed();}
+  });
+  function query(sessionId:Target,request:unknown,window?:Window):StateQueryRow[]{
+    const {target,paths}=queryRequest.parse(request);
+    const {scope}=target;
     const parsed=paths?.map(p=>parseStatePath(p,scope));
-    const {snapshot}=saves.state(sessionId,scope,parsed?.map(p=>p[0]));
+    const snapshot=target.scope==='run'?runs.read(sessionId,target,window):
+      saves.state(sessionId,target.scope,parsed?.map(p=>p[0])).snapshot;
     if(!paths||!parsed) return Object.entries(snapshot).map(([path,value])=>({path,value}));
     return paths.map((path,i)=>{
       const value=readSnapshotPath(snapshot,parsed[i]!,()=>{throw new StateValidationError('INVALID_STATE_PATH',scope,path);});
       return value===undefined?{path}:{path,value};
     });
   }
-  function update(sessionId:Target,request:unknown):StateWriteResult[] {
-    const {target:{scope},updates}=changeRequest.parse(request);
+  function update(sessionId:Target,request:unknown,window?:Window):StateWriteResult[] {
+    const {target,updates}=changeRequest.parse(request);
+    if(target.scope==='run')return runs.write(sessionId,target,updates,window);
+    const {scope}=target;
     saves.resolve(sessionId,scope);
     return updates.map((change):StateWriteResult=>{
       const {path,value}=change;

@@ -15,7 +15,7 @@ export function resources(api:API,callers:Map<string,Caller>,cancel:(scope:strin
   function key(r:Request){return JSON.stringify([r.providerType,r.providerId,r.id,r.path,r.version]);}
   function assetSources(){
     const {world,ui}=stage.view;
-    return [...world?[{providerType:'world' as const,providerId:world.id,version:String(world.revision)}]:[],
+    return [...world?[{providerType:'world' as const,providerId:world.worldId,version:String(world.revision)}]:[],
       ...ui.filter(item=>item.providerType==='plugin')];
   }
   function valid(r:Lease){

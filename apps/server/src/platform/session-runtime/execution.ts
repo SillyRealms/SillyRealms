@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
+import {stepHookNames} from '@sillyrealms/contracts/plugin';
 import type {Execution,Mode,Observation,Parent,Span,Source,Totals} from '@sillyrealms/contracts/observation';
 import type {HookInputs} from './extension.js';
 
-const steps=['PreCompact','PostCompact','PreModelRequest','PostModelRequest','PreToolUse','PostToolUse'] as const;
 const supported={
-  run:['UserPromptSubmit','RunAccepted','MessageCommitted',...steps,'Interrupt','Stop','run.completed'],
-  execute:steps,complete:[],
+  run:['userPromptSubmitted','runAccepted','messageCommitted',...stepHookNames,'runInterruptRequested','runSettled','runCompleted'],
+  execute:stepHookNames,complete:[],
 } satisfies Record<Mode,readonly (keyof HookInputs)[]>;
 type Result={usage:Totals;status?:string;stopReason?:string|null;finishReason?:string};
 export type Capture=(start:Partial<Parent>&{sessionId:string;mode:Mode;source:Source;executionId:string;supported:readonly string[]})=>Observation;

@@ -200,9 +200,9 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
   for(const id of ['demo/quest','demo/peer']){
     const names=id==='demo/quest'?['run.completed','run.deleted','session.deleted','trace.changed','image.completed',
       'session.configuration.updated','run.summarizing','state.changed']:['state.changed'];
-    await installZip(call,await pack({specVersion:"0.2",id,name:id,version:'1.0.0',
-      runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['RunAccepted']}},
-    `({hooks:{async RunAccepted(input,ctx){
+    await installZip(call,await pack({specVersion:"0.3",id,name:id,version:'1.0.0',
+      runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runAccepted']}},
+    `({hooks:{async runAccepted(input,ctx){
       for(const event of ${JSON.stringify(names)}){
         try {await ctx.events.emit({event,data:{version:1}})}
         catch(e){if(!['session.deleted','trace.changed'].includes(event))throw e}
@@ -268,7 +268,7 @@ it('isolates plugin state.changed and private data from World run fields',async(
   await call('/worlds/import','POST',runCard());
   const {sessionId}=await call('/world-sessions','POST',choice);
   const view="import {useSRState,useSRSession} from '@sillyrealms/sdk';export default function Widget(){const s=useSRSession(),f=useSRState('hp',{scope:'session'});return <button onClick={()=>s.runData.set({runId:s.latestRunId,key:'state',value:{values:{hp:0}}})}>hp {f.value}</button>}";
-  const code=script.replace('Stop(input,ctx){','async Stop(input,ctx){await ctx.events.emit({event:"state.changed",data:{scope:"run",version:20}});');
+  const code=script.replace('runSettled(input,ctx){','async runSettled(input,ctx){await ctx.events.emit({event:"state.changed",data:{scope:"run",version:20}});');
   await installZip(call,await pack(manifest,code,{'components/Widget.tsx':view}));
   await enter(sessionId);
   await frame.getByText('hp 9').click();

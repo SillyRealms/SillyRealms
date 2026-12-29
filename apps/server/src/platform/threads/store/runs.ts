@@ -77,5 +77,9 @@ export function runs(sql:SQL,t:ThreadRef) {
     ...args,encode(ids),through):[];
   const exists=(runId:string)=>!!sql.get('SELECT 1 FROM runs WHERE '+target+' AND id=?',...args,runId);
   const completed=(runId:string)=>!!sql.get("SELECT 1 FROM runs WHERE "+target+" AND id=? AND status='completed'",...args,runId);
-  return {exists,completed,dialogue,run,thread,tail,pending,latestFinishedUsage,checkpoint,isFormal,insert,deleteRun,stop,progress,finish,list,messages};
+  function runSequence(runId:string){
+    return sql.one<{seq:number}>('SELECT seq FROM runs WHERE '+target+
+      ' AND id=? AND EXISTS (SELECT 1 FROM entries WHERE '+target+' AND run_id=?)',...args,runId,...args,runId).seq;
+  }
+  return {runSequence,exists,completed,dialogue,run,thread,tail,pending,latestFinishedUsage,checkpoint,isFormal,insert,deleteRun,stop,progress,finish,list,messages};
 }

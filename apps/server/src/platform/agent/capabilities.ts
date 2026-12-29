@@ -9,7 +9,7 @@ export type Scope=Readonly<{
   target?:Target;history?:HistoryReader;signal:AbortSignal;
 }>;
 export type ContextContribution=Readonly<{key:string;title:string;detail?:string;content:string;retention:'temporary'|'history';dedup?:boolean}>;
-export type Body=Readonly<{key:string;prompt:string;path?:readonly (string|number)[]}>;
+export type Body=Readonly<{key:string;prompt:string;nodeIds?:readonly string[];path?:readonly (string|number)[]}>;
 export type RenderBodies=(keys:readonly string[],signal:AbortSignal)=>Promise<readonly string[]>;
 export type ToolResult=Readonly<{text:string;data?:JsonObject;summary?:string;references?:readonly Reference[]}>;
 type Maybe<T>=T|Promise<T>;

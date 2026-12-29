@@ -22,7 +22,8 @@ export async function prepare(def:AgentDefinition,{scope,diagnostics,byId,invoke
   const selected=[...byId.values()];
   for(const p of selected) {
     const result=await invoke(p,'variables',async local=>{
-      const obj=copyJson(await p.variables!(local));
+      const value=await p.variables!(local);
+      const obj=p.provider.providerType==='world'?structuredClone(value):copyJson(value);
       if(!obj || Array.isArray(obj) || typeof obj!=='object' ||
         Object.keys(obj).some(k=>!/^[a-zA-Z][a-zA-Z_0-9]*$/.test(k))) throw Error('INVALID_VARIABLES');
       return obj;
@@ -30,9 +31,10 @@ export async function prepare(def:AgentDefinition,{scope,diagnostics,byId,invoke
     if(result&&p.variablePath) {
       const [root,id]=p.variablePath;
       if(id)variables[id]=result;
-      else data[root!]=result;
+      else if(!root)Object.assign(data,result);
+      else data[root]=result;
       for(const b of p.bodies??[]) if(b.path)
-        bodies.push({id:JSON.stringify([p.provider,b.key]),prompt:b.prompt,path:b.path});
+        bodies.push({id:JSON.stringify([p.provider,b.key]),prompt:b.prompt,path:b.path,...b.nodeIds&&{nodeIds:b.nodeIds}});
     }
   }
   const reads:Read[]=[];
@@ -47,7 +49,7 @@ export async function prepare(def:AgentDefinition,{scope,diagnostics,byId,invoke
     throw Object.assign(Error('TEMPLATE_VARIABLE_MISSING '+key),{code:'TEMPLATE_VARIABLE_MISSING',issue,location:[issue.nodeId,issue.bodyId,issue.line+':'+issue.column,issue.variable,issue.missingAt]});
   };
   const nodes=def.instructions.filter(n=>n.enabled!==false).map(n=>({id:n.id,prompt:n.content}));
-  span?.put('variables',data);
+  span?.put('variables',{variables});
   const rendered=await renderTemplates({nodes,data,bodies},scope.signal,missing,onRead);
   span?.put('instructions',{nodes,rendered,missing:[...seen]});
   const instructions:Message[]=[];

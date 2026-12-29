@@ -8,7 +8,7 @@ export type PreparedStatePatch<T> = { snapshot: T; changed: boolean };
 /** Transport-neutral field results matching the creator SDK's state contract. */
 export type StateWriteResult = {
   path: string;
-  scope: StoredScope;
+  scope: StateScope;
   stateScope?: StateScope;
   statePath?: string;
   rulePath?: string;
@@ -20,5 +20,5 @@ export type StateWriteResult = {
 /** Effective scope change; path === '' replaces the entire normalized object snapshot. */
 export type StateEvent = {
   event: 'state.changed';
-  data: { path: string; scope: StoredScope; value: JsonValue };
+  data: {path:string;value:JsonValue} & ({scope:StoredScope}|{scope:'run';threadId:string;runId:string});
 };

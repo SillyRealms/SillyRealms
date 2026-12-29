@@ -13,6 +13,7 @@ Our goal is to give creators the freedom to build worlds as they envision them, 
 - [Releases](https://github.com/SillyRealms/SillyRealms/releases)
 - [Issues](https://github.com/SillyRealms/SillyRealms/issues)
 - [Contributing](CONTRIBUTING.md)
+- [Plugin development guide (Chinese)](docs/plugin-development.md)
 
 ## License
 

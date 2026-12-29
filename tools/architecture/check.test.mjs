@@ -60,6 +60,64 @@ test('desktop uses the public native contract and host without private or testin
   }
 });
 
+test('plugin authoring uses the host preflight, manifest contract and SDK through public entry points',t=>{
+  const cli='tools/cli/index.mjs',tool='tools/plugin/index.mjs',runtime='tools/plugin/runtime.mjs';
+  const host='apps/server/src/platform/plugins/';
+  const contracts='packages/contracts/src/',sdk='packages/sr-plugin-sdk/src/';
+  const files={
+    [cli]:"await import('../plugin/index.mjs')",
+    [tool]:[
+      "import '@sillyrealms/server/plugin-authoring'",
+      "import '@sillyrealms/contracts/plugin-manifest'",
+      "import './runtime.mjs'",
+    ].join('\n'),
+    [runtime]:"const entry=import.meta.resolve('@sillyrealms/plugin-sdk')",
+    [host+'authoring.ts']:"import './manifest.js'",
+    [host+'manifest.ts']:"import '@sillyrealms/contracts/plugin-manifest'",
+    [host+'snapshot.ts']:'','apps/server/src/main/index.ts':'',
+    [contracts+'plugin-manifest.ts']:'',[contracts+'plugin.ts']:'',[contracts+'session-events.ts']:'',
+    [sdk+'index.ts']:'',[sdk+'runtime.ts']:'',
+  };
+  const dependency={'@sillyrealms/contracts':'workspace:*'};
+  const {root,write}=fixture(t,{
+    ...files,
+    'package.json':{type:'module',devDependencies:{...dependency,'@sillyrealms/server':'workspace:*','@sillyrealms/plugin-sdk':'workspace:*'}},
+    'apps/server/package.json':{name:'@sillyrealms/server',type:'module',dependencies:dependency,exports:{
+      '.':'./src/main/index.ts','./preinstall':'./src/platform/plugins/snapshot.ts',
+      './plugin-authoring':'./src/platform/plugins/authoring.ts',
+    }},
+    'packages/contracts/package.json':{name:'@sillyrealms/contracts',type:'module',exports:{
+      './plugin-manifest':'./src/plugin-manifest.ts','./plugin':'./src/plugin.ts','./session-events':'./src/session-events.ts',
+    }},
+    'packages/sr-plugin-sdk/package.json':{name:'@sillyrealms/plugin-sdk',type:'module',dependencies:dependency,exports:{
+      '.':{types:'./src/index.ts',default:'./dist/index.js'},'./runtime':'./src/runtime.ts',
+    }},
+  });
+  const scope=join(root,'node_modules/@sillyrealms');
+  mkdirSync(scope,{recursive:true});
+  for(const [name,path] of [['server','apps/server'],['contracts','packages/contracts'],['plugin-sdk','packages/sr-plugin-sdk']])
+    symlinkSync(join(root,path),join(scope,name));
+  assert.deepEqual(check(root,modules),[]);
+  for(const [from,expr,to] of [
+    [cli,"import '../plugin/runtime.mjs'",runtime],
+    [cli,"import '@sillyrealms/server/plugin-authoring'",host+'authoring.ts'],
+    [cli,"import.meta.resolve('@sillyrealms/plugin-sdk')",sdk+'index.ts'],
+    [tool,"import '@sillyrealms/server'",'apps/server/src/main/index.ts'],
+    [tool,"import '@sillyrealms/server/preinstall'",host+'snapshot.ts'],
+    [tool,"import '@sillyrealms/contracts/plugin'",contracts+'plugin.ts'],
+    [runtime,"import.meta.resolve('@sillyrealms/plugin-sdk/runtime')",sdk+'runtime.ts'],
+    [runtime,"import.meta['resolve']('@sillyrealms/plugin-sdk/runtime')",sdk+'runtime.ts'],
+    [host+'manifest.ts',"import '@sillyrealms/contracts/session-events'",contracts+'session-events.ts'],
+    [sdk+'index.ts',"import '@sillyrealms/contracts/plugin-manifest'",contracts+'plugin-manifest.ts'],
+  ]){
+    write(from,'\n'+expr);
+    rejects(check(root,modules),from,'boundary',to);
+    write(from,files[from]);
+  }
+  write(tool,'\nimport.meta.resolve(variable)');
+  rejects(check(root,modules),tool,'dynamic','<dynamic>');
+});
+
 test('public read and history types only', t=>{
   const {run,write}=fixture(t,{'agent/history.ts':'','world/read.ts':'','world/store.ts':'','world/state.ts':'',
     'threads/index.ts':"import type {H} from '../agent/history.js'",

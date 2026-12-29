@@ -4,7 +4,7 @@ import {buffer} from 'node:stream/consumers';
 
 export async function author(id:string,capabilities:Pick<NonNullable<PluginManifest['runtime']>,'variables'|'tools'|'dynamicContext'>|undefined,code:string,files:Record<string,string>={},agent?:object,ui?:object){
   const zip=new ZipFile(),body=buffer(zip.outputStream);
-  const manifest={specVersion:"0.2",id,version:'1.0.0',name:id.split('/')[1]!,
+  const manifest={specVersion:"0.3",id,version:'1.0.0',name:id.split('/')[1]!,
     ui,...code&&{runtime:{entry:'quickjs',path:'runtime/main.js',...capabilities}},
     ...agent&&{agents:[{id:'story',path:'agents/story.json',install:true}]}};
   if(agent)zip.addBuffer(Buffer.from(JSON.stringify(agent)),'agents/story.json');

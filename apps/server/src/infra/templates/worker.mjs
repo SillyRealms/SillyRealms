@@ -117,7 +117,7 @@ function renderJob({ nodes, data, bodies, scope }, issues, reads) {
       evaluate(vm, `const __data = JSON.parse(__variables);
         delete globalThis.__variables;
         for (const [key, value] of Object.entries(__data)) {
-          if (key==='variables'||key==='world') continue;
+          if (key==='variables'||key==='world'||key==='state') continue;
           if (key in globalThis) throw Error('Reserved template key');
           Object.defineProperty(globalThis, key, {value});
         }
@@ -128,6 +128,7 @@ function renderJob({ nodes, data, bodies, scope }, issues, reads) {
           const index = vm.getNumber(key);
           const item = bodies[index];
           if (!item) throw Error('无效素材');
+          if (item.nodeIds && (reading.size || !item.nodeIds.includes(segment))) return vm.undefined;
           try {
             if (!cached.has(index)) {
               cached.set(index, renderBody(item));
@@ -136,12 +137,12 @@ function renderJob({ nodes, data, bodies, scope }, issues, reads) {
           } catch (error) { materialFailure = error; throw error; }
         });
         try { vm.setProp(vm.global, '__material', getBody); } finally { getBody.dispose(); }
-        const slots = vm.newString(JSON.stringify(bodies.map(({path}) => path)));
+        const slots = vm.newString(JSON.stringify(bodies.map(({path,nodeIds}) => [path,!!nodeIds])));
         try { vm.setProp(vm.global, '__slots', slots); } finally { slots.dispose(); }
         evaluate(vm, `((get, slots) => {
           delete globalThis.__material;
           delete globalThis.__slots;
-          slots.forEach((path, i) => {
+          slots.forEach(([path, scoped], i) => {
             let parent = __data;
             for (const key of path.slice(0, -1)) {
               const descriptor = Object.getOwnPropertyDescriptor(parent, key);
@@ -150,8 +151,9 @@ function renderJob({ nodes, data, bodies, scope }, issues, reads) {
               parent = descriptor.value;
             }
             const key = path[path.length - 1];
-            if (Array.isArray(parent) || Object.hasOwn(parent, key)) throw Error('Invalid template field');
-            Object.defineProperty(parent, key, {enumerable:true, get: () => get(i)});
+            const raw = Object.getOwnPropertyDescriptor(parent, key);
+            if (Array.isArray(parent) || (scoped ? typeof raw?.value !== 'string' : !!raw)) throw Error('Invalid template field');
+            Object.defineProperty(parent, key, {enumerable:true, get: () => get(i) ?? raw.value});
           });
         })(__material, JSON.parse(__slots))`, 'EJS').dispose();
       }

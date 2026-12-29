@@ -1,7 +1,7 @@
 export {useSRSession,useSRCommand,useSRWorld,useSRStateAPI,useSRState,useSRPlugin,useSRModels,useSRAgent,
   useSRCapabilities,useSRUI,useSRUIState,useSRLocale,useSRAssets} from './hooks.js';
 export type {SRAssets,SRUI,StoryRunAsideProps,StoryAfterProps,SessionView,SessionEvents,SessionEventFilter,SessionCommand,CommandCall,CommandText,ModelConnection,StateAPI,SRModels,SRCapabilities,
-  WorldView,SRAgent,StateTarget,StateWriteTarget,Field,WriteResult,AgentControls,RunControls,ReadOptions,ImageControls,TtsControls} from './types.js';
+  WorldDefinition,WorldView,SRAgent,StateTarget,StateWriteTarget,Field,WriteResult,AgentControls,RunControls,ReadOptions,ImageControls,TtsControls} from './types.js';
 export type {RunView,RunDeletion,RunDeleted,Message,SessionEvent,PlatformEvent,ProviderEvent,MediaEvent,HookEvent,SessionEventData,RunUsage,ToolView} from '@sillyrealms/contracts/session-events';
 export type {RunResult,TextResult,AgentProgress} from '@sillyrealms/contracts/stream';
 export type {ImageInput,ImageOptions,ImageDetail,ImageResult,TtsInput,TtsResult} from '@sillyrealms/contracts/media';

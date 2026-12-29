@@ -104,7 +104,7 @@ export type SessionEventData = {
   'run.completed': Saved
   'run.stopped': Saved & { stop_reason: string }
   'storage.error': ThreadEvent & { runId: string, errorCode: string }
-  'state.changed': { scope: 'global' | 'session', path: string, value: Json }
+  'state.changed': import('./world.js').StateChange
 }
 export type PlatformEvent<K extends keyof SessionEventData = keyof SessionEventData> = {
   [N in K]: Readonly<{ provider:null, event:N, data:Readonly<SessionEventData[N]> }>
@@ -147,6 +147,7 @@ const saved=run.extend({savedMessageIds:z.array(key),tipEntryId:key});
 const message=z.strictObject({id:key,timestamp:count,content:z.string(),role:z.literal('user'),status:z.literal('complete')});
 const fields=z.strictObject({content:z.string(),reasoning_content:z.string().optional()});
 const tool=z.strictObject({assistantEntryId:key,toolCallId:key,assistantSeq:count,order:count,afterMessageId:key,label:z.string(),summary:z.string()});
+import {stateChange} from './world.js';
 const schemas={
   'session.created':z.strictObject({sessionId:key,timestamp:count,tipEntryId:key,opening:z.strictObject({threadId:z.literal('main'),runId:key,
     message:message.extend({role:z.literal('assistant')})})}),
@@ -163,7 +164,7 @@ const schemas={
   'run.usage':run.extend({usage:z.strictObject({inputTokens:count,outputTokens:count,totalTokens:count,cacheReadTokens:count,cacheWriteTokens:count,complete:z.boolean()})}),
   'run.completed':saved,'run.stopped':saved.extend({stop_reason:key}),
   'storage.error':thread.extend({runId:key,errorCode:key}),
-  'state.changed':z.strictObject({scope:z.enum(['global','session']),path:key,value:z.json()}),
+  'state.changed':stateChange,
 };
 const mediaBase=z.strictObject({sessionId:key,invocationId:key,componentId:key,seq:count,timestamp:count});
 const phases={

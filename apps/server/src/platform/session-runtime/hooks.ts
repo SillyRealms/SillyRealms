@@ -2,7 +2,7 @@ import type {Target} from '@sillyrealms/contracts/session';
 import {scheduler} from '../skills/index.js';
 import type {Observation,Participant} from '@sillyrealms/contracts/observation';
 import type {deletionTasks} from './run-deleted.js';
-import type {Attachment,CreateInstances,HookInputs,LifecycleHooks} from './extension.js';
+import type {Attachment,CreateInstances,HookInputs,LifecycleHooks,WorldAccess} from './extension.js';
 import type {WriteLease} from '../threads/index.js';
 import type {ExecutionHooks} from '../agent/hooks.js';
 import {bindHookEvents,type PublishProvider} from './plugin-events.js';
@@ -43,13 +43,13 @@ export function observeHook(trace:Observation|undefined,name:string,input:object
 export function registry(createInstances:CreateInstances,publish?:PublishProvider,drain?:(signal:AbortSignal)=>Promise<void>) {
   const instances=createInstances(drain);
   const {prepareRegistration,deletions}=instances;
-  function notifyDeleted(input:HookInputs['run.deleted'],dispatch:ReturnType<typeof deletionTasks>['dispatch']){
+  function notifyDeleted(input:HookInputs['runDeleted'],dispatch:ReturnType<typeof deletionTasks>['dispatch'],access?:WorldAccess){
     for(const instance of deletions){
-      try{dispatch(instance.id,instance.abort.signal,instance.deleted!,input);}
-      catch{console.error({code:'HOOK_UNAVAILABLE',id:instance.id,name:'run.deleted'});}
+      try{dispatch(instance.id,instance.abort.signal,instance.deleted!,input,access);}
+      catch{console.error({code:'HOOK_UNAVAILABLE',id:instance.id,name:'runDeleted'});}
     }
   }
-  function acquire(ids:readonly string[],target?:Pick<Target,'sessionId'>,mode?:'run'|'execute'){
+  function acquire(ids:readonly string[],target?:Pick<Target,'sessionId'>,mode?:'run'|'execute',access?:WorldAccess){
     const {subscribers,...lease}=instances.acquire(ids,target?mode:undefined);
     function dispatch<K extends keyof LifecycleHooks>(name:K,input:HookInputs[K],trace?:Observation,data?:WriteLease['hookData']) {
       const observation=observeHook(trace,name,input);
@@ -73,7 +73,7 @@ export function registry(createInstances:CreateInstances,publish?:PublishProvide
         try {
           const ns=instance.source?.runDataNamespace;
           const runData=ns&&data?.(ns,id,signal);
-          const ctx=Object.freeze({signal,captureError:!!child,...bound?.session,...runData&&{runData}});
+          const ctx=Object.freeze({...access,signal,captureError:!!child,...bound?.session,...runData&&{runData}});
           const result=fn(snapshot(input),ctx);
           // A synchronous callback loses its capability before queued microtasks run.
           if(!result||typeof (result as PromiseLike<unknown>).then!=='function')close();
@@ -97,12 +97,12 @@ export function executionHooks(reg:Acquired,identity:Identity,mode:'run'|'execut
   const formal={...identity,mode:'run' as const,runId:identity.executionId};
   const step=()=>({...mode==='run'?formal:{...identity,mode:'execute' as const},timestamp:Date.now()});
   return {
-    PreCompact:i=>{reg.dispatch('PreCompact',{...step(),...i},trace,data);beforeCompact?.();},
-    PostCompact:i=>reg.dispatch('PostCompact',{...step(),...i},trace,data),
-    PreModelRequest:i=>reg.dispatch('PreModelRequest',{...step(),...i},trace,data),
-    PostModelRequest:i=>reg.dispatch('PostModelRequest',{...step(),...i},trace,data),
-    PreToolUse:i=>reg.dispatch('PreToolUse',{...step(),...i},trace,data),
-    PostToolUse:i=>reg.dispatch('PostToolUse',{...step(),...i},trace,data),
-    MessageCommitted:i=>{if(mode==='run')reg.dispatch('MessageCommitted',{...formal,timestamp:Date.now(),...i},trace,data);},
+    beforeCompaction:i=>{reg.dispatch('beforeCompaction',{...step(),...i},trace,data);beforeCompact?.();},
+    afterCompaction:i=>reg.dispatch('afterCompaction',{...step(),...i},trace,data),
+    beforeModelRequest:i=>reg.dispatch('beforeModelRequest',{...step(),...i},trace,data),
+    afterModelRequest:i=>reg.dispatch('afterModelRequest',{...step(),...i},trace,data),
+    beforeToolUse:i=>reg.dispatch('beforeToolUse',{...step(),...i},trace,data),
+    afterToolUse:i=>reg.dispatch('afterToolUse',{...step(),...i},trace,data),
+    messageCommitted:i=>{if(mode==='run')reg.dispatch('messageCommitted',{...formal,timestamp:Date.now(),...i},trace,data);},
   };
 }

@@ -3,7 +3,6 @@ import type {Scope} from '../../platform/agent/capabilities.js';
 import type {Material} from '../store/index.js';
 import {match,mention} from './mention.js';
 import {reader} from './read-materials.js';
-import {fields} from './variables.js';
 
 const provider={providerType:'world' as const,providerId:'demo'};
 const entry:Material={kind:'character',name:'A',id:'x',
@@ -65,13 +64,6 @@ it('validates against the actual catalog, rejects invented results and propagate
   expect(()=>tool.validateResult!(result,{ids:['missing','x']})).toThrow();
   expect(()=>tool.execute(args,AbortSignal.abort(),'c')).toThrow();
   expect(()=>tool.execute({...args,extra:1},signal,'c')).toThrow();
-});
-it('projects field metadata, preserving missing, null, false and zero',()=>{
-  const definitions=['a','b','c','d'].map(id=>({type:'json' as const,id,description:'{{user.name}}',rules:{[id]:'{{user.name}}'},value:null}));
-  const result=fields(definitions,{a:null,b:false,c:0},()=> 'Alice');
-  expect(result.map(r=>r.value)).toEqual([null,false,0,undefined]);
-  expect(result[3]).not.toHaveProperty('value');
-  expect(result[0]).toMatchObject({description:'Alice',rules:{a:'Alice'}});
 });
 it('omits an empty catalog and scopes concurrent replies to requested IDs of both kinds',async()=>{
   expect(reader([],provider)).toEqual([]);

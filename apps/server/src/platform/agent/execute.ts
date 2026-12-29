@@ -18,7 +18,7 @@ type Invocation={trace?:Observation;definition:AgentDefinition;model:BoundModel;
 export type Formal=Invocation & {executionId:string;history:HistoryWindow;record:RunRecorder;signal:AbortSignal};
 export type Temporary=Invocation & {executionId?:string;history?:HistoryWindow;record?:never};
 export type ProgressObserver={assistant?:(value:AssistantSnapshot)=>void;tool?:(value:ToolRecord)=>void;
-  usage?:(value:Usage)=>void;summarizing?:()=>void;delta?:DeltaObserver;compact?:(event:Steps['PostCompact'])=>void};
+  usage?:(value:Usage)=>void;summarizing?:()=>void;delta?:DeltaObserver;compact?:(event:Steps['afterCompaction'])=>void};
 export type RunObserver=ProgressObserver & {accepted:(receipt:Receipt)=>void};
 function observe<T>(fn:((value:T)=>void)|undefined,value:T) {
   try {if(fn) void Promise.resolve(fn(structuredClone(value))).catch(()=>{});} catch { /* observer disconnected */ }
@@ -48,7 +48,7 @@ async function perform(task:Formal|Temporary,observer:ProgressObserver & Partial
   const effective=history?.effective()??{pages:[]};
   const hooks=notifier(task.hooks);
   const notify:typeof hooks=(name,input)=>{
-    if(name==='PreCompact') observe(observer.summarizing,undefined);
+    if(name==='beforeCompaction') observe(observer.summarizing,undefined);
     hooks(name,input);
   };
   const context=trace?.begin('context');
@@ -62,7 +62,7 @@ async function perform(task:Formal|Temporary,observer:ProgressObserver & Partial
     contextProviders:prepared.contextProviders,contexts:prepared.contributions.filter(c=>c.keep).map(c=>c.entry),input:prepared.input});
   if(receipt) {
     observe(observer.accepted,receipt);
-    notify('MessageCommitted',{entryId:receipt.userEntryId,role:'user',status:'complete'});
+    notify('messageCommitted',{entryId:receipt.userEntryId,role:'user',status:'complete'});
   }
   let tip=receipt?.tipEntryId;
   let compactionId=effective.summary?.entryId??null;
@@ -99,7 +99,7 @@ async function perform(task:Formal|Temporary,observer:ProgressObserver & Partial
   }
   const outcome={usage:requests.usage,diagnostics};
   const settlement=record!.settle(stopReason?{...outcome,status:'stopped',stopReason}:{...outcome,status:'completed',stopReason:null});
-  for(const message of settlement.committed) notify('MessageCommitted',message);
+  for(const message of settlement.committed) notify('messageCommitted',message);
   return settlement;
 }
 export async function execute(task:Temporary,observer:ProgressObserver={}):Promise<Reply>{

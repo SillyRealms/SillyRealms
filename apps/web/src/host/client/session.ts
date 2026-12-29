@@ -15,7 +15,7 @@ export function combine(detail:SessionDetail,directory:DirectoryReply,threadId:s
     effectiveUI:resolveUI(ui,runtimeConfig.ui)};
 }
 export function consistent({world}:SessionDetail,{ui}:DirectoryReply){
-  return ui.every(item=>item.providerType!=='world'||item.providerId===world?.id&&item.version===String(world.revision));
+  return ui.every(item=>item.providerType!=='world'||item.providerId===world?.worldId&&item.version===String(world.revision));
 }
 export function stageView({uiErrors:_errors,runtimeConfig:{observationEnabled:_observation,...runtimeConfig},...rest}:HostView):StageUpdate{
   return {view:{...rest,runtimeConfig}};

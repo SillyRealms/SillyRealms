@@ -61,7 +61,7 @@ export function Layout({state,stage,send,layouts,storyExpansion,storyAfterSelect
   }
   const group=(slot:StageSlot)=>groups.get(slot)??[];
   const render=(slot:StageSlot)=>group(slot).map(i=>i.content);
-  const world=ui.find(d=>d.providerType==='world'),worldId=view.world?.id;
+  const world=ui.find(d=>d.providerType==='world'),worldId=view.world?.worldId;
   return <RevealContext.Provider value={reveal}><FeedbackContext.Provider value={send}><div className="frame-shell" style={{'--sr-story-font-size':runtimeConfig.fontSize+'px'} as React.CSSProperties}>
     <div className="stage-body"><main className="stage-main">
       <div className="frame-content" data-sr-stage="">

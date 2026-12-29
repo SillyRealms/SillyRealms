@@ -25,16 +25,8 @@ export type ComponentConfig=Omit<RuntimeConfig,'observationEnabled'|keyof StoryE
 export type FrameConfig=Omit<RuntimeConfig,'observationEnabled'>;
 export type Session=Readonly<{id:string;title:string|null;runtimeConfig:RuntimeConfig;createdAt:number;updatedAt:number}>;
 export type Target=Readonly<{sessionId:string;runtimeConfig:AgentConfig}>;
-export const worldDisplay=z.strictObject({
-  id,revision:z.int().positive(),userCharacterId:id,openingId:id,name:id,cover:id.optional(),
-  characters:z.array(z.strictObject({id,name:id,avatar:id.optional()})),
-  resources:z.array(z.strictObject({type:id,items:z.array(z.strictObject({
-    id,asset:id,characterIds:z.array(id).optional(),metadata:z.record(z.string(),z.json()).optional()
-  }))})),
-});
-export type WorldDisplay=z.infer<typeof worldDisplay>;
-export const worldPresentation=worldDisplay.omit({userCharacterId:true,openingId:true});
-export type WorldPresentation=z.infer<typeof worldPresentation>;
+export {worldDisplay,worldPresentation,type WorldDisplay,type WorldPresentation} from './world.js';
+import {worldDisplay} from './world.js';
 export const sessionInfo=z.strictObject({title:z.string().nullable(),sessionId:id,runtimeConfig,effectiveAgentId:id.nullable()});
 export const sessionDetail=sessionInfo.extend({world:worldDisplay.nullable()});
 export type SessionInfo=Readonly<z.infer<typeof sessionInfo>>;

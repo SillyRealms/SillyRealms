@@ -1,7 +1,13 @@
+import type {BoundWorld,StateAPI,StateReader} from './world.js';
 export type RunUsage=Readonly<{inputTokens:number;outputTokens:number;cacheReadTokens:number;cacheWriteTokens:number;totalTokens:number;complete:boolean}>;
 import type {RunDeleted} from './session-events.js';
 import type {RunDataRow,PluginDataAPI} from './plugin.js';
 import type {Json,JsonObject} from './stage.js';
+export const stepHookNames=['beforeCompaction','afterCompaction','beforeModelRequest','afterModelRequest',
+  'beforeToolUse','afterToolUse'] as const;
+export const hookNames=['userPromptSubmitted','runAccepted','messageCommitted',...stepHookNames,
+  'runInterruptRequested','runSettled','runCompleted','runDeleted'] as const satisfies readonly (keyof HookInputs)[];
+export type HookName=keyof HookInputs;
 export type ScriptSignal=Readonly<{aborted:boolean;throwIfAborted():void}>;
 export interface HookEvents {
   emit(input: {event:string;data:JsonObject}): Promise<void>
@@ -12,8 +18,8 @@ export type HookSession =
 type HookStorage = Readonly<{pluginData:PluginDataAPI;runData:RunDataAPI}>
 type Mode='run'|'execute'
 export type HookContext<S=ScriptSignal,M extends Mode=Mode> = Readonly<{
-  signal:S;sessionId:string;events:HookEvents;pluginData:PluginDataAPI
-}> & (M extends 'execute'?Readonly<{mode:'execute';runData:RunDataReader}>:Readonly<{mode:'run';runData:RunDataAPI}>)
+  signal:S;sessionId:string;events:HookEvents;pluginData:PluginDataAPI;world:BoundWorld|null
+}> & (M extends 'execute'?Readonly<{mode:'execute';runData:RunDataReader;state:StateReader}>:Readonly<{mode:'run';runData:RunDataAPI;state:StateAPI}>)
 type Execution = Readonly<{
   executionId: string
   timestamp: number
@@ -50,41 +56,41 @@ export interface RunDataAPI extends RunDataReader {
 }
 export type RunCompletedInput=Readonly<Committed & {userText:string;assistantText:string}>;
 export type RunCompletedContext=HookStorage & Readonly<{
-  sessionId:string;signal:ScriptSignal;events:HookEvents;
+  sessionId:string;signal:ScriptSignal;events:HookEvents;world:BoundWorld|null;state:StateAPI;
   agent:{complete(input:{instruction:string}):Promise<{text:string;finishReason:'stop';usage:RunUsage}>};
 }>;
 export type RunDeletedInput=Readonly<RunDeleted>;
-export type RunDeletedContext=Readonly<{sessionId:string;signal:ScriptSignal;pluginData:PluginDataAPI}>;
+export type RunDeletedContext=Readonly<{world:BoundWorld|null;state:StateReader;sessionId:string;signal:ScriptSignal;pluginData:PluginDataAPI}>;
 export type HookInputs = {
-  'run.deleted':RunDeletedInput
-  'run.completed':RunCompletedInput
-  UserPromptSubmit: Formal & { input: string }
-  RunAccepted: Committed & {
+  runDeleted:RunDeletedInput
+  runCompleted:RunCompletedInput
+  userPromptSubmitted: Formal & { input: string }
+  runAccepted: Committed & {
     contextIds: readonly string[], userEntryId: string, tipEntryId: string
   }
-  MessageCommitted: Committed & { entryId: string } & (
+  messageCommitted: Committed & { entryId: string } & (
     | { role: 'user', status: 'complete' }
     | { role: 'assistant', status: 'complete' | 'partial' }
     | { role: 'toolResult', status: 'success' | 'failed' | 'interrupted' }
   )
-  PreCompact: Step & RangeInfo & {
+  beforeCompaction: Step & RangeInfo & {
     trigger: 'initial' | 'continuation'
     budget: { estimatedInput: number, inputLimit: number, fixedTokens: number }
   }
-  PostCompact: Step & RangeInfo & (
+  afterCompaction: Step & RangeInfo & (
     | { persisted: true, entryId: string }
     | { persisted: false, entryId: null }
   )
-  PreModelRequest: ModelStep
-  PostModelRequest: ModelStep & {
+  beforeModelRequest: ModelStep
+  afterModelRequest: ModelStep & {
     status: 'success' | 'failed' | 'cancelled', usage?: RunUsage, errorCode?: string
   }
-  PreToolUse: ToolStep & { arguments: JsonObject }
-  PostToolUse: ToolStep & {
+  beforeToolUse: ToolStep & { arguments: JsonObject }
+  afterToolUse: ToolStep & {
     status: 'success' | 'failed' | 'interrupted', summary?: string, errorCode?: string
   }
-  Interrupt: Committed
-  Stop: Committed & {
+  runInterruptRequested: Committed
+  runSettled: Committed & {
     throughEntryId: string, throughSeq: number, usage: RunUsage
     versions: Readonly<Record<string, string | number>>
   } & (
@@ -93,12 +99,12 @@ export type HookInputs = {
   )
 }
 export type NotificationHooks<C> = {
-  [K in Exclude<keyof HookInputs,'run.completed'|'run.deleted'>]?: (input:Readonly<HookInputs[K]>,ctx:C)=>unknown
+  [K in Exclude<keyof HookInputs,'runCompleted'|'runDeleted'>]?: (input:Readonly<HookInputs[K]>,ctx:C)=>unknown
 }
 export type LifecycleHooks<S=ScriptSignal> = {
-  [K in Exclude<keyof HookInputs,'run.completed'|'run.deleted'>]?:
+  [K in Exclude<keyof HookInputs,'runCompleted'|'runDeleted'>]?:
     (input:Readonly<HookInputs[K]>,ctx:HookContext<S,HookInputs[K]['mode']>)=>unknown
 } & {
-  'run.deleted'?: (input:RunDeletedInput,ctx:RunDeletedContext)=>unknown
-  'run.completed'?: (input:RunCompletedInput,ctx:RunCompletedContext)=>unknown
+  runDeleted?: (input:RunDeletedInput,ctx:RunDeletedContext)=>unknown
+  runCompleted?: (input:RunCompletedInput,ctx:RunCompletedContext)=>unknown
 }

@@ -7,7 +7,7 @@ type Summary=Position & Pick<Content,'name'|'publication'> & {cover:string|null;
   coverMosaicEnabled:boolean;sessionCount:number;updateSourceId:string|null;tags:string[]};
 const json=(x:unknown)=>x==null?null:JSON.stringify(x);
 function metadata(d:Content,id:string){
-  return [JSON.stringify(d.publication),d.publication.updateUrl&&d.id!==id?d.id:null,json(d.presentation),d.cover??null,
+  return [d.id,JSON.stringify(d.publication),d.publication.updateUrl&&d.id!==id?d.id:null,json(d.presentation),d.cover??null,
     JSON.stringify(d.characters),JSON.stringify(d.openings),json(d.lorebook),json(d.state),json(d.ui),json(d.resources),json(d.extensions)];
 }
 const summary=`SELECT w.id,w.name,w.cover,w.revision,w.publication_json,w.created_at,w.updated_at,w.update_source_id,
@@ -49,8 +49,8 @@ export function worlds(db:Storage) {
     if(!row) throw Error('WORLD_NOT_FOUND');
     return row;
   }
-  function content(id:string):WorldCard {
-    const row=db.prepare(`SELECT id,spec_version,name,publication_json,presentation_json,cover,characters_json,
+  function content(id:string) {
+    const row=db.prepare(`SELECT id,source_id,revision,spec_version,name,publication_json,presentation_json,cover,characters_json,
       openings_json,lorebook_json,state_definition_json,ui_json,resources_json,extensions_json FROM worlds WHERE id=?`).get(id);
     if(!row) throw Error('WORLD_NOT_FOUND');
     const data:Record<string,unknown>={id,name:row.name,tags:tags([id]).get(id)??[]};
@@ -59,16 +59,28 @@ export function worlds(db:Storage) {
       const raw=row[k+'_json'];
       if(raw!=null) data[k==='state_definition'?'state':k]=JSON.parse(String(raw));
     }
-    return {specVersion:row.spec_version,data} as WorldCard;
+    return {specVersion:row.spec_version as WorldCard['specVersion'],data:data as Content,
+      sourceId:String(row.source_id),revision:Number(row.revision)};
   }
-  function presentation(id:string) {
-    const row=db.prepare(`SELECT revision,name,cover,resources_json,
-      (SELECT json_group_array(json_object('id',c.value->>'id','name',c.value->>'name','avatar',c.value->>'avatar'))
-       FROM json_each(w.characters_json) c) AS characters FROM worlds w WHERE id=?`).get(id);
-    if(!row) throw Error('WORLD_NOT_FOUND');
-    return {id,revision:Number(row.revision),name:String(row.name),cover:row.cover as string|null,
-      resources:JSON.parse(String(row.resources_json)) as NonNullable<Content['resources']>|null,
-      characters:JSON.parse(String(row.characters)) as {id:string;name:string;avatar:string|null}[]};
+  function readDefinition(worldId:string){
+    const {specVersion,sourceId,revision,data}=content(worldId);
+    return {...data,id:sourceId,specVersion,worldId,revision,tags:data.tags??[],resources:data.resources??[],lorebook:data.lorebook??[]};
+  }
+  // Only the most recently used installation is retained. Bindings and state are never cached.
+  let cached:{createdAt:number;value:ReturnType<typeof readDefinition>}|undefined;
+  function freeze(value:unknown){
+    if(value&&typeof value==='object'){
+      Object.freeze(value);
+      for(const child of Object.values(value))freeze(child);
+    }
+  }
+  function definition(worldId:string){
+    const {revision,createdAt}=installed(worldId);
+    if(cached?.value.worldId===worldId&&cached.createdAt===createdAt&&cached.value.revision===revision)return cached.value;
+    const value=readDefinition(worldId);
+    freeze(value);
+    cached={createdAt,value};
+    return value;
   }
   function setTags(id:string,names:string[]){
     db.prepare('DELETE FROM world_tags WHERE world_id=?').run(id);
@@ -80,16 +92,17 @@ export function worlds(db:Storage) {
   }
   function prune(){db.exec('DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM world_tags a WHERE a.tag_id=tags.id)');}
   function insert(id:string,card:WorldCard,state:Record<string,Json>){
+    if(cached?.value.worldId===id)cached=undefined;
     const now=Date.now(),d=card.data;
-    db.prepare(`INSERT INTO worlds(id,spec_version,name,publication_json,update_source_id,presentation_json,cover,
+    db.prepare(`INSERT INTO worlds(id,spec_version,name,source_id,publication_json,update_source_id,presentation_json,cover,
       characters_json,openings_json,lorebook_json,state_definition_json,ui_json,resources_json,extensions_json,state,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,card.specVersion,d.name,...metadata(d,id),JSON.stringify(state),now,now);
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,card.specVersion,d.name,...metadata(d,id),JSON.stringify(state),now,now);
     setTags(id,d.tags??[]);
   }
   function replace(current:Summary,card:WorldCard) {
     const d=card.data;
     const fields=metadata({...d,extensions:{...d.extensions,coverMosaicEnabled:current.coverMosaicEnabled}},current.id);
-    if(!db.prepare(`UPDATE worlds SET spec_version=?,publication_json=?,update_source_id=?,presentation_json=?,cover=?,
+    if(!db.prepare(`UPDATE worlds SET spec_version=?,source_id=?,publication_json=?,update_source_id=?,presentation_json=?,cover=?,
       characters_json=?,openings_json=?,lorebook_json=?,state_definition_json=?,ui_json=?,resources_json=?,extensions_json=?,
       revision=revision+1,updated_at=? WHERE id=? AND revision=?`).run(card.specVersion,...fields,Date.now(),current.id,current.revision).changes)
       throw Error('WORLD_CONFLICT');
@@ -129,7 +142,9 @@ export function worlds(db:Storage) {
     if(!row)throw Error('WORLD_NOT_FOUND');
     return {name:String(row.name),revision:Number(row.revision),ui:JSON.parse(String(row.ui_json)) as NonNullable<Content['ui']>|null};
   }
-  return {get,page,content,presentation,revision,ui,patch,insert,replace,installed,findInstall,verify,
+  return {get,page,content,definition,revision,ui,patch,insert,replace,installed,findInstall,verify,
     candidates:(id:string,name:string)=>query(' WHERE w.id=? OR w.name=?',[id,name]),
-    remove(id:string){if(!db.prepare('DELETE FROM worlds WHERE id=?').run(id).changes)throw Error('WORLD_NOT_FOUND');prune();}};
+    remove(id:string){
+      if(cached?.value.worldId===id)cached=undefined;
+      if(!db.prepare('DELETE FROM worlds WHERE id=?').run(id).changes)throw Error('WORLD_NOT_FOUND');prune();}};
 }

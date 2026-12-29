@@ -1,3 +1,4 @@
+import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {it,expect} from 'vitest';
 import type {Locator} from 'playwright';
@@ -167,7 +168,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
   expect(await dialog.getByText(/SillyRealms\/VN/).count()).toBe(0);
   expect(await dialog.locator('[data-source=github]').count()).toBe(0);
   expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['模板变量','动态上下文','工具','Hook']);
-  expect(await dialog.getByText(/新增能力|移除的能力|设置页|note|Stop/).count()).toBe(0);
+  expect(await dialog.getByText(/新增能力|移除的能力|设置页|note|runSettled/).count()).toBe(0);
   await shot('replace');
   await dialog.getByRole('button',{name:'确认换源覆盖'}).click();
   await page.locator('header h2 + [data-source=local]').waitFor();
@@ -186,6 +187,61 @@ it('opens the GitHub review before publication, preserves the selected target, a
   await dialog.getByRole('button',{name:'确认升级'}).click();
   await page.getByText('1.2.0',{exact:true}).waitFor();
   expect(await current()).toMatchObject({source:'local',version:'1.2.0'});
+  expect(errors).toEqual([]);
+},30000);
+
+it('offers a compatible GitHub upgrade for a 0.2 installation without rewriting it before confirmation',async()=>{
+  const {state,url,downloads}=releases('demo/legacy');
+  const {page,webOrigin,call,options,server,restart,errors}=await browser([]);
+  const path='/plugins/'+state.id;
+  const {installId}=await call('/plugins/inspect','POST',{url});
+  await call('/plugins/install','POST',{installId});
+  await call(path+'/enabled','PATCH',{enabled:true});
+  const key={scope:'settings',scopeId:'',key:'theme'};
+  await call(path+'/data/set','POST',{...key,value:'night'});
+  await server.close();
+
+  // Reproduce an existing workspace without teaching the current installer to accept old packages.
+  const file=resolve(options.dataRoot,'plugins',state.id,state.version,'manifest.json');
+  const legacy=JSON.stringify({...state.manifest(),specVersion:'0.2'});
+  await writeFile(file,legacy);
+  const oldCommit=state.sha;
+  state.version='1.1.0';state.sha='b'.repeat(40);
+  downloads.length=0;
+  const fresh=await restart();
+  const current=async()=>(await fresh.call('/plugins')).items[0];
+  await page.goto(webOrigin+'/#'+path);
+  const warning=page.getByRole('alert').filter({hasText:'插件协议不兼容。请安装使用 0.3 协议的新版插件。'});
+  await warning.waitFor();
+  const update=page.getByRole('button',{name:'更新到 v1.1.0',exact:true});
+  await update.waitFor();
+  expect(await page.getByRole('switch').count()).toBe(0);
+  expect(await page.getByRole('button',{name:'重试'}).count()).toBe(0);
+  expect(downloads).toHaveLength(0);
+  const before=await current();
+  expect(before).toMatchObject({id:state.id,source:'github',version:'1.0.0',enabled:true,github:{commit:oldCommit},
+    error:'PLUGIN_SPEC_UNSUPPORTED',manifest:null,instanceId:null,upgrade:{version:state.version}});
+  expect(await readFile(file,'utf8')).toBe(legacy);
+
+  await update.click();
+  const dialog=page.getByRole('dialog');
+  const confirm=dialog.getByRole('button',{name:'确认升级'});
+  await confirm.waitFor();
+  await checkReview(dialog,'github',state.version,before.version);
+  expect(downloads).toHaveLength(1);
+  expect(await current()).toEqual(before);
+  expect(await readFile(file,'utf8')).toBe(legacy);
+  await confirm.click();
+  await dialog.waitFor({state:'detached'});
+  await page.locator('#plugin-enabled').waitFor();
+  expect(await page.locator('#plugin-enabled').isChecked()).toBe(true);
+  expect(await warning.count()).toBe(0);
+  expect(await update.count()).toBe(0);
+  const after=await current();
+  expect(after).toMatchObject({id:state.id,source:'github',version:state.version,github:{commit:state.sha},
+    enabled:true,error:null,manifest:{specVersion:'0.3'},instanceId:expect.any(String)});
+  expect(after.upgrade).toBeUndefined();
+  expect(await fresh.call(path+'/data/get','POST',key)).toMatchObject({value:'night'});
   expect(errors).toEqual([]);
 },30000);
 

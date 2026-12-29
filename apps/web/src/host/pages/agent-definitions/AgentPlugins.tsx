@@ -1,5 +1,5 @@
 import {useEffect,useId,useState} from 'react';
-import {ArrowDown,ArrowUp,ChevronDown,Plus,X} from 'lucide-react';
+import {ArrowDown,ArrowUp,ChevronDown,CirclePlus,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {moveDependency,type Definition} from '../../client/agent-definitions.js';
 import type {Extensions} from '../../client/agent-editor.js';
@@ -38,14 +38,16 @@ export function AgentPlugins({d,change}:Props){
   </section>;
 }
 
-function PluginInfo({id,plugin,showId=false}:{id:string;plugin:InstalledPlugin|undefined;showId?:boolean}){
+function PluginInfo({id,plugin,showId=false,inPicker=false}:{
+  id:string;plugin:InstalledPlugin|undefined;showId?:boolean;inPicker?:boolean;
+}){
   const {t}=useTranslation('agents');
   const name=plugin?pluginName(plugin,currentLocale()):id;
   const warning=!plugin?t('missing'):plugin.error?t('failed'):!plugin.enabled?t('globallyOff'):'';
   return <span className={styles.pluginInfo}>
     <strong title={id}>{name}</strong>
-    {showId&&id!==name&&<small>{id}</small>}
-    {plugin&&!plugin.error&&<span className={styles.badges}><PluginCapabilityBadges plugin={plugin}/></span>}
+    {(inPicker||showId)&&id!==name&&<small>{id}</small>}
+    {plugin&&!plugin.error&&<span className={styles.badges}><PluginCapabilityBadges plugin={plugin} presetOnly={inPicker}/></span>}
     {warning&&<small className={styles.warning}>{warning}</small>}
   </span>;
 }
@@ -76,36 +78,34 @@ function Dependencies({d,change}:Props){
     setPicks(null);
   };
   return <>
-    <div className={styles.pluginHeading}>
-      <strong>{t('plugins')}</strong>
-      <Button size="compact" icon={<Plus size={15}/>} aria-haspopup="dialog" disabled={!value}
+    <div className={styles.dependency}>
+      <div><strong>{t('plugins')}</strong>{d.plugins.length>0&&<small>{t('pluginHint')}</small>}</div>
+      <Button icon={<CirclePlus size={16}/>} aria-haspopup="dialog" disabled={!value}
         onClick={()=>setPicks([])}>{t('addPlugins')}</Button>
     </div>
     {error&&<ErrorNotice message={error} onRetry={reload}/>}
     {loading&&!previous&&<Loading/>}
-    {d.plugins.length>0&&<>
-      <p className={styles.muted}>{t('pluginHint')}</p>
-      {d.plugins.map((id,index)=>{
-        const item=installed.get(id);
-        const name=item?pluginName(item,currentLocale()):id;
-        const ambiguous=(nameCounts.get(name)??0)>1;
-        const label=ambiguous?name+' · '+id:name;
-        const move=(step:1|-1)=>change({...d,plugins:moveDependency(d.plugins,index,step)});
-        return <div key={id} className={styles.dependency} data-plugin={id}>
-          {value||previous?<PluginInfo plugin={item} id={id} showId={ambiguous}/>:<strong>{id}</strong>}
-          <div className={styles.pluginActions}>
-            {d.plugins.length>1&&<>
-              <IconButton aria-label={t('moveUp')+' '+label} disabled={!index} onClick={()=>move(-1)}><ArrowUp size={16}/></IconButton>
-              <IconButton aria-label={t('moveDown')+' '+label} disabled={index===d.plugins.length-1} onClick={()=>move(1)}><ArrowDown size={16}/></IconButton>
-            </>}
-            <IconButton aria-label={t('removePlugin',{name:label})} onClick={()=>change({...d,plugins:d.plugins.filter(key=>key!==id)})}>
-              <X size={16}/>
-            </IconButton>
-          </div>
-        </div>;
-      })}
-    </>}
-    {picks&&<Modal title={t('addPlugins')} onClose={()=>setPicks(null)} footer={<>
+    {d.plugins.map((id,index)=>{
+      const item=installed.get(id);
+      const name=item?pluginName(item,currentLocale()):id;
+      const ambiguous=(nameCounts.get(name)??0)>1;
+      const label=ambiguous?name+' · '+id:name;
+      const move=(step:1|-1)=>change({...d,plugins:moveDependency(d.plugins,index,step)});
+      return <div key={id} className={styles.dependency} data-plugin={id}>
+        {value||previous?<PluginInfo plugin={item} id={id} showId={ambiguous}/>:<strong>{id}</strong>}
+        <div className={styles.pluginActions}>
+          {d.plugins.length>1&&<>
+            <IconButton aria-label={t('moveUp')+' '+label} disabled={!index} onClick={()=>move(-1)}><ArrowUp size={16}/></IconButton>
+            <IconButton aria-label={t('moveDown')+' '+label} disabled={index===d.plugins.length-1} onClick={()=>move(1)}><ArrowDown size={16}/></IconButton>
+          </>}
+          <IconButton aria-label={t('removePlugin',{name:label})} onClick={()=>change({...d,plugins:d.plugins.filter(key=>key!==id)})}>
+            <X size={16}/>
+          </IconButton>
+        </div>
+      </div>;
+    })}
+    {picks&&<Modal title={t('addPlugins')} titleHelp={{label:t('pluginHelpLabel'),text:t('pluginHelp')}}
+      onClose={()=>setPicks(null)} footer={<>
       <Button onClick={()=>setPicks(null)}>{t('cancel')}</Button>
       <Button variant="primary" disabled={!value||!selected.length} onClick={confirm}>{t('confirmAdd')}</Button>
     </>}>
@@ -114,7 +114,7 @@ function Dependencies({d,change}:Props){
       {remaining.map(plugin=><label key={plugin.id} className={styles.choice} data-plugin={plugin.id}>
         <input type="checkbox" disabled={!available(plugin)} checked={selected.includes(plugin.id)}
           onChange={event=>setPicks(event.target.checked?[...selected,plugin.id]:selected.filter(id=>id!==plugin.id))}/>
-        <PluginInfo plugin={plugin} id={plugin.id} showId/>
+        <PluginInfo plugin={plugin} id={plugin.id} inPicker/>
       </label>)}
     </Modal>}
   </>;

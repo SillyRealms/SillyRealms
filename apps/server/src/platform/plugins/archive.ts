@@ -10,6 +10,7 @@ import {packageAt,preparePackage} from './files.js';
 import {identity} from './manifest.js';
 
 export const maxArchive=64*1024*1024;
+export const pluginLimits=Object.freeze({entries:4096,bytes:256*1024*1024,manifest:256*1024,archive:maxArchive});
 export async function cleanCandidates(root:string){
   const dir=join(root,'plugins');
   await mkdir(dir,{recursive:true});
@@ -96,7 +97,7 @@ async function extract(root:string,bytes:Uint8Array|Readable,signal:AbortSignal,
     onVerify?.();
     await mkdir(stage);
     try{
-      await unpack(source,stage,'manifest.json',()=>true,signal,'all',{entries:4096,bytes:256*1024*1024,manifest:256*1024,wrapper:true});
+      await unpack(source,stage,'manifest.json',()=>true,signal,'all',{...pluginLimits,wrapper:true});
     }catch(error){
       signal.throwIfAborted();
       if(error instanceof Error&&('code' in error||error.message==='PLUGIN_SIZE_LIMIT'))throw error;

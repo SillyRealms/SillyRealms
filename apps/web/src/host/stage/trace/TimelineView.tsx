@@ -75,7 +75,7 @@ function Step({active,trace,item,node,select}:Target&{active:boolean;node:NodeIn
 
 function Handlers({active,trace,id,hook,select,revision}:{active:boolean;revision:number;trace:TraceClient;id:string;hook:NodeInfo;select:(value:Selected)=>void}){
   const {t,status,parts,title}=useLabels();
-  const summaryOnly=hook.meta.name==='run.completed';
+  const summaryOnly=hook.meta.name==='runCompleted'||hook.meta.name==='run.completed';
   const change=hook.endedAt===null?revision:0;
   const [detail,set]=useState<NodeDetail>(),[error,fail]=useState(false);
   useEffect(()=>{

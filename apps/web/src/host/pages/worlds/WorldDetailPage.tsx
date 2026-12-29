@@ -101,12 +101,13 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
     </Button>)}</div>
    {inspectedCharacter&&<WorldPresentation presentation={inspectedCharacter.presentation} title={inspectedCharacter.name} emptyText={t('thisCharacterHasNoIntroductionYet')}/>}
   </>;
-  if(section==='lore')return <LoreList entries={data.lorebook?.entries??[]}/>;
+  if(section==='lore')return <LoreList entries={data.lorebook??[]}/>;
   if(section==='state')return <WorldState state={data.stateDefinition??undefined}/>;
   if(section==='openings')return opening?<>
     <div className={styles.openingToolbar}>
      <OpeningRole options={roles} selected={character} onChoose={onChoose}/>
      <div className={styles.openingActions}>
+      <OpeningState key={opening.id} schema={data.stateDefinition} opening={opening}/>
       <StartSession world={world} opening={opening} character={character}/>
      </div>
     </div>
@@ -118,7 +119,6 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
       <IconButton onClick={()=>moveOpening(1)} aria-label={t('nextOpening')}><ChevronRight size={15}/></IconButton>
      </div>}
     </div>
-    <OpeningState schema={data.stateDefinition} opening={opening}/>
     <WorldPresentation presentation={opening.presentation} title={opening.name} fallbackText={opening.content}/>
     </>:<p>{t('thisWorldHasNoOpenings')}</p>;
   if(section==='configuration')return <WorldConfig world={world} onSaved={onSaved}/>;

@@ -2,20 +2,20 @@
 
 本页保留各阶段的验收证据和复验入口。发布新版本时按[发布规范](README.md)核对本次提交、目标平台和实际验收范围。不要把历史结果填作本版结论。
 
-## V9 基线复验入口
+## V10 基线复验入口
 
 使用独立临时目录，从[发行清单](../../distribution/manifest.json)完整构建。下表给出本版应核对的行为，历史结果按原版本保留。完整场景和命令见[产品行为对照](../../tests/scenarios.md)。
 
 | 范围 | 本版验证内容 | 入口 |
 | --- | --- | --- |
-| 数据库与重开 | 空根直建 V9，拒绝旧库、未来版本和同版结构漂移，单独遗留初始化记录时保留原件 | `tests/database-migrations.test.ts`、`tests/initialization.test.ts` |
+| 数据库与重开 | 空根直建 V10，拒绝旧库、未来版本和同版结构漂移，单独遗留初始化记录时保留原件 | `tests/database-migrations.test.ts`、`tests/initialization.test.ts` |
 | 世界与存档 | 建档原子写入开局覆盖，读取目标 Thread 最近一次实际保存值，关闭 World 推理时仍可加载组件 | `tests/world-opening-state.test.ts`、`tests/stage/world.spec.ts` |
 | 推理与资料 | 显式 Agent ID、手动插件依赖、关键词提前去重、角色和世界书原文工具、技能按需读取 | `tests/session-runtime.test.ts`、`tests/world-capabilities.test.ts`、`tests/release/world-capabilities.test.ts`、`tests/skills.test.ts` |
-| 预装与插件 | 核验行动建议 0.0.5 锁定原件，首次关闭，手动启用，卸载重开后不恢复，区分包内定义和用户副本 | `tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
+| 预装与插件 | 核验行动建议 0.0.6 锁定原件，首次关闭，手动启用，卸载重开后不恢复，区分包内定义和用户副本 | `tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
 | 会话与舞台 | 订阅先于三个独立查询，GET 零写入，用户偏好稀疏存储，变更后局部刷新，按来源和 Thread 隔离 | `tests/session-ui.test.ts`、`tests/stage/session-opening.spec.ts`、`tests/stage/thread-context.spec.ts` |
 
 <a id="v9-checks"></a>
-### V9 工作区验收记录
+### V9 工作区验收记录（历史）
 
 2026-12-29，macOS arm64，Node 22.23.2，pnpm 10.12.1。主项目基线 `b0bbe15d` 加本次改动。将工作区的受控文件和新增源码、测试、发行原件复制到独立空目录，排除旧构建产物和依赖，执行 `pnpm install --frozen-lockfile`。独立构建不依赖相邻项目。临时 Web 和舞台端口为 47692、47693。
 

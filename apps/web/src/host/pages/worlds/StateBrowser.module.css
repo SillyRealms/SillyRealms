@@ -34,3 +34,9 @@
 .children>.node+.node{margin-block-start:var(--space-1)}
 .children[hidden],.helpText[hidden]{display:none}
 .detailHeading{margin:var(--space-3) 0}
+.browser[data-preview] .scopeHeading h3{overflow-wrap:anywhere}
+.browser[data-preview] .nodeHeading{grid-template-columns:var(--arrow-width) minmax(0,1fr) fit-content(48%)}
+.count,.value{grid-column:3;min-width:0;text-align:end;overflow-wrap:anywhere}
+.count{color:var(--text-muted);font-size:var(--font-12);font-weight:var(--weight-regular)}
+.value{white-space:pre-wrap;font-variant-numeric:tabular-nums;color:var(--accent)}
+.value[data-long]{grid-column:2/-1;text-align:start;font-weight:var(--weight-regular);line-height:var(--line-body)}

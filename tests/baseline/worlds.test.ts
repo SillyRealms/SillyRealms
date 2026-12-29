@@ -2,44 +2,49 @@ import {it,expect} from 'vitest';
 import {createReadStream} from 'node:fs';
 import {join} from 'node:path';
 import {world,local,global,conflict} from '../fixtures/world.js';
-import {createSessionRuntime} from '@sillyrealms/server/testing';
 
 const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(file.startsWith('教妹妹')?'apps/server/dist/bootstrap/preinstall/worlds/sr-world-driving-lesson.zip':join(process.env.SR_TEST_WORLDS??'tests/fixtures/worlds',file+'.zip'))});
 it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening ledger and no model call',async()=>{
-  const {library,saves,thread,sessions,models,presets,vault,state}=await world();
+  const {library,saves,thread,sessions,vault,state,read}=await world();
 
-  const {id:worldId}=await library.import(zip('小饭馆-SR-1.3.0'));
+  const {id:worldId}=await library.import(zip('小饭馆-SR-1.5.0'));
   const {sessionId}=saves.create({worldId,expectedRevision:1,userCharacterId:'keeper',openingId:'morning-service'});
-  expect(saves.get(sessionId).title).toBe('小馆开门');
+  expect(sessions.get(sessionId).title).toBe('小馆开门');
   expect(state.query(sessionId,{target:local})).toEqual([]);
-  const runs=thread.runs({sessionId,threadId:'main'}).items;
-  expect(runs).toHaveLength(1);
-  const row=thread.runData({sessionId,threadId:'main'},runs[0]!.runId,'world').get('state');
+  const target={sessionId,threadId:'main'};
+  const run=thread.tip(target)!;
+  const row=thread.runData(target,run.runId,'world').get('state');
   expect(row?.version).toBe(1);
   expect(row?.value).toEqual({values:{
     money:500,isOpen:true,businessDay:1,reputation:60,
     orders:[{table:'熟客桌',served:'麻婆豆腐一盘',pending:'米饭两碗、炒青菜一盘'}],
     inventory:expect.arrayContaining([{name:'米饭',count:12,unit:'碗'},{name:'青菜',count:6,unit:'份'}]),
   }});
-  expect(runs[0]!.messages[0]!.content).toContain('对面的包子铺');
-  const runtime=createSessionRuntime({sessions,threads:thread,resolve:presets.resolve,requireAvailable:presets.requireAvailable,
-    requireText:models.requireText,defaultModel:()=>null,bindText:async()=>{throw Error('unexpected');}});
-  expect((await runtime.getSessionRuntime(sessionId).directory()).ui).toEqual([]);
+  const definition=read.display(sessionId)!;
+  expect(definition.openings[0]?.content).toContain('对面的包子铺');
+  const resources=definition.resources.flatMap(group=>group.items);
+  const portraits=resources.filter(item=>item.characterIds);
+  expect(portraits).toHaveLength(18);
+  expect(resources).toHaveLength(23);
+  expect([...new Set(portraits.flatMap(p=>p.characterIds!))].sort()).toEqual(['keeper','li-niaoer','li-yuer']);
+  const runTarget={scope:'run',runId:run.runId};
+  expect(state.update(sessionId,{target:runTarget,updates:[{path:'money',value:415}]}).at(0)?.success).toBe(true);
+  expect(state.query(sessionId,{target:{scope:'run'},paths:['money']})).toEqual([{path:'money',value:415}]);
   expect(vault.reads).toBe(0);
 },30000);
 it('keeps both driving lessons on replacement and reads actual component dependencies',async()=>{
   const {library,saves,thread,sessions,state,read}=await world();
-  const {id:worldId}=await library.import(zip('教妹妹开车-1.2.2'));
+  const {id:worldId}=await library.import(zip('教妹妹开车-1.2.3'));
   const start=(openingId:string)=>saves.create({worldId,expectedRevision:1,userCharacterId:'brother',openingId}).sessionId;
   const a=start('harbor'),b=start('s-course');
   state.update(a,{target:local,updates:[{path:'lesson.version',value:3}]});
   state.update(a,{target:global,updates:[{path:'voiceDefaults.enabled',value:true}]});
   const before=sessions.get(a);
   const t={sessionId:a,threadId:'main'},old=thread.tip(t);
-  const incoming=()=>zip('教妹妹开车-1.2.2');
+  const incoming=()=>zip('教妹妹开车-1.2.3');
   const {token}=await conflict(library.import(incoming()));
   const updated=await library.import(incoming(),{token,action:'replace',targetId:worldId});
-  expect(updated.publication.release.version).toBe('1.2.2');
+  expect(updated.publication.release.version).toBe('1.2.3');
   expect(updated.id).toBe(worldId);
   expect(thread.tip(t)).toEqual(old);
   expect(sessions.get(a)).toEqual(before);

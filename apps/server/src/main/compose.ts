@@ -68,11 +68,12 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
       clearReferences:id=>{settings.clearDefaultModel(id);sessions.clearModel(id);},
       sessionChanged:sessionId=>hub.publish('session.configuration.updated',{sessionId}),
       setDefaultModelIfEmpty:id=>settings.setDefaultModelIfEmpty(id)});
-    const worldProvider=createWorldProvider(store);
+    const worldProvider=createWorldProvider(store,standard.instructions);
     const presets=createPresets(db,{standard,defaultId:()=>settings.get().defaultAgentId,referenceCount:sessions.countByAgentId,
       packageAgent:(id,localId)=>plugins.packageAgent(id,localId)});
     settings=createSettings(db,{requireText:models.requireText,requireAvailable:presets.requireAvailable});
-    const runtime=createSessionRuntime({world:{...read,provide:args=>worldProvider({...args,languageName:languageNames[settings.get().locale]})},
+    const state=createState(store,stateNotifications(store,hub.deliver),threads);
+    const runtime=createSessionRuntime({world:{...read,state,provide:args=>worldProvider({...args,languageName:languageNames[settings.get().locale]})},
       pluginStatus:id=>plugins.status(id),displayOrder:(a,b)=>plugins.displayOrder(a,b),uiFailures:registered=>plugins.uiFailures(registered),capture:trace.start,sessions,threads,
       publish:hub.publish,publishProvider:hub.publishProvider,resolve(id,report){
         const {source,revision,definition}=presets.lookup(id);
@@ -91,7 +92,6 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
       requireAvailable:presets.requireAvailable,
       existingModelId:models.existingModelId,publish:hub.publish,worldChanged:hub.worldChanged},undefined,id=>tasks.finish('worlds',id));
     await library.initializeFiles();
-    const state=createState(store,stateNotifications(store,hub.deliver));
     const styles=appearance(root,workspace.themes);
     progress?.('plugins');
     await plugins.start();

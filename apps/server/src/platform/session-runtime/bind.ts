@@ -7,7 +7,7 @@ import {type AgentDefinition} from '../agent/definition.js';
 import type {CapabilityProvider} from '../agent/capabilities.js';
 import type {Span,Participant} from '@sillyrealms/contracts/observation';
 import {composeSkills,type BoundSkill} from '../skills/index.js';
-import type {Binding,CompletedHook} from './extension.js';
+import type {Binding,CompletedHook,WorldAccess} from './extension.js';
 import {snapshot,type Registry} from './hooks.js';
 
 export type CompletionSource=Readonly<{
@@ -40,11 +40,26 @@ function phaseData(data:Data,instance:AbortSignal){
 
 export type Resolved=AgentDefinition;
 export type WorldCall={
-  binding:NonNullable<Binding['world']>;
+  binding:NonNullable<ReturnType<NonNullable<Services['world']>['binding']>>;
   sessionId:string;threadId:string;input:string;history:WriteLease['history']['reader'];signal:AbortSignal;
-  runData:WriteLease['history']['runData'];paths:readonly (readonly (string|number)[])[];
+  instructions:Resolved['instructions'];runData:WriteLease['history']['runData'];paths:readonly (readonly (string|number)[])[];
 };
-export function selectExecution(reg:Registry,target:Target|undefined,definition:Resolved,mode:Binding['mode'],s:Services,initial?:Span){
+export function bindWorld(s:Services,sessionId:string,threadId:string,throughRunId:string|null){
+  const service=s.world;
+  const world=service?.display(sessionId);
+  const window={threadId,throughRunId};
+  const call=(method:'query'|'update',request:unknown)=>{
+    if(!world||!service?.state)throw Error('WORLD_UNAVAILABLE');
+    if(service.binding(sessionId)?.worldId!==world.worldId||service.revision(world.worldId)!==world.revision)
+      throw Error('WORLD_REVISION_CONFLICT');
+    return service.state[method](sessionId,request,window);
+  };
+  const access:WorldAccess=world?{world:snapshot(world),state:{
+    query:request=>call('query',request),update:request=>call('update',request),
+  }}:{};
+  return {access,admitted(runId:string){window.throughRunId=runId;}};
+}
+export function selectExecution(reg:Registry,target:Target|undefined,definition:Resolved,mode:Binding['mode'],s:Services,threadId:string,initial?:Span){
   const owner=definition.id.includes('#')&&pluginIdPattern.test(definition.id.split('#')[0]!);
   if(!target&&(definition.useWorld||definition.plugins.length||owner))throw Error('SESSION_REQUIRED');
   const ids:string[]=[];
@@ -60,9 +75,10 @@ export function selectExecution(reg:Registry,target:Target|undefined,definition:
   }
   if(owner)ids.push(definition.id.split('#')[0]!);
   initial?.put('sources',{useWorld:definition.useWorld,plugins:[...dependencies]});
-  const acquired=reg.acquire(ids,target,mode);
+  const boundWorld=target&&s.world?bindWorld(s,target.sessionId,threadId,s.threads.tip({sessionId:target.sessionId,threadId})?.runId??null):undefined;
+  const acquired=reg.acquire(ids,target,mode,boundWorld?.access);
   if(ids.some(id=>!acquired.bound.has(id))){acquired.release();throw Error('PLUGIN_UNAVAILABLE');}
-  return {...acquired,definition,ids,dependencies,schedule:reg.schedule,s};
+  return {...acquired,boundWorld,definition,ids,dependencies,schedule:reg.schedule,s};
 }
 
 export async function bind(plan:ReturnType<typeof selectExecution>,target:Target|undefined,call:Omit<Binding,'need'|'runData'|'variablesRunData'>,
@@ -77,9 +93,9 @@ export async function bind(plan:ReturnType<typeof selectExecution>,target:Target
   if(definition.useWorld){
     if(!target||!binding||!history||!s.world)throw Error('WORLD_UNAVAILABLE');
     const world=await s.world.provide({binding,sessionId:target.sessionId,threadId:call.threadId,signal:call.signal,
-      input,history:history.reader,runData:history.runData,paths});
+      input,history:history.reader,runData:history.runData,instructions:definition.instructions,paths});
     if(world.provider.providerType!=='world'||world.provider.providerId!==binding.worldId)throw Error('INVALID_PROVIDER');
-    providers.push({...world,variablePath:['world']});
+    providers.push(world);
     for(const body of world.bodies??[])paths.push(...dependencies(body.prompt));
   }
   const requested=new Set<string>();
@@ -109,7 +125,7 @@ export async function bind(plan:ReturnType<typeof selectExecution>,target:Target
     const variables=scope('variables'),context=scope('context');
     const need=snapshot({includeVariables,includeContext,completion,toolNames,skillNames});
     const {provider,revision,skills:handles,hooks}=source.bind(target,Object.freeze({...call,need,instanceSignal:instance.abort.signal,
-      ...binding&&{world:snapshot(binding)},...variables&&{variablesRunData:variables.access},...context&&{runData:context.access}}));
+      ...plan.boundWorld?.access,...variables&&{variablesRunData:variables.access},...context&&{runData:context.access}}));
     if(provider&&enabled){
       if(provider.provider.providerType!=='plugin'||provider.provider.providerId!==id)throw Error('INVALID_PROVIDER');
       providers.push({provider:provider.provider,variablePath:['variables',id],toolNames,
@@ -122,8 +138,8 @@ export async function bind(plan:ReturnType<typeof selectExecution>,target:Target
     for(const skill of handles??[])if(skill.provider===id&&skillNames.includes(skill.name)&&!skill.disableModelInvocation)
       skills.push({...skill,signal:instance.abort.signal});
     if(revision!==undefined)versions[id]=revision;
-    if(completion&&hooks?.['run.completed']&&source.runDataNamespace){
-      candidates.push({id,namespace:source.runDataNamespace,handle:hooks['run.completed'],signal:instance.abort.signal,
+    if(completion&&hooks?.runCompleted&&source.runDataNamespace){
+      candidates.push({id,namespace:source.runDataNamespace,handle:hooks.runCompleted,signal:instance.abort.signal,
         participant:instance.participant??{providerType:'plugin',providerId:id,name:source.title},...revision!==undefined&&{revision}});
     }
   }

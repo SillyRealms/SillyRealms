@@ -1,14 +1,21 @@
 import {i18n} from '../../../ui/i18n/instance.js';
 import {validateStateValue, stateScopes, validateStateSchema, type Json, type StateDefinition, type StateSchema, type StateScope} from './state-validation.js';
 
-export type StateDescriptionNode = {
+type StateField = {
   key: string;
   path: string;
   type: StateDefinition['type'] | 'object' | 'array' | 'null' | 'unknown' | 'mixed';
   description: string;
   rootRule?: string;
+};
+export type StateDescriptionNode = StateField & {
   container: boolean;
   children: StateDescriptionNode[];
+};
+export type OpeningNode = StateField & {
+  value: Json;
+  count: number;
+  children: (limit: number) => OpeningNode[];
 };
 export type StateDescriptionGroup = {scope: StateScope; nodes: StateDescriptionNode[]};
 
@@ -20,15 +27,16 @@ function valueType(value: Json) {
   return typeof value === 'number' ? 'number' : 'string';
 }
 
+function rootField({id, type, description, rules}: StateDefinition): StateField {
+  const field: StateField = {key: id, path: id, type, description};
+  if (rules && Object.hasOwn(rules, id) && rules[id] !== description) field.rootRule = rules[id]!;
+  return field;
+}
+
 /** Called after schema validation. Rules describe templates, never individual array values. */
-function describeRoot(name: string, definition: StateDefinition): StateDescriptionNode {
-  const root: StateDescriptionNode = {
-    key: name, path: name, type: definition.type, description: definition.description,
-    container: definition.type === 'json', children: [],
-  };
-  if (definition.rules && Object.hasOwn(definition.rules, name) && definition.rules[name] !== root.description) {
-    root.rootRule = definition.rules[name]!;
-  }
+function describeRoot(definition: StateDefinition): StateDescriptionNode {
+  const name = definition.id;
+  const root: StateDescriptionNode = {...rootField(definition), container: definition.type === 'json', children: []};
   if (definition.type !== 'json') return root;
   const nodes = new Map<string, StateDescriptionNode>([[name, root]]);
   const child = (parent: StateDescriptionNode, key: string) => {
@@ -70,12 +78,12 @@ export function describeWorldState(state: StateSchema | undefined): StateDescrip
   const groups: StateDescriptionGroup[] = [];
   for (const scope of stateScopes) {
     const definitions = state?.[scope] ?? [];
-    if (definitions.length) groups.push({scope, nodes: definitions.map(definition => describeRoot(definition.id, definition))});
+    if (definitions.length) groups.push({scope, nodes: definitions.map(describeRoot)});
   }
   return groups;
 }
 
-export function stateDescriptionLabel(node: StateDescriptionNode): string {
+export function stateDescriptionLabel(node: StateField): string {
   return node.key === '[]' ? i18n.t('worlds:eachItem') : node.key;
 }
 
@@ -83,15 +91,32 @@ export function shouldEnterStateDetail(mobile: boolean, depth: number): boolean 
   return mobile && depth >= 2;
 }
 
+// The preview shows actual array elements. Only their rules use the [] wildcard.
+function openingNode(field: StateField, value: Json, rules: StateDefinition['rules']): OpeningNode {
+  const keys = value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value) : [];
+  const count = Array.isArray(value) ? value.length : keys.length;
+  const children = (limit: number): OpeningNode[] => {
+    if (value === null || typeof value !== 'object') return [];
+    return Array.from({length: Math.min(count, limit)}, (_, index) => {
+      const key = Array.isArray(value) ? '[' + index + ']' : keys[index]!;
+      const path = field.path + (Array.isArray(value) ? key : '.' + key);
+      const item = Array.isArray(value) ? value[index]! : value[key]!;
+      const description = rules?.[path.replace(/\[\d+\]/g, '[]')] ?? '';
+      return openingNode({key, path, description, type: valueType(item)}, item, rules);
+    });
+  };
+  return {...field, value, count, children};
+}
+
 /** Display the same root-value projection used when creating the opening. */
-export function openingValues(schema:StateSchema|null,values:Record<string,Json>={}){
-  const definitions=schema?.run??[];
-  const keys=new Set(definitions.map(item=>item.id));
-  if(Object.keys(values).some(key=>!keys.has(key)))throw Error('STATE_SCHEMA_MISMATCH');
-  return definitions.map(definition=>{
-    const {id}=definition;
-    const value=Object.hasOwn(values,id)?values[id]:definition.value;
-    validateStateValue(definition,value,id,'run');
-    return {id,value};
+export function openingValues(schema: StateSchema, values: Record<string, Json> = {}): OpeningNode[] {
+  const definitions = schema.run ?? [];
+  const keys = new Set(definitions.map(item => item.id));
+  if (Object.keys(values).some(key => !keys.has(key))) throw Error('STATE_SCHEMA_MISMATCH');
+  return definitions.map(definition => {
+    const {id} = definition;
+    const value = Object.hasOwn(values, id) ? values[id] : definition.value;
+    validateStateValue(definition, value, id, 'run');
+    return openingNode(rootField(definition), value, definition.rules);
   });
 }

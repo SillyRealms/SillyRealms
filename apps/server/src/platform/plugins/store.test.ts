@@ -6,6 +6,35 @@ import {createPlugins} from './index.js';
 import {hasPrivateData,privateData} from './data.js';
 import {join} from 'node:path';
 import {mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
+import {pluginSpec} from '@sillyrealms/contracts/plugin';
+
+it.each([true,false])('rejects a legacy package without replacing the files, opt-in (%s) or private data',async enabled=>{
+  const dir=await createScratch(),db=openDatabase(dir);
+  db.exec(schema);
+  const id='test/legacy',version='1.0.0',file=join(dir.root,'plugins',id,version,'manifest.json');
+  const source=JSON.stringify({id,version,name:'Legacy',specVersion:'0.2',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.completed']}});
+  let calls=0;
+  const app=createPlugins(db,dir.root,{inUse:()=>false,installPreset(){},
+    inspect:async()=>{calls++;},prepareAttachment:()=>{calls++;return undefined;}});
+  onTestFinished(async()=>{await app.close();db.close();await dir.dispose();});
+  await mkdir(join(dir.root,'plugins',id,version),{recursive:true});
+  await writeFile(file,source);
+  const records=installed(db),store=privateData(db,id),key={scope:'settings',scopeId:'',key:'keep'};
+  records.put(id,version,'local',enabled);
+  await store.set({...key,value:123});
+  const before=records.list(),saved=await store.get(key);
+  await app.start();
+  const row=app.list()[0]!;
+  expect(row).toMatchObject({id,enabled,instanceId:null,error:'PLUGIN_SPEC_UNSUPPORTED',manifest:null,hooks:[]});
+  expect(app.extension(id)).toMatchObject({enabled:false,failed:true});
+  expect(()=>app.data(id)).toThrow('PLUGIN_INACTIVE');
+  expect(await app.retry(id)).toEqual(row);
+  expect(calls).toBe(0);
+  expect(records.list()).toEqual(before);
+  expect(await readFile(file,'utf8')).toBe(source);
+  expect(await store.get(key)).toEqual(saved);
+});
 
 it('only writes package enablement and clears the entire origin on local replacement',async()=>{
   const dir=await createScratch(),db=openDatabase(dir);
@@ -49,7 +78,7 @@ it('restores the plugin and its files before unregistering if clearing private d
   db.exec(schema);
   const id='demo/rollback',version='1.2.3',addr={scope:'settings',scopeId:'',key:'keep'};
   const file=join(dir.root,'plugins',id,version);
-  const source=JSON.stringify({id,name:'Demo',version,specVersion:'0.2',settings:'components/Settings.tsx'});
+  const source=JSON.stringify({id,name:'Demo',version,specVersion:pluginSpec,settings:'components/Settings.tsx'});
   let changes=0;
   const app=createPlugins(db,dir.root,{inUse:()=>false,inspect:async()=>{},prepareAttachment:()=>undefined,installPreset:()=>{}},
     {changed:()=>{changes++;}});
@@ -91,7 +120,7 @@ it('isolates mismatched legacy GitHub metadata without executing, migrating or l
   const app=createPlugins(db,dir.root,{inUse:()=>false,inspect:async()=>{inspections++;},prepareAttachment:()=>undefined,installPreset:()=>{}});
   onTestFinished(async()=>{await app.close();db.close();await dir.dispose();});
   await mkdir(join(file,'components'),{recursive:true});
-  await writeFile(join(file,'manifest.json'),JSON.stringify({id,version,name:'Memory',specVersion:'0.2',settings:'components/Settings.tsx'}));
+  await writeFile(join(file,'manifest.json'),JSON.stringify({id,version,name:'Memory',specVersion:pluginSpec,settings:'components/Settings.tsx'}));
   await writeFile(join(file,'components','Settings.tsx'),'export default ()=>null;');
   await app.start();
   app.ready();

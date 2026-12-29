@@ -13,7 +13,7 @@ async function fixture(){
   const base=JSON.parse(await readFile(path,'utf8'));
   async function snapshot(name:string,version='1.0.0'){
     const id='alice/'+name,file=name+'.zip';
-    const manifest={id,name,version,specVersion:'0.2',settings:'components/Settings.tsx'};
+    const manifest={id,name,version,specVersion:'0.3',settings:'components/Settings.tsx'};
     const bytes=await archive({'snapshot/manifest.json':JSON.stringify(manifest),'snapshot/components/Settings.tsx':'export default ()=>null;'});
     await writeFile(join(dir,file),bytes);
     return {id,file,version,repository:'Alice/'+name,repositoryId:'1234',commit:'1'.repeat(40),

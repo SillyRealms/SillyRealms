@@ -89,7 +89,7 @@ function instrument(body,locate,tree){
     let root=node;
     const chain=[];
     while(root.type==='MemberExpression'){chain.unshift(root);root=root.object;}
-    if(root.type==='Identifier'&&['world','variables','providers'].includes(root.name)&&!locals.has(root.name)
+    if(root.type==='Identifier'&&['world','state','variables','providers'].includes(root.name)&&!locals.has(root.name)
       &&!(parent?.type==='Property'&&position==='key'&&!parent.computed)
       &&!(parent?.type==='MemberExpression'&&position==='property'&&!parent.computed)){
       const {line,column}=locate(root.start);

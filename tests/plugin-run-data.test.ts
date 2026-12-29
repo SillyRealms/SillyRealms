@@ -43,7 +43,7 @@ const code=`({
     },
     tools:{note(){},other(){}}
   ,
-  hooks:{Stop(){}}
+  hooks:{runSettled(){}}
 })`;
 
 it('shares admitted Provider context data with its owner and keeps execute read-only',async()=>{
@@ -104,7 +104,7 @@ it('retains successful variable operations across later failures and scopes writ
         if(scope.input!=='empty'&&scope.input!=='delete')throw Error();
         return [];
       },tools:{note(){},other(){}}
-    ,hooks:{Stop(){}}
+    ,hooks:{runSettled(){}}
   })`;
   await installAndEnable(plugins,await pack(manifest,body));
   for(const value of ['variable','bad-variable','throw','invalid','delete','empty']){

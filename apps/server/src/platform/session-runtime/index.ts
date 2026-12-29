@@ -10,6 +10,7 @@ import {snapshot,registry} from './hooks.js';
 import {collectUI,components} from './ui.js';
 import {temporaryCalls,type RunRequest,type Services} from './invoke.js';
 import {patch,mainThreadId} from './selection.js';
+import {bindWorld} from './bind.js';
 import {deletionTasks} from './run-deleted.js';
 import {completionTasks} from './run-completed.js';
 import {tasks,publish} from './run.js';
@@ -81,7 +82,7 @@ export function createSessionRuntime(s:Services,createInstances:CreateInstances)
         s.sessions.touch(sessionId);
         return Object.freeze({sessionId,...deleted,timestamp:Date.now()});
       },result=>{
-        reg.notifyDeleted(result,deletions.dispatch);
+        if(reg.deletions.size)reg.notifyDeleted(result,deletions.dispatch,bindWorld(s,sessionId,threadId,result.latestRunId).access);
         publish(s,'run.deleted',result);
       });
     },

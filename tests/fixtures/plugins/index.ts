@@ -5,13 +5,13 @@ import {environment} from '../session-sources.js';
 import {standard} from '../model-credentials.js';
 
 export const id='demo/test';
-export const manifest={specVersion:"0.2",id,version:'1.0.0',name:'Demo',settings:'components/Setting.tsx',
+export const manifest={specVersion:"0.3",id,version:'1.0.0',name:'Demo',settings:'components/Setting.tsx',
   ui:{components:[{id:'Demo',path:'components/Scene.tsx'}],
     slots:[{id:'demo',name:'Demo',slot:'header',component:'Demo'}]},
   agents:[{id:'story',path:'agents/story.json',install:true}],
   runtime:{entry:'quickjs',path:'runtime/main.js',variables:['name'],dynamicContext:true,tools:[
     {name:'note',title:'记录',description:'Save note',arguments:{}},{name:'other',title:'其他',description:'Other tool',arguments:{}}],
-    hooks:['Stop']}};
+    hooks:['runSettled']}};
 export const script=`({
     async variables(scope,ctx){
       const values=await ctx.history.recent(2);
@@ -42,7 +42,7 @@ export const script=`({
       },
       other(){throw Error('not selected')}
     },
-  hooks:{Stop(input,ctx){if(ctx.agent||!ctx.pluginData.set||!ctx.runData.set||ctx.history||ctx.sessionId!==input.sessionId)throw Error();return {deny:true};}}
+  hooks:{runSettled(input,ctx){if(ctx.agent||!ctx.pluginData.set||!ctx.runData.set||ctx.history||ctx.sessionId!==input.sessionId)throw Error();return {deny:true};}}
 })`;
 export function pack(meta:unknown=manifest,code=script,files:Record<string,string>={}){
   const zip=new ZipFile();
@@ -77,21 +77,21 @@ export async function mounted(afterInstall?:()=>void,registration:Parameters<typ
 
 export const quest='demo/quest',peer='demo/peer';
 export function mismatchedPack(id:string){
-  return pack({specVersion:"0.2",id,version:'1.0.2',name:id,runtime:{entry:'quickjs',path:'runtime/main.js',
-    hooks:['run.completed']}},'({hooks:{completed(){}}})');
+  return pack({specVersion:"0.3",id,version:'1.0.2',name:id,runtime:{entry:'quickjs',path:'runtime/main.js',
+    hooks:['runCompleted']}},'({hooks:{completed(){}}})');
 }
 export function completedPack(id:string,body:string,methods?:{variables?:string;dynamicContext?:string},version='1.0.0'){
   const declaration=methods&&{...methods.variables&&{variables:['name']},...methods.dynamicContext&&{dynamicContext:true}};
   const code=methods?Object.values(methods).join(',')+',':'';
-  return pack({id,name:id,specVersion:"0.2",version,runtime:{entry:'quickjs',path:'runtime/main.js',
-    ...declaration,hooks:['run.completed']}},'({'+code+'hooks:{async "run.completed"(input,ctx){'+body+'}}})');
+  return pack({id,name:id,specVersion:"0.3",version,runtime:{entry:'quickjs',path:'runtime/main.js',
+    ...declaration,hooks:['runCompleted']}},'({'+code+'hooks:{async "runCompleted"(input,ctx){'+body+'}}})');
 }
 
 export const storyId='plugin:demo/quest#story';
 export function storyPack(body:string,plugins=[quest],instructions=['Start']){
-  return pack({id:quest,name:'Quest',version:'1.0.0',specVersion:"0.2",agents:manifest.agents,
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.completed'],dynamicContext:true}},
-    '({dynamicContext(){return [{key:"example",title:"Example",retention:"temporary",content:"temporary hint"}]},hooks:{async "run.completed"(input,ctx){'+body+'}}})',
+  return pack({id:quest,name:'Quest',version:'1.0.0',specVersion:"0.3",agents:manifest.agents,
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted'],dynamicContext:true}},
+    '({dynamicContext(){return [{key:"example",title:"Example",retention:"temporary",content:"temporary hint"}]},hooks:{async "runCompleted"(input,ctx){'+body+'}}})',
     {'agents/story.json':JSON.stringify({...standard,id:'story',instructions:instructions.map((content,i)=>({id:'i'+i,content})),plugins,
       context:{maxContextTokens:20000,maxOutputTokens:128}})});
 }

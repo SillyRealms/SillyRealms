@@ -38,6 +38,7 @@ flowchart TD
 | 导入、开局、状态 | [世界业务](runtime/world.md) | 写状态走世界 API，独立于对话写入凭证 |
 | 关键词、变量、资料工具 | [世界提供者](runtime/world-capabilities.md) | 按有效上下文决定是否去重 |
 | 脚本与扩展 | [插件](runtime/plugins.md) | 实例租约与订阅独立，只有完成回调能追加推理 |
+| 插件开发 | [开发工具](plugin-development.md) | CLI 交给 tools/plugin 生成类型及打包，经公开入口调用宿主的静态检查及隔离校验 |
 | 舞台文件 | [组件文件访问](runtime/plugins.md#组件文件访问) | World Content 校验声明结构，Platform Assets 根据当前会话与插件实例选择文件，API 签发只读地址，Host 负责绑定与传输 |
 | HTTP、SSE、资源 | [服务](runtime/server.md) | 入口复用同一装配，测试公开面不进入原生包 |
 | 执行观测 | [Trace](runtime/trace.md) | 临时库隔离，按需查询执行链与正文 |
@@ -52,3 +53,5 @@ Provider 负责选择上下文并提供标题与说明。Session Runtime 按明�
 [品牌构建](../branding/README.md)从本仓库母版派生 Web 图标、字标、原生图标和离线开屏。桌面与 Android 共用同一 HTML。管理主文档与临时页面通过各自受限的消息通道向宿主报告状态，详见[首屏交接与恢复](native-launch.md)。
 
 [发行输入](../distribution/README.md)经构建工具校验后随服务端交付。宿主只负责提供工作区和显示启动进度。main 负责[启动顺序](runtime/server.md#启动与访问)，infra 负责应用资源访问和 SQLite 锁，platform/initialization 负责首次登记和恢复。主题统一从工作区 styles/themes 读取，阅读样式通过 styles/markdown 提供。主题归属由内部索引决定。预设模块负责模板和系统定义。插件和世界模块各自判定冲突、安装事实并提交。
+
+世界定义和状态由 World 统一提供。Threads 验证轮次归属并保存快照，Session Runtime 绑定线程和执行窗口。组件、插件及模板共享[定义与状态语义](runtime/world-capabilities.md#模板变量)。

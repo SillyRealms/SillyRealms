@@ -12,17 +12,17 @@ runtimeConfig 包含 agentId、apiModelConfigId、thinkingLevel、fontSize、obs
 
 ## 调用
 
-入口分配 executionId。正式 run 以它作为 runId。每次 run 和 execute 必须显式传 agentId，调用参数不能覆盖能力列表。按 ID 查用户库或活动插件包内的 Agent Definition，固定定义、会话目标、历史窗口及插件实例快照。执行目标中的 runtimeConfig 只含会话的 agentId、apiModelConfigId 和 thinkingLevel，实际定义来自请求。模型凭据按[每次请求](models-and-agents.md)读取。
+入口分配 executionId。正式 run 以它作为 runId。每次 run 和 execute 必须显式传 agentId，调用参数不能覆盖能力列表。按 ID 查用户库或活动插件包内的 Agent Definition，固定定义、会话目标、历史窗口及插件实例快照。包内 ID 需要所属插件当前可用，单独持有定义来源的租约不会自动选择该插件的变量、上下文、工具或技能。可编辑的用户库副本按自己的配置调用。执行目标中的 runtimeConfig 只含会话的 agentId、apiModelConfigId 和 thinkingLevel，实际定义来自请求。模型凭据按[每次请求](models-and-agents.md)读取。
 
 useWorld 启用时，组合根直接接入 world/capabilities。先按有效历史和成功工具引用排除已提供的材料，再合并启用指令与仍可达正文的变量依赖。插件变量引用只在显式 plugins 内有效。按 World、定义中插件顺序准备变量、动态贡献和工具。只使用已启用且加载成功的依赖包，不再逐项筛选声明。变量按需求值，技能仍排除禁止模型自主调用的条目。启用插件不改写预设。Hook 依订阅固定，UI 取自已启用实例，两者均独立于预设的插件选择。完成任务、包内定义和推理能力共享同一插件实例的租约，退役后等待已开始的调用和回调释放。
 
-execute 只读当前窗口，分派适用步骤 Hook，无正式轮。无会话执行需定义不依赖会话。complete 直接使用字面消息和模型，不解析预设或读取历史。调用可选[观测](trace.md)，不改变提交语义。
+`execute` 只读当前历史窗口，不创建正式轮。有会话时只分派六个步骤 Hook，无会话时定义需能脱离会话运行，也不派发插件通知。`complete` 直接使用字面消息和模型，不解析预设或读取历史，不触发 Hook。调用方组件属于哪个插件不改变目标预设的能力组合。调用可选[观测](trace.md)，不改变提交语义。
 
-正式任务取得 Thread 写入凭证后发 UserPromptSubmit。变量和上下文准备期间，写入凭证按来源分阶段暂存[本轮 RunData](plugins.md#上下文中的-rundata)。Agent 校验上下文返回值，向受理操作传递成功的来源 ID，数据内容留在凭证内。通过取消、授权和来源检查后，Threads 在 accept 事务中创建 Run、合并已成功的 UserPromptSubmit、变量操作与已接纳的上下文改动、依次写入持久贡献和玩家输入。提交后发 RunAccepted 和用户 MessageCommitted。之后断开观察不停止执行。模型和工具 Hook 对应实际调用，工具返回和提交分别通知。只接受匹配会话、Thread、Run 的主动停止，第一次成功标记后发 Interrupt。
+正式任务取得 Thread 写入凭证后发 `userPromptSubmitted`。变量和上下文准备期间，写入凭证按来源分阶段暂存[本轮 RunData](plugins.md#上下文中的-rundata)。Agent 校验上下文返回值，向受理操作传递成功的来源 ID，数据内容留在凭证内。通过取消、授权和来源检查后，Threads 在 accept 事务中创建 Run、合并已成功的 `userPromptSubmitted`、变量操作与已接纳的上下文改动、依次写入持久贡献和玩家输入。提交后发 `runAccepted` 和用户 `messageCommitted`。之后断开观察不停止执行。实际压缩前发 `beforeCompaction`，成功采纳后发 `afterCompaction`。初始、续调及压缩中的每次模型请求分别经过 `beforeModelRequest`、`afterModelRequest`。实际工具执行走 `beforeToolUse`、`afterToolUse`，正式结果写入后另发 `messageCommitted`。只接受匹配会话、Thread、Run 的主动停止，第一次成功标记后发 `runInterruptRequested`。
 
-普通 Hook 使用本次选中的来源，在分派时绑定历史上界和原轮，数据权限随回调释放。受理前的轮次写入随受理提交，受理后直接按原轮读写。PluginData 独立提交。临时执行没有当前轮，详见[插件 Hook 数据权限](plugins.md#hook-中的数据读写)。
+普通 Hook 根据[订阅与触发资格](plugins.md#hook-名称和触发资格)从启用实例中独立选取。分派时绑定历史上界和原轮，数据权限随回调释放。受理前的轮次写入随受理提交，受理后直接按原轮读写。PluginData 独立提交。临时执行没有当前轮，详见[插件 Hook 数据权限](plugins.md#hook-中的数据读写)。
 
-终态、用量和会话时间同事务写入，释放凭证后发 Stop。结算失败没有 Stop，启动恢复只处理未结束记录，不重发通知或推理。Hook 不改变执行流程，调用方不能依赖通知必达。
+终态、用量和会话时间同事务写入，释放凭证后发 `runSettled`。结算失败没有 `runSettled`，启动恢复只处理未结束记录，不重发通知或推理。Hook 不改变执行流程，调用方不能依赖通知必达。
 
 ### 模型用量
 
@@ -32,7 +32,7 @@ execute 只读当前窗口，分派适用步骤 Hook，无正式轮。无会话�
 
 ### 正式完成后的后台处理
 
-终态提交并释放写入凭证后先分派 Stop。成功轮次随后发送一次平台 `run.completed`，并用同一完成结果登记[定向 Hook](plugins.md#完成事件-hook)。公开通知投递失败、页面断开或无订阅者均不影响分派。开局、停止、长度截断、受理或结算失败、临时执行、直接推理、恢复和历史查询均不触发。插件发布同名事件只会通知订阅者。
+终态提交并释放写入凭证后先分派 `runSettled`。成功轮次随后发送一次平台 `run.completed`，并用同一完成结果登记[后台 Hook `runCompleted`](plugins.md#完成事件-hook)。公开通知投递失败、页面断开或无订阅者均不影响分派。开局、停止、长度截断、受理或结算失败、临时执行、直接推理、恢复和历史查询均不触发。插件发布名为 `run.completed` 的自定义事件只会通知匹配来源的组件订阅者，不产生 `runCompleted` 回调。
 
 完成事件按调用开始时已启用实例的声明订阅派发。未参与推理能力组合的插件仍可接收订阅。绑定保留来源实例、命名空间、撤销信号和受理前的 throughEntryId。首次查询历史时按该锚点建立只读窗口，空历史以 null 为锚点，同一回调内复用窗口和游标。后台回调按原轮访问 Threads，不能取得主请求的凭证。主请求返回、输入恢复、下一轮和删尾均无需等待。删轮后读写和通知会失败。
 
@@ -46,10 +46,10 @@ Provider 读取受理前固定的 Thread 窗口。Agent 排除撤销的来源后
 
 ## 会话事件
 
-`GET /sessions/:id/events` 用 SSE 类型 `session.event` 投递公开事件，数据为必填的 `{provider,event,data}`。Host 与 Frame 使用同一契约验证来源、名称、业务字段和目标。Frame 协议 11 的 `notification` 保留这三个字段。服务端、Host 与 Frame 配套升级或回退，缺失来源的旧格式直接拒绝。
+`GET /sessions/:id/events` 用 SSE 类型 `session.event` 投递公开事件，数据为必填的 `{provider,event,data}`。Host 与 Frame 使用同一契约验证来源、名称、业务字段和目标。Frame 协议 12 的 `notification` 保留这三个字段。服务端 Hook 使用小驼峰名称，平台及自定义事件仍按原名订阅和发布，二者没有名称转换。服务端、Host 与 Frame 配套升级或回退，缺失来源的旧格式直接拒绝。
 
 - 原生会话、Thread、Run 和已有状态通知标记为 null，run.created 带实际 agentId。Run 数据中的 `data.provider` 仍表示模型服务商。只有来自平台的通知能改变生成状态、读取历史、删除轮次或刷新配置。单次 Agent 请求的 SSE 格式保持独立，只从会话中心转发该 Run 的平台进度。
-- [Hook 和媒体通知](plugins.md#订阅会话事件)使用真实 ProviderRef。分派 Hook 时捕获实例、会话、Thread 和已受理的 Run。`UserPromptSubmit` 和临时执行没有正式 runId。普通 Hook 可以晚于主任务结算，目标始终不变。回调结束、抛错或取消后，旧引用失效。
+- [Hook 和媒体通知](plugins.md#订阅会话事件)使用真实 ProviderRef。分派 Hook 时捕获实例、会话、Thread 和已受理的 Run。`userPromptSubmitted` 和临时执行没有正式 runId。普通 Hook 可以晚于主任务结算，目标始终不变。回调结束、抛错或取消后，旧引用失效。
 - 会话删除控制仅关闭连接，内部 `trace.changed`、`world.changed` 和 `plugins.changed` 只送给 Host。插件不得发布控制消息保留名。
 
 同一回调按调用顺序发布，跨来源不保证顺序。无页面时可以成功，完成只表示服务端已接受。事件不落库、不重放，切换会话、重进或重新挂载时应重读权威数据。发布失败不会回滚已提交内容或自动重试推理。
@@ -60,7 +60,7 @@ Provider 读取受理前固定的 Thread 窗口。Agent 排除撤销的来源后
 
 Run 的删除级联清除本轮全部 Entry 和 RunData，同时移除其检查点。更新 Thread 活动时间，保留累计用量。上下文用量、有效摘要和历史窗口从剩余记录读取。全局及会话状态、插件私有数据和观测记录独立保留。
 
-Session Runtime 在事务中生成完整的 `RunDeleted`，含 sessionId、threadId、deletedRunId、timestamp、latestRunId 和 tipEntryId。对话删空时末两项为 null。最外层提交后，HTTP 回执、平台 `run.deleted` 和[删除 Hook](plugins.md#删除事件-hook) 使用相同的字段和服务端时间戳。回滚时不发布也不登记后台任务。删除本身不调用模型，不产生 Agent 观测。后续正式执行按当前配置分配新的 executionId。
+Session Runtime 在事务中生成完整的 `RunDeleted`，含 sessionId、threadId、deletedRunId、timestamp、latestRunId 和 tipEntryId。对话删空时末两项为 null。最外层提交后，HTTP 回执、平台 `run.deleted` 和[删除 Hook `runDeleted`](plugins.md#删除事件-hook)使用相同的字段和服务端时间戳。回滚时不发布也不登记后台任务。删除本身不调用模型，不产生 Agent 观测。后续正式执行按当前配置分配新的 executionId。
 
 ## 技能选择与预算
 

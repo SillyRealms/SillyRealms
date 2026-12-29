@@ -2,7 +2,7 @@
 
 ## 内容管理 API
 
-升级时同步更新管理客户端，并刷新已打开的页面。世界详情使用[世界卡 1.1 字段](world.md#升级与换卡)，无更新地址与尚未检查分别返回 `noSource`、`notChecked`。版本目录的 `specVersion` 表示原包协议。预设详情的 `definition.specVersion` 为字符串 `"1.1"`。未知协议按来源报告 `WORLD_SPEC_UNSUPPORTED`、`WORLD_INDEX_SCHEMA_UNSUPPORTED` 或 `PRESET_SPEC_UNSUPPORTED`。主题和插件的安装确认规则各自独立。
+升级时同步更新管理客户端，并刷新已打开的页面。世界详情使用[世界卡 1.0 字段](world.md#升级与换卡)，无更新地址与尚未检查分别返回 `noSource`、`notChecked`。版本目录的 `specVersion` 表示原包协议。预设详情的 `definition.specVersion` 为字符串 `"1.1"`。未知协议按来源报告 `WORLD_SPEC_UNSUPPORTED`、`WORLD_INDEX_SCHEMA_UNSUPPORTED` 或 `PRESET_SPEC_UNSUPPORTED`。主题和插件的安装确认规则各自独立。
 
 ## 应用更新
 
@@ -18,7 +18,7 @@
 
 三个宿主都从服务端私有的 `dist/bootstrap/` 读取索引、模板和按需打开的归档。按以下顺序启动。
 
-1. 初始化工作区。验证索引和模板，取得数据根独占权。仅空目录登记首装快照，先在 `.sr-creating/` 建库，再依次交接数据库与待办文件。已有库按[存储与身份](../release/cutover.md#存储与身份)校验 V9 身份及结构，拒绝旧库。
+1. 初始化工作区。验证索引和模板，取得数据根独占权。仅空目录登记首装快照，先在 `.sr-creating/` 建库，再依次交接数据库与待办文件。已有库按[存储与身份](../release/cutover.md#存储与身份)校验 V10 身份及结构，拒绝旧库。
 2. 检查内置资源。按 ID 和文件摘要核对主题及配套样式，按需修复。确保系统预设和有效默认引用，再装载已启用插件。
 3. 检查预装资源。逐项核对首装待办和业务记录，已完成的归档无需打开。失败只保留对应待办。详见[恢复说明](../recovery.md)。
 4. 绑定监听后进入就绪状态。关服时取消在途执行，排空写入，关闭插件与数据库，释放锁。

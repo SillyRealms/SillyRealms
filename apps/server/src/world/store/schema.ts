@@ -1,7 +1,8 @@
 export const schema = `CREATE TABLE worlds (
   id TEXT PRIMARY KEY NOT NULL CHECK(length(id)>0 AND id=trim(id)),
   revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
-  spec_version TEXT NOT NULL,
+  spec_version TEXT NOT NULL CHECK(spec_version='1.0'),
+  source_id TEXT NOT NULL CHECK(length(source_id)>0),
   name TEXT NOT NULL CHECK(length(trim(name))>0),
   publication_json TEXT NOT NULL CHECK(json_valid(publication_json) AND json_type(publication_json)='object'),
   update_source_id TEXT,
@@ -10,7 +11,7 @@ export const schema = `CREATE TABLE worlds (
   cover TEXT,
   characters_json TEXT NOT NULL CHECK(json_valid(characters_json) AND json_type(characters_json)='array'),
   openings_json TEXT NOT NULL CHECK(json_valid(openings_json) AND json_type(openings_json)='array'),
-  lorebook_json TEXT CHECK(lorebook_json IS NULL OR json_valid(lorebook_json)),
+  lorebook_json TEXT CHECK(lorebook_json IS NULL OR (json_valid(lorebook_json) AND json_type(lorebook_json)='array')),
   state_definition_json TEXT CHECK(state_definition_json IS NULL OR json_valid(state_definition_json)),
   ui_json TEXT CHECK(ui_json IS NULL OR (json_valid(ui_json) AND json_type(ui_json)='object')),
   resources_json TEXT CHECK(resources_json IS NULL OR

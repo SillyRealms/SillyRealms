@@ -124,7 +124,7 @@ gh release view "$tag" --repo SillyRealms/SillyRealms --json url,isDraft,isPrere
 
 数据库 application_id 保持 `0x53525633`，只接受 user_version 为 9 且结构匹配的数据库，不执行历史数据迁移。版本或身份不符的库在开库前返回 `DATABASE_IDENTITY`，非空无库目录返回 `FOREIGN_DATA_ROOT`。请保留原件和对应程序。如需另行初始化，请指定独立空数据根。旧程序不能直接读取新库，回退时按[恢复说明](../recovery.md)成对恢复。
 
-插件表使用 `deleted` 记录卸载状态，`source` 仅有 `github`、`local`。World 的安装和会话绑定独立维护，插件表无世界引擎条目或保留 ID。插件包只接受 `specVersion: "0.2"`。世界卡、系统预设、用户预设和包内 Agent Definition 均使用 `specVersion: "1.1"`。不转换旧字段、ID 或历史业务数据。
+插件表使用 `deleted` 记录卸载状态，`source` 仅有 `github`、`local`。World 的安装和会话绑定独立维护，插件表无世界引擎条目或保留 ID。插件包只接受 `specVersion: "0.3"`。世界卡使用 `specVersion: "1.0"`，系统预设、用户预设和包内 Agent Definition 均使用 `specVersion: "1.1"`。不转换旧字段、ID 或历史业务数据。
 
 发行包携带 [GitHub 预装快照](../../distribution/README.md#插件来源)。首次预装无需联网。所有插件首次安装默认关闭，由玩家手动启用并在需要的预设中添加依赖。已卸载的插件不会在重启或升级后自动恢复。
 
@@ -142,13 +142,13 @@ Web 不会自动读取或搬迁原目录 `~/.sillyrealms-next/web`。如需重�
 
 ## 上下文贡献升级
 
-同一次提交构建服务端、Contracts 0.2.0、SDK 0.3.0、插件 SDK 0.2.0、Host 和 Frame，核对[桥协议 11](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
+同一次提交构建服务端、Contracts 0.3.0、SDK 0.3.0、插件 SDK 0.3.0、Host 和 Frame，核对[桥协议 12](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
 
 发布前核对声明 `dynamicContext` 的脚本。临时和持久贡献均包含 key、title、content、retention，说明使用 detail。工具、历史引用、UI 和资源使用 `providerType` 与 `providerId` 确认身份。预设选择由 `useWorld` 和有序 `plugins` 数组决定，`run` 和 `execute` 都要显式传入 `agentId`。
 
 ## 增量迁移
 
-[当前版本清单](../../apps/server/src/main/migrations.ts)的基线和目标均为 V9，步骤为空。新库直接使用各模块完整 schema。重开同版库先检查身份、完整性和外键，再与同版新库核对对象、约束、列、索引、外键和表标志。同版本缺表返回 `DATABASE_INCOMPLETE`，其他布局差异返回 `DATABASE_SCHEMA_MISMATCH`。本次切换没有升级路径，不会创建迁移备份。请按[恢复说明](../recovery.md#数据库迁移失败)保留原有工作区。
+[当前版本清单](../../apps/server/src/main/migrations.ts)的基线和目标均为 V10，步骤为空。新库直接使用各模块完整 schema。重开同版库先检查身份、完整性和外键，再与同版新库核对对象、约束、列、索引、外键和表标志。同版本缺表返回 `DATABASE_INCOMPLETE`，其他布局差异返回 `DATABASE_SCHEMA_MISMATCH`。本次切换没有升级路径，不会创建迁移备份。请按[恢复说明](../recovery.md#数据库迁移失败)保留原有工作区。
 
 通用[迁移执行器](../../apps/server/src/infra/sqlite/migrate.ts)和[执行器测试](../../apps/server/src/infra/sqlite/migrate.test.ts)继续保留，独立验证连续步骤、备份与事务回滚。[应用入口测试](../../tests/database-migrations.test.ts)使用冻结的 V7 夹具及隔离测试库，验证拒绝旧版、未来版本、错误身份和同版结构漂移，核对原文件未改写。
 

@@ -69,7 +69,7 @@ export async function drive({trace,scope,tools,requests,plan,record,notify,diagn
         partial=undefined;
         if(position) {
           advance(position.entryId);
-          notify('MessageCommitted',{entryId:position.entryId,role:'assistant',status});
+          notify('messageCommitted',{entryId:position.entryId,role:'assistant',status});
         }
       }
       emit(message);
@@ -160,7 +160,7 @@ export async function drive({trace,scope,tools,requests,plan,record,notify,diagn
     group.last=position?.entryId??randomUUID();
     if(position?.inserted){
       advance(position.entryId);
-      notify('MessageCommitted',{entryId:position.entryId,role:'toolResult',status:tool.status});
+      notify('messageCommitted',{entryId:position.entryId,role:'toolResult',status:tool.status});
     }
   }
   const unsubscribe=agent.subscribe(event=>{

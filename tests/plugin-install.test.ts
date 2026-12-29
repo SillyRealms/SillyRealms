@@ -272,7 +272,7 @@ it('ignores incompatible releases for damaged installations and checks them with
   await server.close();
   const dir=join(options.dataRoot,'plugins',state.id,state.version);
   await writeFile(join(dir,'manifest.json'),'broken');
-  state.specVersion='0.3';state.version='1.1.0';state.sha='d'.repeat(40);
+  state.specVersion='0.2';state.version='1.1.0';state.sha='d'.repeat(40);
   requests.length=0;
   const next=await service(undefined,undefined,undefined,options);
   const row=async()=>(await next.call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
@@ -280,7 +280,7 @@ it('ignores incompatible releases for damaged installations and checks them with
   expect((await row()).upgrade).toBeUndefined();
   expect(await row()).toMatchObject({source:'github',error:'PLUGIN_LOAD_FAILED',instanceId:null});
   expect(requests).toHaveLength(5);
-  await expect(next.call('/plugins/'+state.id+'/inspect','POST',{})).rejects.toThrow('PLUGIN_INCOMPATIBLE');
+  await expect(next.call('/plugins/'+state.id+'/inspect','POST',{})).rejects.toThrow('PLUGIN_SPEC_UNSUPPORTED');
   expect(requests.some(r=>r.includes('zipball')||r.includes('codeload.github.com'))).toBe(false);
   await next.server.close();
   requests.length=0;

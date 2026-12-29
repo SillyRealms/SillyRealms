@@ -19,7 +19,7 @@ it.each(sizes)('imports current content and exports the current draft at $width 
     });
     return (await result).json();
   }
-  expect(await uploadWorld({...paperWorld(),specVersion:'1.0'})).toMatchObject({errorCode:'WORLD_SPEC_UNSUPPORTED'});
+  expect(await uploadWorld({...paperWorld(),specVersion:'1.1'})).toMatchObject({errorCode:'WORLD_SPEC_UNSUPPORTED'});
   await page.getByText('当前 SR 不支持该世界卡协议。',{exact:true}).first().waitFor();
   expect(await uploadWorld(paperWorld())).toMatchObject({success:true,data:{id:'paper'}});
   await page.locator('[data-world-section=openings]').click();

@@ -78,7 +78,7 @@ export function completionTasks(s:CompletionServices){
     });
     if(sources.length&&!eligible.length)return;
     const {sessionId,threadId,runId,agentId,timestamp}=input;
-    const hook=observeHook(trace,'run.completed',{sessionId,threadId,runId,agentId,timestamp});
+    const hook=observeHook(trace,'runCompleted',{sessionId,threadId,runId,agentId,timestamp});
     Object.freeze(input);
     for(const source of eligible){
       const {child,end}=hook.begin(source.participant);
@@ -88,7 +88,7 @@ export function completionTasks(s:CompletionServices){
           await invoke(s,source,input,through,signal,narrative,child);
           end(signal.aborted);
         }catch(error){
-          if(!signal.aborted)console.error({code:reason(error)==='HOOK_TIMEOUT'?'HOOK_TIMEOUT':'HOOK_FAILED',id:source.id,name:'run.completed'});
+          if(!signal.aborted)console.error({code:reason(error)==='HOOK_TIMEOUT'?'HOOK_TIMEOUT':'HOOK_FAILED',id:source.id,name:'runCompleted'});
           end(signal.aborted,{cause:error});
         }
       });

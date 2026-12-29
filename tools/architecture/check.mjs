@@ -19,6 +19,14 @@ function* sources(dir,root=dir) {
   }
 }
 
+function resolvesModule(expr) {
+  if (!ts.isPropertyAccessExpression(expr) && !ts.isElementAccessExpression(expr)) return false;
+  const object=expr.expression;
+  if (!ts.isMetaProperty(object) || object.keywordToken!==ts.SyntaxKind.ImportKeyword) return false;
+  return ts.isPropertyAccessExpression(expr) ? expr.name.text==='resolve' :
+    ts.isStringLiteralLike(expr.argumentExpression) && expr.argumentExpression.text==='resolve';
+}
+
 function references(file,visit) {
   function scan(node) {
     const emit = (arg,kind) => {
@@ -34,7 +42,7 @@ function references(file,visit) {
       if (node.moduleSpecifier) emit(node.moduleSpecifier, types ? 'type' : 'value');
     } else if (ts.isImportTypeNode(node)) emit(node.argument.literal,'type');
     else if (ts.isExternalModuleReference(node)) emit(node.expression,'value');
-    else if (ts.isCallExpression(node) && (node.expression.kind===ts.SyntaxKind.ImportKeyword ||
+    else if (ts.isCallExpression(node) && (node.expression.kind===ts.SyntaxKind.ImportKeyword || resolvesModule(node.expression) ||
         ts.isIdentifier(node.expression) && node.expression.text==='require')) emit(node.arguments[0],'value');
     else if (ts.isNewExpression(node) && /(^|\.)Worker$/.test(node.expression.getText(file))) {
       const arg=node.arguments?.[0];

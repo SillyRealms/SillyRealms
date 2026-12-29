@@ -13,6 +13,7 @@ SillyRealms（SR）是一个可编程的 Agent 运行时，用于构建由大语
 - [版本发布](https://github.com/SillyRealms/SillyRealms/releases)
 - [问题反馈](https://github.com/SillyRealms/SillyRealms/issues)
 - [参与贡献](CONTRIBUTING.md)
+- [插件开发指南](docs/plugin-development.md)
 
 ## 许可协议
 

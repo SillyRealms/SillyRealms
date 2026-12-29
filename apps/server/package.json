@@ -39,6 +39,10 @@
     "zod": "4.6.7"
   },
   "exports": {
+    "./plugin-authoring": {
+      "types": "./src/platform/plugins/authoring.ts",
+      "default": "./dist/platform/plugins/authoring.js"
+    },
     "./resources": {
       "types": "./src/main/resources.ts",
       "default": "./dist/main/resources.js"

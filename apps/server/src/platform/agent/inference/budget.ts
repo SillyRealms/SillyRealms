@@ -35,7 +35,7 @@ interface BudgetInput {
   definition:AgentDefinition;model:ModelInfo;options:GenerationOptions;prepared:Prepared;
   history:ReturnType<HistoryWindow['effective']>;receipt:Receipt|undefined;
   tools:Declaration[];notify:Notify;requests:Requester;diagnostics:Diagnostic[];
-  commit:(cut:Compaction)=>string|null;onCompact:(event:Steps['PostCompact'])=>void;
+  commit:(cut:Compaction)=>string|null;onCompact:(event:Steps['afterCompaction'])=>void;
 }
 
 export function budget({trace,definition,model,options,prepared,history,receipt,tools,notify,requests,diagnostics,commit,onCompact}:BudgetInput) {
@@ -115,7 +115,7 @@ export function budget({trace,definition,model,options,prepared,history,receipt,
       const compact=trace?.begin('compact');
       compact?.put('input',{trigger,range,estimatedInput,previous,history:groups.slice(0,count)});
       try{
-        notify('PreCompact',{...range,trigger,budget:{estimatedInput,inputLimit:input,fixedTokens}});
+        notify('beforeCompaction',{...range,trigger,budget:{estimatedInput,inputLimit:input,fixedTokens}});
         const reply=await requests.send({phase:'compaction',messages,tools:[],maxOutputTokens,onPartial:()=>{}});
         const summary=textOf(reply.message).trim();
         if(!summary || reply.message.stopReason!=='stop' || reply.message.content.some(b=>b.type==='toolCall')
@@ -124,10 +124,10 @@ export function budget({trace,definition,model,options,prepared,history,receipt,
         groups.splice(0,count);
         tokens-=removed;
         previous=summary;
-        const event:Steps['PostCompact']=entryId===null?{...range,persisted:false,entryId:null}:{...range,persisted:true,entryId};
+        const event:Steps['afterCompaction']=entryId===null?{...range,persisted:false,entryId:null}:{...range,persisted:true,entryId};
         compact?.put('result',{summary,range,entryId,estimatedInput:estimate()});
         compact?.end();
-        notify('PostCompact',event);
+        notify('afterCompaction',event);
         onCompact(event);
       }catch(error){compact?.fail(error,error instanceof Error&&error.message==='RUN_STOPPED');throw error;}
     }

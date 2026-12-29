@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
@@ -91,8 +92,16 @@ async function start() {
 }
 
 async function main() {
+  if(command==='plugin'){
+    const {runPlugin}=await import('../plugin/index.mjs').catch(error=>{
+      if(error.code==='ERR_MODULE_NOT_FOUND')throw Error('插件开发工具尚未就绪，请在 SillyRealms 根目录运行 pnpm install 和 pnpm build。',{cause:error});
+      throw error;
+    });
+    await runPlugin(args.filter(arg=>arg!=='--verbose'&&arg!=='--'));
+    return 0;
+  }
   if (!['build', 'dev', 'start'].includes(command) || args.some(arg => arg !== '--verbose' && arg !== '--')) {
-    throw Error('用法  pnpm <dev | build | start> [--verbose]');
+    throw Error('用法  pnpm <dev | build | start> [--verbose]  或  pnpm sr plugin --help');
   }
   const title = {dev: '本地开发', build: '构建', start: '启动'}[command];
   console.log('\n  ' + icon('✨ ', '') + paint('1;36', 'SillyRealms') + paint(2, '  ·  ' + title) + '\n');

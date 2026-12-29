@@ -8,6 +8,9 @@ export function stateRoutes(api:Hono,access:Access,state:ReturnType<typeof creat
   api.post('/worlds/:id/state/query',async c=>ok(state.query({worldId:id(c)},await json(c))));
   api.post('/worlds/:id/state/update',async c=>ok(state.update({worldId:id(c)},await json(c))));
   for(const op of ['query','update'] as const){
-    api.post('/sessions/:id/world/state/'+op,async c=>ok(state[op](await access.check(c),await json(c))));
+    api.post('/sessions/:id/world/state/'+op,async c=>{
+      const request=await json(c);
+      return ok(state[op](await access.check(c),request));
+    });
   }
 }

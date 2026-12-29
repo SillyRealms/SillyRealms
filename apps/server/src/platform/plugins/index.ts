@@ -126,11 +126,10 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     if(bundle.manifest.id!==id||bundle.manifest.version!==version)throw Error('PLUGIN_ID_MISMATCH');
     return bundle;
   }
-  function commit(row:Row,bundle:Package|undefined,write:boolean,installing=false,expected?:(PresetImpact|undefined)[]) {
+  function commit(row:Row,result:Package|string,write:boolean,installing=false,expected?:(PresetImpact|undefined)[]) {
     closing.signal.throwIfAborted();
-    const item:Loaded={...row,...bundle?{bundle}:{
-      failure:row.source==='github'&&!row.install.github?'GITHUB_PLUGIN_ID_MISMATCH':'PLUGIN_LOAD_FAILED',
-    }};
+    const item:Loaded=typeof result==='string'?{...row,failure:result}:{...row,bundle:result};
+    const {bundle}=item;
     if(row.enabled&&bundle)item.instanceId=randomUUID();
     const attach=item.instanceId&&bundle?host.prepareAttachment(bundle,privateData(db,row.id),item.instanceId):undefined;
     if(write)db.transaction(()=>{
@@ -150,8 +149,11 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       if(row.source==='github'&&!row.install.github)throw Error('GITHUB_PLUGIN_ID_MISMATCH');
       pkg=await available(row.id,row.version);
       if(row.enabled)await host.inspect(pkg,closing.signal);
-    }catch{
-      return commit(row,undefined,write);
+    }catch(error){
+      const code=error instanceof Error?error.message:'';
+      const failure=code==='PLUGIN_SPEC_UNSUPPORTED'||code==='GITHUB_PLUGIN_ID_MISMATCH'||code==='PLUGIN_DECLARATION_MISMATCH'
+        ?code:'PLUGIN_LOAD_FAILED';
+      return commit(row,failure,write);
     }
     commit(row,pkg,write);
   }

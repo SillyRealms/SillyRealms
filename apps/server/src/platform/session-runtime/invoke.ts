@@ -18,6 +18,7 @@ export interface Services {
   pluginStatus?:(id:string)=>'missing'|'disabled'|'failed'|'active';
   world?:{
     provide(args:WorldCall):Promise<import('../agent/capabilities.js').CapabilityProvider>;
+    state?:Record<'query'|'update',(sessionId:string,request:unknown,window:{threadId:string;throughRunId:string|null})=>unknown>;
     binding(sessionId:string):{worldId:string;userCharacterId:string;openingId:string}|null;
     display(sessionId:string):import('@sillyrealms/contracts/session').WorldDisplay|null;
     directory(id:string,styleFailed:()=>void):Promise<import('@sillyrealms/contracts/stage').DirectoryItem|undefined>;
@@ -80,7 +81,7 @@ export function temporaryCalls(s:Services,reg:Registry,taskTarget?:()=>Target) {
       trace?.update({agentName:definition.name,modelId:choice.id});
       const identity=target && {threadId,executionId,sessionId:target.sessionId,agentId:definition.id};
       const history=identity && s.threads.history(identity,{kind:'latest'},signal);
-      const plan=selectExecution(reg,target,definition,'execute',s,initial);
+      const plan=selectExecution(reg,target,definition,'execute',s,threadId,initial);
       try{
         const selected=await bind(plan,target,{threadId,executionId,mode:'execute',signal},req.input,history,history?.runData,initial);
         const model=await s.bindText(choice.id,signal);

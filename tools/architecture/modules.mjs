@@ -1,7 +1,7 @@
 // Targets are public entry points relative to the destination owner.
 export const server = 'apps/server/src/';
 const web='apps/web/src/';
-const webTypes={contracts:['plugin','type:app-update','frame','stage','session-events','type:session','type:deployment','type:agent-ui','type:stream']};
+const webTypes={contracts:['world','plugin','type:app-update','frame','stage','session-events','type:session','type:deployment','type:agent-ui','type:stream']};
 const controls={
   'controls/appearance':['index','reading-style'],
   'controls/management':['ManagementData','data','cover-mosaic','SessionActionDialog'],
@@ -18,7 +18,8 @@ const presentation=[
 const product={...webTypes,ui:presentation,client:['index','world','plugins','agent-definitions','appearance','world-sessions','model-types','agent-editor','request']};
 export const modules = [
   {path:'branding/splash',name:'splash',imports:{}},
-  {path:'tools/cli',name:'cli',imports:{}},
+  {path:'tools/cli',name:'cli',imports:{'plugin-tools':['index']}},
+  {path:'tools/plugin',name:'plugin-tools',imports:{contracts:['plugin-manifest'],plugins:['authoring'],'plugin-sdk':['index']}},
   {path:'tools/release',name:'release',imports:{plugins:['snapshot'],main:['resources']}},
   ...['android','desktop'].flatMap(app=>[
     {path:'apps/'+app+'/scripts',name:app+'-build',imports:{}},
@@ -28,7 +29,7 @@ export const modules = [
   ...Object.keys(controls).map(name=>({path:web+'host/'+name,name,imports:product})),
   ...Object.keys(pages).map(name=>({path:web+'host/'+name,name,imports:{...product,...controls,stage:['index']}})),
   {path:'distribution',name:'distribution',imports:{},testImports:{tests:['fixtures/browser','fixtures/model-credentials','fixtures/plugins/index']}},
-  {path:'packages/sr-sdk/src',name:'sdk',imports:{contracts:['type:frame','type:stage','type:session','type:agent-ui','plugin','session-events','type:stream','type:media','type:assets']}},
+  {path:'packages/sr-sdk/src',name:'sdk',imports:{contracts:['type:world','type:frame','type:stage','type:session','type:agent-ui','plugin','session-events','type:stream','type:media','type:assets']}},
   {path:'apps/web/vite.config.ts',imports:{}},
   {path:web+'ui',name:'ui',imports:{sdk:['markdown'],contracts:['type:frame']}},
   {path:web+'frame',name:'frame',imports:{...webTypes,sdk:['index','runtime'],'ui-compiler':['compiler'],ui:presentation}},
@@ -46,21 +47,21 @@ export const modules = [
   {path:server+'platform/initialization',imports:{}},
   {path:server+'platform/assets',imports:{contracts:['type:assets','plugin'],'infra/files':['type:assets','asset-directory','media-type'],'ui-compiler':['allowed']}},
   {path:server+'platform/media',imports:{models:['type:index'],contracts:['media','session-events'],'infra/files':['type:assets','package-path']}},
-  {path:'packages/sr-plugin-sdk/src',name:'plugin-sdk',imports:{contracts:['type:plugin','type:hooks','type:session','type:stage']}},
+  {path:'packages/sr-plugin-sdk/src',name:'plugin-sdk',imports:{contracts:['type:world','type:plugin','type:hooks','type:session','type:stage']}},
   {path:'packages/sr-ui-compiler/src',name:'ui-compiler',imports:{}},
   {path:server+'infra/script',imports:{}},
   {path:server+'platform/skills',imports:{agent:['type:capabilities'],script:['index']}},
-  {path:server+'platform/plugins',testImports:{'infra/sqlite':['connection'],'infra/files':['scratch']},imports:{script:['index'],contracts:['plugin','stage','type:hooks'],'agent-definitions':['index'],skills:['index'],'infra/sqlite':['type:connection'],
+  {path:server+'platform/plugins',testImports:{'infra/sqlite':['connection'],'infra/files':['scratch']},imports:{script:['index'],contracts:['plugin','plugin-manifest','stage','type:hooks'],'agent-definitions':['index'],skills:['index'],'infra/sqlite':['type:connection'],
     'infra/files':['package-path','asset-directory','zip'],'ui-compiler':['allowed']}},
   {path:server+'platform/plugin-runtime',testImports:{'session-runtime':['hooks'],contracts:['type:observation']},imports:{contracts:['plugin','type:stage','type:session','type:hooks'],plugins:['index'],
     'session-runtime':['type:extension'],agent:['type:capabilities'],script:['index']}},
 
   {path:server+'world/capabilities',name:'world/capabilities',imports:{'world/store':['type:index'],'world/state/schema':['type:definition','run'],
-    agent:['type:capabilities','type:history'],threads:['type:index'],templates:['compiler.d'],contracts:['plugin']}},
+    agent:['type:capabilities','type:history'],threads:['type:index'],templates:['compiler.d'],contracts:['plugin','type:stage']}},
   {path:server+'world/content',name:'world/content',imports:{'world/state/schema':['definition','run'],contracts:['stage'],templates:['compiler.d'],'infra/files':['package-path','asset-directory','zip'],'ui-compiler':['allowed']}},
   {path:server+'world/store',name:'world/store',imports:{'world/state/schema':['type:definition'],'world/content':['type:card'],'infra/sqlite':['type:connection']}},
   {path:server+'world/state/schema',name:'world/state/schema',imports:{}},
-  {path:server+'world/state',name:'world/state',exclude:[server+'world/state/schema'],imports:{'world/state/schema':['definition','run'],'world/store':['type:index'],'world/content':['type:card']}},
+  {path:server+'world/state',name:'world/state',exclude:[server+'world/state/schema'],imports:{contracts:['world'],threads:['type:index'],'world/state/schema':['definition','run'],'world/store':['type:index'],'world/content':['type:card']}},
   {path:server+'world/read',name:'world/read',imports:{contracts:['type:stage','type:session'],'world/store':['type:index'],'world/content':['index','type:card'],'infra/files':['package-path']}},
   {path:server+'world/library',name:'world/library',imports:{'infra/files':['package-path'],'world/store':['type:index'],'world/content':['index','type:card','release-version'],'world/state':['initial']}},
   {path:server+'world/sessions',name:'world/sessions',imports:{contracts:['plugin'],'world/store':['type:index'],'world/content':['type:card','prompt-template'],

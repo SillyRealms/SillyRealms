@@ -33,7 +33,7 @@ it('imports the inn, a temporary command and a plugin header on two origins',asy
   await draft.fill('/probe');await draft.press('Control+Enter');
   await frame.getByText('结果 Okay',{exact:false}).first().waitFor();
   expect(model.requests).toHaveLength(1);
-  expect(model.requests[0]?.payload.tools?.map(t=>t.function.name)).toEqual([expect.stringMatching(/^read_materials__sr_/)]);
+  expect(model.requests[0]?.payload.tools?.map(t=>t.function.name)).toEqual(['read_materials']);
   expect((await call('/sessions/'+sessionId+'/threads/main/runs')).items).toHaveLength(1);
   await draft.fill('准备营业');
   await draft.evaluate(el=>el.setAttribute('data-initial','true'));

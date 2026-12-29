@@ -3,7 +3,7 @@ import {useContext,useMemo,useState,useRef,useLayoutEffect,useSyncExternalStore,
 import type {Json} from '@sillyrealms/contracts/stage';
 import {RevealContext,useLive,useOwner,useRuntime} from './runtime.js';
 import {services,assetService} from './services.js';
-import type {SRUI,SessionCommand,StateTarget,WorldView} from './types.js';
+import type {SRUI,SessionCommand,StateTarget,StateWriteTarget,WriteResult,WorldView} from './types.js';
 
 function useServices(){
   const r=useRuntime(),source=useOwner();
@@ -66,7 +66,14 @@ export function useSRCommand(command:SessionCommand){
 }
 type Result={value:Json|undefined;exists:boolean};
 const empty:Result={value:undefined,exists:false};
-export function useSRState(path:string,{scope}:StateTarget){
+type StateResult=Result & {loading:boolean;error:Error|null;refresh():Promise<void>};
+export function useSRState(path:string,target:StateWriteTarget):StateResult & {set(value:Json):Promise<WriteResult>};
+export function useSRState(path:string,target:StateTarget):StateResult;
+export function useSRState(path:string,input:StateTarget){
+  const {scope}=input;
+  const threadId=input.scope==='run'?input.threadId??'main':undefined;
+  const runId=input.scope==='run'?input.runId:undefined;
+  const target=useMemo<StateTarget>(()=>scope==='run'?{scope,threadId,...runId!==undefined&&{runId}}:{scope},[scope,threadId,runId]);
   const {state,events}=useSRSession();
   const [row,show]=useState<Result>(empty),[loading,busy]=useState(true),[error,fail]=useState<Error|null>(null);
   const pending=useRef<AbortController|null>(null);
@@ -75,20 +82,28 @@ export function useSRState(path:string,{scope}:StateTarget){
     const ctrl=pending.current=new AbortController();
     busy(true);fail(null);
     try{
-      const [field]=await state.query({scope},[path],{signal:ctrl.signal});
+      const [field]=await state.query(target,[path],{signal:ctrl.signal});
       if(!ctrl.signal.aborted)show({value:field?.value,exists:field?.value!==undefined});
-    }catch(e){if(!ctrl.signal.aborted)fail(e as Error);}
+    }catch(e){if(!ctrl.signal.aborted){show(empty);fail(e as Error);}}
     finally{if(!ctrl.signal.aborted){pending.current=null;busy(false);}}
-  },[state,path,scope]);
+  },[state,path,target]);
   useLayoutEffect(()=>{
     show(empty);
     void refresh();
     const related=(a:string,b:string)=>a===b||a.startsWith(b+'.')||a.startsWith(b+'[');
-    const off=events.subscribe(['state.changed'],({data})=>{
+    const off=events.subscribe(['state.changed','run.created','run.deleted','run.completed','run.stopped'],event=>{
+      if(event.event!=='state.changed'){
+        if(scope==='run'&&event.data.threadId===threadId&&(!runId||event.event==='run.deleted'))void refresh();
+        return;
+      }
+      const {data}=event;
+      if(data.scope==='run'&&data.threadId!==threadId)return;
       if(data.scope===scope&&(related(path,data.path)||related(data.path,path)))void refresh();
     });
     return ()=>{pending.current?.abort();pending.current=null;off();};
-  },[events,path,scope,refresh]);
-  async function set(value:Json){return (await state.update({scope},[{path,value}]))[0]!;}
-  return {...row,loading,error,refresh,set};
+  },[events,path,scope,threadId,runId,refresh]);
+  const result={...row,loading,error,refresh};
+  if(target.scope==='run'&&target.runId===undefined)return result;
+  const write:StateWriteTarget=target.scope==='run'?{...target,runId:target.runId!}:target;
+  return {...result,async set(value:Json){return (await state.update(write,[{path,value}]))[0]!;}};
 }

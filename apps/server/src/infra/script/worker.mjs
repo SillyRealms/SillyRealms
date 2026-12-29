@@ -32,6 +32,8 @@ emit('fail',fail);
 const bootstrap=`((rpc,finish,exception,fail)=>{
   delete globalThis.rpc; delete globalThis.finish; delete globalThis.exception; delete globalThis.fail;
   const parse=JSON.parse, stringify=JSON.stringify;
+  const ownKeys=Reflect.ownKeys, descriptorOf=Object.getOwnPropertyDescriptor, hasOwn=Object.hasOwn;
+  const prototypeOf=Object.getPrototypeOf, plain=Object.prototype, isArray=Array.isArray;
   const slice=Function.prototype.call.bind(String.prototype.slice);
   function report(error,limits){
     // Never serialize the thrown object or run its toJSON method.
@@ -72,17 +74,17 @@ const bootstrap=`((rpc,finish,exception,fail)=>{
   }
   // Avoid getters or toJSON hiding a non-JSON value at the worker boundary.
   function property(x,key){
-    const descriptor=Object.getOwnPropertyDescriptor(x,key);
-    if(typeof key!=='string'||!descriptor?.enumerable||!('value' in descriptor))throw Error();
+    const descriptor=descriptorOf(x,key);
+    if(typeof key!=='string'||!descriptor?.enumerable||!hasOwn(descriptor,'value'))throw Error();
     return descriptor.value;
   }
   function validateVariables(x,seen=new Set()){
     if(x===null||typeof x!=='object')return jsonValue('',x);
     if(seen.has(x))throw Error();
     seen.add(x);
-    const array=Array.isArray(x);
-    if(!array&&![Object.prototype,null].includes(Object.getPrototypeOf(x)))throw Error();
-    const keys=Reflect.ownKeys(x);
+    const array=isArray(x);
+    if(!array&&!record(x))throw Error();
+    const keys=ownKeys(x);
     if(array&&keys.length!==x.length+1)throw Error();
     for(const key of keys){
       if(array&&key==='length')continue;
@@ -91,25 +93,22 @@ const bootstrap=`((rpc,finish,exception,fail)=>{
     }
     seen.delete(x);
   }
-  function methods(x){
-    return Reflect.ownKeys(x).map(key=>{
-      if(typeof property(x,key)!=='function')throw Error();
-      return key;
-    });
+  function record(x){
+    if(!x||typeof x!=='object'||isArray(x))return false;
+    const prototype=prototypeOf(x);
+    return prototype===plain||prototype===null;
   }
-  function inspect(entry){
-    if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error();
-    const declared={};
-    for(const key of Reflect.ownKeys(entry)){
-      if(!['variables','dynamicContext','tools','hooks'].includes(key))throw Error();
-      const value=property(entry,key);
-      if(key==='tools'||key==='hooks'){
-        if(!value||typeof value!=='object'||Array.isArray(value)||!Object.keys(value).length)throw Error();
-        declared[key]=methods(value);
-      }else{
-        if(typeof value!=='function')throw Error();
-        declared[key]=true;
-      }
+  // Only names and callable flags cross the boundary. Never invoke exports or accessors.
+  function inspect(entry,group=false){
+    if(!record(entry))return null;
+    const declared={__proto__:null};
+    const keys=ownKeys(entry);
+    for(let i=0;i<keys.length;i++){
+      const key=keys[i];
+      if(typeof key!=='string')return null;
+      const descriptor=descriptorOf(entry,key);
+      const value=descriptor?.enumerable&&hasOwn(descriptor,'value')?descriptor.value:undefined;
+      declared[key]=!group&&(key==='tools'||key==='hooks')?inspect(value,true):typeof value==='function';
     }
     return declared;
   }
@@ -119,13 +118,13 @@ const bootstrap=`((rpc,finish,exception,fail)=>{
     const ctx={...context,signal:{aborted:false,throwIfAborted(){}}};
     for(const name of methods){
       const [group,operation]=name.split('.');
-      (ctx[group]??={})[operation]=port(name,strictPortArgs);
+      const invoke=port(name,strictPortArgs);
+      (ctx[group]??={})[operation]=group!=='state'?invoke:operation==='query'?
+        (target,paths)=>invoke(paths===undefined?{target}:{target,paths}):
+        (target,updates)=>invoke({target,updates});
     }
     let handler=entry;
-    for(const key of path){
-      if(!Object.hasOwn(handler,key))throw Error();
-      handler=handler[key];
-    }
+    for(const key of path)handler=property(handler,key);
     let value;
     try {value=await handler(...freeze(args),freeze(ctx));}
     catch(error){return errorLimits?report(error,errorLimits):fail();}
@@ -133,7 +132,15 @@ const bootstrap=`((rpc,finish,exception,fail)=>{
     if(path[0]==='variables')validateVariables(value);
     finish(stringify(path[0]==='hooks'?null:value??null));
   }
-  return (entry,json)=>{
+  return (entry,json,setupFailed)=>{
+    if(setupFailed){
+      // Do not dump a guest exception, read its stack or invoke a message getter.
+      if(!entry||typeof entry!=='object')return fail();
+      const descriptor=descriptorOf(entry,'message');
+      const message=descriptor&&hasOwn(descriptor,'value')?descriptor.value:undefined;
+      if(typeof message!=='string'||message.length>512)return fail();
+      return exception(stringify({__proto__:null,name:'SetupError',message}));
+    }
     if(entry!==null)return void start(entry,json).catch(()=>fail());
     const {id,ok,value}=parse(json);
     const pair=pending.get(id);pending.delete(id);
@@ -157,7 +164,14 @@ function step(entry,json){
 }
 parentPort.on('message',json=>step(vm.null,json));
 try {
-  const entry=vm.unwrapResult(vm.evalCode('"use strict";(\n'+workerData.source+'\n)','entry.js'));
-  step(entry,workerData.input);
-  entry.dispose();
+  const result=vm.evalCode('"use strict";(\n'+workerData.source+'\n)','entry.js');
+  if(result.error){
+    try{
+      if(JSON.parse(workerData.input).path.length)fail();
+      else vm.unwrapResult(vm.callFunction(dispatch,vm.undefined,result.error,vm.undefined,vm.true)).dispose();
+    }finally{result.error.dispose();}
+  }else{
+    step(result.value,workerData.input);
+    result.value.dispose();
+  }
 }catch{fail();}

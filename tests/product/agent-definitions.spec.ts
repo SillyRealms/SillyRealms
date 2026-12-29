@@ -8,7 +8,8 @@ it.each([[1280,'warm-white'],[375,'neutral-gray'],[355,'neutral-gray']] as const
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const route='/agent-definitions/items/narrative';
   for(const name of ['a','b','off']){
-    await installZip(call,await pack({...manifest,id:'demo/'+name,name:name==='a'?'天气预报':name==='b'?'酒馆记忆':'长名称'.repeat(25),agents:undefined}));
+    const skills=name==='b'?{'skills/sample/SKILL.md':'---\ndescription: Sample skill\n---\nSample body'}:undefined;
+    await installZip(call,await pack({...manifest,id:'demo/'+name,name:name==='a'?'天气预报':name==='b'?'酒馆记忆':'长名称'.repeat(25),agents:undefined},undefined,skills));
   }
   await call('/plugins/demo/off/enabled','PATCH',{enabled:false});
   await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
@@ -26,6 +27,23 @@ it.each([[1280,'warm-white'],[375,'neutral-gray'],[355,'neutral-gray']] as const
   expect(await row('a').count()).toBe(0);
   await add.click();
   await dialog.waitFor();
+  const help=dialog.getByRole('button',{name:'插件在预设中的作用'});
+  const heading=dialog.getByRole('heading',{name:'添加插件',exact:true});
+  const titleBox=(await heading.boundingBox())!,helpBox=(await help.boundingBox())!;
+  expect(helpBox.x).toBeGreaterThanOrEqual(titleBox.x+titleBox.width);
+  expect(Math.abs(helpBox.y+helpBox.height/2-titleBox.y-titleBox.height/2)).toBeLessThan(2);
+  expect(await row('a').locator('[data-kind]').allTextContents()).toEqual(['模板变量','动态上下文','工具']);
+  expect(await row('b').locator('[data-kind]').allTextContents()).toEqual(['模板变量','动态上下文','工具','技能']);
+  await help.click();
+  const tip=dialog.getByRole('tooltip');
+  await tip.waitFor();
+  expect(await tip.innerText()).toContain('模板变量、动态上下文、工具和技能');
+  expect(await tip.innerText()).toContain('即使不添加，已启用的插件也能响应事件（Hook）、显示界面和主动发起调用');
+  expect(await tip.evaluate(el=>el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  if(process.env.SR_PRESET_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_PRESET_SHOTS+'/help-'+width+'.png'});
+  await page.keyboard.press('Escape');
+  await tip.waitFor({state:'hidden'});
+  expect(await dialog.isVisible()).toBe(true);
   const check=(id:string)=>row(id).getByRole('checkbox');
   expect(await check('off').isDisabled()).toBe(true);
   expect(await row('off').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);

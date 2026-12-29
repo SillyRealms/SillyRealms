@@ -10,7 +10,9 @@ it('assigns stable portable names without inspecting other bindings',()=>{
   const encode=({provider,name}:{provider:string;name:string})=>modelName({providerType:provider==='inn'?'world':'plugin',providerId:provider,name});
   const names=refs.map(encode);
   expect(names.slice(0,2)).toEqual(['search_alice_memory','search_bob_wiki']);
-  expect(names[7]).toMatch(/^read_materials__sr_/);
+  expect(names[7]).toBe('read_materials');
+  expect(modelName({providerType:'world',providerId:'another-world',name:'read_materials'})).toBe('read_materials');
+  expect(modelName({providerType:'plugin',providerId:'demo/guide',name:'read_materials'})).toBe('read_materials_demo_guide');
   expect(new Set(names).size).toBe(refs.length);
   for(const name of names)expect(name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
   expect(refs.reverse().map(encode)).toEqual(names.reverse());

@@ -18,15 +18,16 @@ export interface PluginHistory {
 }
 export type ContextContribution=Readonly<{key:string;title:string;detail?:string;content:string;retention:'temporary'|'history';dedup?:boolean}>;
 type ReadData=Pick<PluginDataAPI,'get'|'list'>;
-type BaseCtx=Readonly<{sessionId:string;runtimeConfig:AgentConfig;world:Readonly<{worldId:string;userCharacterId:string;openingId:string}>|null;signal:ScriptSignal;history?:PluginHistory;pluginData:ReadData}>;
+import type {StateAPI,StateReader,BoundWorld} from '@sillyrealms/contracts/world';
+type BaseCtx=Readonly<{sessionId:string;runtimeConfig:AgentConfig;world:BoundWorld|null;signal:ScriptSignal;history?:PluginHistory;pluginData:ReadData}>;
 export type {RunDataRow,PluginDataAPI};
 export type {RunUsage,RunDataAPI,RunDataReader,RunCompletedInput,RunCompletedContext,RunDeletedInput,RunDeletedContext} from '@sillyrealms/contracts/hooks';
 import type {RunDataAPI,RunDataReader} from '@sillyrealms/contracts/hooks';
 export type VariablesCtx=BaseCtx & (
-  | Readonly<{mode:'run';runData:RunDataAPI}> | Readonly<{mode:'execute';runData:RunDataReader}>);
+  | Readonly<{mode:'run';state:StateAPI;runData:RunDataAPI}> | Readonly<{mode:'execute';state:StateReader;runData:RunDataReader}>);
 export type DynamicContextCtx=VariablesCtx;
 export type ToolCtx=Omit<BaseCtx,'pluginData'> & (
-  | Readonly<{mode:'run';pluginData:PluginDataAPI}> | Readonly<{mode:'execute';pluginData:ReadData}>);
+  | Readonly<{mode:'run';state:StateAPI;pluginData:PluginDataAPI}> | Readonly<{mode:'execute';state:StateReader;pluginData:ReadData}>);
 export type ToolResult=Readonly<{text:string;data?:JsonObject;summary?:string;references?:readonly {refId:string}[]}>;
 type Result<T>=T|Promise<T>;
 export type PluginTool=(args:JsonObject,scope:ScriptScope,ctx:ToolCtx)=>Result<ToolResult>;

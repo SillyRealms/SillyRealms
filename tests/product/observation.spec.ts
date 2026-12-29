@@ -22,7 +22,7 @@ it.each([
   await page.locator('#session-observe').click();
   const record=page.locator('#session-panel article').first();
   await record.getByRole('button').first().click();
-  expect(await record.getByRole('button',{name:/run\.completed/}).count()).toBe(0);
+  expect(await record.getByRole('button',{name:/runCompleted/}).count()).toBe(0);
   expect(await record.innerText()).not.toContain('sillyrealms/world');
   expect(errors).toEqual([]);
 },20000);
@@ -61,9 +61,9 @@ it('shows partial failure and loads the failed plugin exception only on demand',
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   const runs='/sessions/'+sessionId+'/threads/main/runs';
   for(const [name,body] of [['Broken',"throw Error('目标不存在 token=private-hook-value')"],['Peer','return {deny:true}']] as const){
-    const meta={specVersion:"0.2",id:'test/'+name.toLowerCase(),name,version:'1.0.0',
-      runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['Stop']}};
-    await installZip(call,await pack(meta,'({hooks:{async Stop(){'+body+'}}})'));
+    const meta={specVersion:"0.3",id:'test/'+name.toLowerCase(),name,version:'1.0.0',
+      runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runSettled']}};
+    await installZip(call,await pack(meta,'({hooks:{async runSettled(){'+body+'}}})'));
   }
   expect((await call(runs,'POST',{agentId:'narrative',input:'test'},{'X-SR-Trace':'1'})).status).toBe('completed');
   await page.goto(webOrigin);
@@ -98,7 +98,7 @@ it('shows partial failure and loads the failed plugin exception only on demand',
     if(width===1360)await gate.click();
     const panel=page.locator('#session-panel');
     await panel.locator('article').getByRole('button').first().click();
-    await panel.getByRole('button',{name:/Stop.*部分失败/}).click();
+    await panel.getByRole('button',{name:/runSettled.*部分失败/}).click();
     await panel.locator('summary').filter({hasText:/Peer.*完成/}).waitFor();
     const handler=panel.locator('summary').filter({hasText:/Broken.*失败/});
     await handler.click();
@@ -148,8 +148,8 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width:1360,height:860});
   await installZip(call,await commandPack());
-  await installZip(call,await pack({specVersion:'0.2',id:'demo/watch',version:'1.0.0',name:'Watch',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['PreModelRequest']}},'({hooks:{PreModelRequest(){}}})'));
+  await installZip(call,await pack({specVersion:'0.3',id:'demo/watch',version:'1.0.0',name:'Watch',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['beforeModelRequest']}},'({hooks:{beforeModelRequest(){}}})'));
 
   await call('/api-model-configs','POST',textConfig);
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
@@ -208,7 +208,7 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   await rows.first().getByRole('button').first().click();
   await panel.getByText('上下文组装').waitFor();
   expect(await panel.getByText(/支持的 Hook/).count()).toBe(0);
-  await panel.getByRole('button',{name:/PreModelRequest/}).click();
+  await panel.getByRole('button',{name:/beforeModelRequest/}).click();
   await panel.getByText('查看 Hook 输入').waitFor();
   expect(bodies()).toHaveLength(0);
   if(process.env.SR_TRACE_SHOTS)await page.waitForTimeout(400);
@@ -343,13 +343,13 @@ async function observePlugin(answers:Parameters<typeof browser>[0]){
   return {page,panel,runId,requests,errors};
 }
 
-it('keeps run.completed handlers read-only and shows the model request in the plugin tab',async()=>{
+it('keeps runCompleted handlers read-only and shows the model request in the plugin tab',async()=>{
   const {page,panel,runId,requests,errors}=await observePlugin(['ok','cached']);
   const record=panel.locator('article');
   const header=record.getByRole('button').first();
   await header.click();
   expect(await header.innerText()).toContain('12 tokens · 缓存命中率 0%');
-  const hook=record.getByRole('button',{name:/run\.completed/});
+  const hook=record.getByRole('button',{name:/runCompleted/});
   await hook.click();
   const handler=record.getByText('Quest(demo/quest)',{exact:true});
   await handler.waitFor();

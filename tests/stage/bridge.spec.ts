@@ -57,7 +57,7 @@ it('isolates a thrown slot and retries only the failed instance',async()=>{
   const {session,sessionId}=await setup();
   const ui={components:[{id:'Broken',path:'components/Scene.tsx'},{id:'Widget',path:'components/Widget.tsx'}],
     slots:['Broken','Widget'].map(component=>({id:component,name:component,slot:'header',component}))};
-  await installZip(call,await pack({specVersion:"0.2",name:'Atlas',id:manifest.id,version:manifest.version,ui},'',{
+  await installZip(call,await pack({specVersion:"0.3",name:'Atlas',id:manifest.id,version:manifest.version,ui},'',{
     'components/Scene.tsx':"export default function Bad(){throw Error('Slot');}",
     'components/Widget.tsx':"export default ()=> <b>Healthy</b>"}));
   await enter(sessionId);

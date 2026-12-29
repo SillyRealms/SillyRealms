@@ -11,7 +11,7 @@ function edition(name:string) {
     ui:{slots:[{id:'scene',slot:'header',name:'Scene',component:'Scene'}],components:[{id:'Scene',path:'sr-asset://components/Scene.tsx'}]},
     characters:[{...world.data.characters[0],name,prompt:'body '+name},
       {id:'peer',name:'Peer',prompt:'second'}],
-    lorebook:{entries:[{id:'lore',title:'Title',prompt:name+' keyword',load:{mode:'onMention',keywords:['visit']}}]},
+    lorebook:[{id:'lore',title:'Title',prompt:name+' keyword',load:{mode:'onMention',keywords:['visit']}}],
   });
   zip.addBuffer(Buffer.from(JSON.stringify(world)),'world.json');
   zip.addBuffer(Buffer.from('export default ()=> <p>'+name+'</p>'),'components/Scene.tsx');

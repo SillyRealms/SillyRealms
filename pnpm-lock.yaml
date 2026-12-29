@@ -14,6 +14,9 @@ importers:
       '@sillyrealms/contracts':
         specifier: workspace:*
         version: link:packages/contracts
+      '@sillyrealms/plugin-sdk':
+        specifier: workspace:*
+        version: link:packages/sr-plugin-sdk
       '@sillyrealms/server':
         specifier: workspace:*
         version: link:apps/server

@@ -34,8 +34,8 @@ it('traces actual requests, commits and hook owners without leaking to a differe
   const timeline=await call(run+'?limit=100');
   expect(timeline.execution.usage).toEqual(result.usage);
   expect(timeline.supported).toHaveLength(12);
-  expect(timeline.supported).toContain('run.completed');
-  expect(timeline.triggered).not.toContain('Interrupt');
+  expect(timeline.supported).toContain('runCompleted');
+  expect(timeline.triggered).not.toContain('runInterruptRequested');
   expect(JSON.stringify(timeline)).not.toContain('hello');
   const nodes=timeline.items;
   expect(nodes.filter((n:{kind:string;meta:{name:string;phase:string}})=>n.kind==='model').map((n:{kind:string;meta:{name:string;phase:string}})=>n.meta.phase)).toEqual(['initial','continuation']);
@@ -48,7 +48,7 @@ it('traces actual requests, commits and hook owners without leaking to a differe
   expect(raw.content).not.toContain('sensitive-value');
   const response=await call(detail+'/payload?part=response');
   expect(response.content).toContain('tool_calls');
-  const hook=run+'/nodes/'+nodes.find((n:{kind:string;meta:{name:string;phase:string}})=>n.meta.name==='Stop').nodeId;
+  const hook=run+'/nodes/'+nodes.find((n:{kind:string;meta:{name:string;phase:string}})=>n.meta.name==='runSettled').nodeId;
   const stop=await call(hook);
   expect(stop.children[0]).toMatchObject({status:'completed',meta:{participant:{providerType:'plugin',providerId:'demo/test',version:'1.0.0',name:'Demo'}}});
   expect(JSON.parse((await call(hook+'/payload?part=input')).content).runId).toBe(result.runId);
@@ -94,7 +94,7 @@ it('separates a temporary summary request from the initial request and returns o
   expect(items).toHaveLength(1);
   const path=base+'/'+items[0].executionId;
   const timeline=await call(path);
-  expect(timeline.triggered).toContain('PreCompact');
+  expect(timeline.triggered).toContain('beforeCompaction');
   const compact=timeline.items.find((node:{kind:string})=>node.kind==='compact');
   const cut=await call(path+'/nodes/'+compact.nodeId+'/payload?part=result');
   expect(JSON.parse(cut.content).entryId).toBeNull();
@@ -104,7 +104,7 @@ it('separates a temporary summary request from the initial request and returns o
   expect(items[0].usage.totalTokens).toBe(phases.length*12);
 });
 
-it('retains Interrupt and Stop after the initiating connection leaves, then deletes the runtime directory',async()=>{
+it('retains runInterruptRequested and runSettled after the initiating connection leaves, then deletes the runtime directory',async()=>{
   const mock=await modelServer('hold');
   const {setup,request,call,options,server}=await service(mock.url);
   const {session,runs}=await setup(),base=session+'/traces';
@@ -115,8 +115,8 @@ it('retains Interrupt and Stop after the initiating connection leaves, then dele
   await call(runs+'/'+runId+'/stop','POST',{});
   await expect.poll(async()=>(await call(base+'/'+runId)).execution.status).toBe('cancelled');
   const {triggered}=await call(base+'/'+runId);
-  expect(triggered).toContain('Interrupt');
-  expect(triggered).toContain('Stop');
+  expect(triggered).toContain('runInterruptRequested');
+  expect(triggered).toContain('runSettled');
   mock.release();
   const directory=join(options.dataRoot,'.runtime','observation');
   expect(await readdir(directory)).toHaveLength(1);
@@ -145,7 +145,7 @@ it('isolates host policy failures, a failed hook and a broken observation store 
   expect(status).toBe('completed');
   const path=base+'/'+runId;
   await expect.poll(async()=>(await call(base)).items[0]?.pendingNodes).toBe(0);
-  const stop=(await call(path)).items.find((n:{meta:{name:string}})=>n.meta.name==='Stop');
+  const stop=(await call(path)).items.find((n:{meta:{name:string}})=>n.meta.name==='runSettled');
   expect(stop.status).toBe('failed');
   const child=(await call(path+'/nodes/'+stop.nodeId)).children[0];
   expect(child.status).toBe('failed');

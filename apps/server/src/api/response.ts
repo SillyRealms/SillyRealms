@@ -13,7 +13,16 @@ export function failure(error:unknown) {
   const field=error instanceof Error&&'packageField' in error?error.packageField:
     code==='INVALID_WORLD_CARD'&&error instanceof Error&&'path' in error&&typeof error.path==='string'?'world.json'+error.path.slice(1):null;
   const location=code==='TEMPLATE_VARIABLE_MISSING'&&error instanceof Error&&'location' in error?error.location:null;
-  const errorMessage=Array.isArray(location)?[code,...location].filter(Boolean).map(v=>String(v).replace(/[\r\n]/g,' ').slice(0,256)).join(' · '):typeof field==='string'&&/^[\w.[\]/-]{1,300}$/.test(field)?code+' · '+field:code;
+  const parts=[code];
+  if(Array.isArray(location))parts.push(...location.filter(Boolean).map(v=>String(v).replace(/[\r\n]/g,' ').slice(0,256)));
+  else if(typeof field==='string'&&/^[\w.[\]/-]{1,300}$/.test(field)){
+    parts.push(field);
+    if((code==='PLUGIN_DECLARATION_MISMATCH'||code==='UNDECLARED_VARIABLE')&&error instanceof Error
+      &&'exportName' in error&&typeof error.exportName==='string'&&/^[\w.-]{1,200}$/.test(error.exportName)
+      &&'reason' in error&&typeof error.reason==='string'&&['missing','duplicate','undeclared','notFunction','invalid'].includes(error.reason))
+      parts.push(error.exportName,error.reason);
+  }
+  const errorMessage=parts.join(' · ');
   return {status,body:{success:false,errorCode:code,errorMessage,data:null} satisfies Envelope<never>};
 }
 export function reject(error:unknown){

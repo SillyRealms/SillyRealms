@@ -6,7 +6,7 @@ it('routes two equal tool names in definition order, with independent variables 
   const {plugins,definition,script,requests,open,notices,calls}=await mounted();
   for(const id of ['test/a','test/b']){
     await installAndEnable(plugins,await pack({
-      id,specVersion:'0.2',version:'1.0.0',name:id,
+      id,specVersion:'0.3',version:'1.0.0',name:id,
       runtime:{entry:'quickjs',path:'runtime/main.js',variables:['name'],dynamicContext:true,
         tools:[{name:'search',title:'Search',description:'Lookup'}]},
     },`({

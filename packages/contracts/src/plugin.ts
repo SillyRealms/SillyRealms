@@ -1,10 +1,7 @@
 import {z} from 'zod';
-import type {Json,ComponentDeclaration,SlotDeclaration,MessageRule} from './stage.js';
-import type {HookInputs} from './hooks.js';
-export const hookNames=['UserPromptSubmit','RunAccepted','MessageCommitted','PreCompact','PostCompact',
-  'PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','Interrupt','Stop','run.completed','run.deleted'] as const satisfies readonly (keyof HookInputs)[];
-export type HookName=keyof HookInputs;
-export const pluginSpec="0.2";
+import type {Json} from './stage.js';
+export {hookNames,stepHookNames,type HookName} from './hooks.js';
+export const pluginSpec='0.3';
 export type PluginSource='github'|'local';
 export type PluginTranslations=Partial<Record<'zh-CN'|'en'|'ja',{
   name?:string|undefined;
@@ -42,15 +39,7 @@ export function isUsedTool(v:unknown):v is UsedTool{
 }
 export function providerKey(ref:ProviderRef){return JSON.stringify([ref.providerType,ref.providerId]);}
 export function sameProvider(a:ProviderRef,b:ProviderRef){return a.providerType===b.providerType&&a.providerId===b.providerId;}
-export type ToolDeclaration={name:string;title:string;description:string;arguments?:Record<string,'string'|'number'|'boolean'>};
-export type PluginManifest={
-  specVersion:typeof pluginSpec;id:string;name:string;version:string;
-  author?:string;description?:string;license?:string;icon?:string;homepage?:string;minHostVersion?:string;
-  locales?:Partial<Record<'zh-CN'|'en'|'ja',string>>;
-  ui?:{components?:ComponentDeclaration[];slots?:SlotDeclaration[];messageRules?:MessageRule[]};
-  settings?:string;agents?:{id:string;path:string;install?:boolean}[];
-  runtime?:{entry:'quickjs';path:string;variables?:string[];dynamicContext?:true;tools?:ToolDeclaration[];hooks?:(keyof HookInputs)[]};
-};
+export type {PluginManifest,ToolDeclaration} from './plugin-manifest.js';
 export type Group={scope:string;scopeId:string};
 export type Address=Group & {key:string};
 export type Match={id:string;version:number};

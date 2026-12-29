@@ -88,19 +88,19 @@ it('keeps state out of prompts unless requested, reads the last actual value and
   expect(JSON.stringify(requests[0]!.messages)).not.toContain('可支配');
   expect(definitions).not.toHaveBeenCalled();
   expect(thread.runData(t,first.runId,'world').get('state')).toBeNull();
-  definition.instructions=[{id:'main',content:'saved=<%- JSON.stringify(world.state.run) %>'}];
+  definition.instructions=[{id:'main',content:'saved=<%- JSON.stringify(state.run) %>'}];
   await run();
-  expect(system(requests[1]!)).toContain('"value":0');
-  expect(system(requests[1]!)).toContain('Player可支配');
+  expect(system(requests[1]!)).toContain('"money":0');
+  expect(system(requests[1]!)).not.toContain('可支配');
   expect(system(requests[1]!)).not.toContain('"min"');
   thread.runData(t,first.runId,'world').set('state',{values:{...overrides,money:78}},0);
   await run();
-  expect(system(requests[2]!)).toContain('"value":78');
+  expect(system(requests[2]!)).toContain('"money":78');
   expect(thread.history(t,{kind:'through',entryId:tip.entryId}).runData('world').page({key:'state',limit:1}).items[0]?.value)
     .toEqual({values:overrides});
   runtime.createThread(sessionId,'side');
   await rt.execute({agentId:'narrative',threadId:'side',input:'hello'});
-  expect(system(requests[3]!)).toContain('Player可支配');
+  expect(system(requests[3]!)).toContain('saved={}');
   expect(system(requests[3]!)).not.toContain('"value":');
   expect(requests.map(q=>q.phase)).toEqual(['initial','initial','initial','initial']);
   expect(definitions).toHaveBeenCalledTimes(3);
@@ -115,7 +115,7 @@ it('fails before admission on a corrupt latest row and never falls back to a pre
   const run=()=>rt.run({agentId:'narrative',input:'go',threadId:'main'},accepted);
   const first=await run();
   thread.runData(t,first.runId,'world').set('state',{values:{money:0}},0);
-  definition.instructions=[{id:'main',content:'<%- world.state.run %>'}];
+  definition.instructions=[{id:'main',content:'<%- state.run %>'}];
   const before=thread.tip(t);
   await expect(run()).rejects.toThrow('STATE_SCHEMA_MISMATCH');
   expect(thread.tip(t)).toEqual(before);
@@ -156,7 +156,7 @@ it('reads sparse state by run sequence across compaction, late writes, failed tu
     await runtime.getSessionRuntime(sessionId).execute({agentId:'narrative',input:'read',threadId:'main'});
     return system(requests.at(-1)!);
   };
-  definition.instructions=[{id:'main',content:"balance=<%- world.state.run.find(f => f.id === 'money').value %>"}];
+  definition.instructions=[{id:'main',content:"balance=<%- state.run.money %>"}];
   const first=await run('long story '.repeat(900));
   const old=thread.runData(t,first.runId,'world');
   old.set('state',{values:{...overrides,money:21}},0);
@@ -185,10 +185,10 @@ it('reads sparse state by run sequence across compaction, late writes, failed tu
 it('shares one run projection across instruction, character and lore, skipping previously injected bodies',async()=>{
   const {library,saves,store,runtime,definition,requests}=await setup();
   const c=source();
-  const amount="<%- world.state.run.find(field => field.id === 'money').value %>";
+  const amount="<%- state.run.money %>";
   const load={mode:'onMention',keywords:['market']};
   Object.assign(c.data.characters[1]!,{prompt:'character '+amount,load});
-  Object.assign(c.data,{lorebook:{entries:[{id:'lore',prompt:'lore '+amount,load}]}});
+  Object.assign(c.data,{lorebook:[{id:'lore',prompt:'lore '+amount,load}]});
   await library.import(json(c));
   const rt=runtime.getSessionRuntime(saves.create(poor).sessionId);
   const fields=vi.spyOn(store.projection,'definitions');
@@ -202,7 +202,7 @@ it('shares one run projection across instruction, character and lore, skipping p
     '<material kind="character" id="other">\n【角色 · Other】\ncharacter 0\n</material>',
   ]);
   fields.mockClear();
-  definition.instructions=[{id:'session',content:'<%- world.state.session.length %>'}];
+  definition.instructions=[{id:'session',content:'<%- Object.keys(state.session).length %>'}];
   expect((await run()).status).toBe('completed');
-  expect(fields).toHaveBeenCalledExactlyOnceWith('demo','session');
+  expect(fields).not.toHaveBeenCalled();
 });

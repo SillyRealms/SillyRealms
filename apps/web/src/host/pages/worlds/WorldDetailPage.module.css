@@ -41,12 +41,13 @@
  .mobileRole .portrait{width:var(--space-6);height:var(--space-6)}
 }
 @container world-content (max-width:480px){
- .openingToolbar{gap:var(--space-2)}
- .openingRole>.roleLabel{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .openingToolbar{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+ .openingToolbar>:first-child{flex:1 1 128px;min-width:0}
+ .openingRole{container:opening-role / inline-size}
  .mobileRole{max-width:100%}
- .openingActions{gap:var(--space-1)}
+ .openingActions{margin-inline-start:auto}
 }
-@container world-content (max-width:350px){
+@container opening-role (max-width:220px){
  .openingRole>.roleLabel{display:none}
 }
 @media(max-width:760px){

@@ -17,7 +17,7 @@ export async function shippedGithub(){
     .sort((a,b)=>a.id<b.id?-1:1);
 }
 export async function bundle(name:string){
-  if(name==='inn')return process.env.SR_TEST_WORLDS?readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.3.0.zip')):shopFixture();
+  if(name==='inn')return process.env.SR_TEST_WORLDS?readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.5.0.zip')):shopFixture();
   const root=join('distribution',name==='cream'?'builtin/themes':'preinstall/worlds',name);
   const zip=new ZipFile(),body=buffer(zip.outputStream);
   for(const e of await readdir(root,{recursive:true,withFileTypes:true})){

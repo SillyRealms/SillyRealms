@@ -3,14 +3,14 @@ import type {HookInputs} from '@sillyrealms/server/testing';
 import {environment,input,observer,type Query} from './fixtures/session-sources.js';
 
 function watch({runtime,thread}:Awaited<ReturnType<typeof environment>>) {
-  const names:string[]=[],stops:HookInputs['Stop'][]=[];
+  const names:string[]=[],stops:HookInputs['runSettled'][]=[];
   const listen=(name:string)=>()=>{names.push(name);};
   const held:boolean[]=[];
   runtime.register('watch',{hooks:{
-    UserPromptSubmit:listen('prompt'),RunAccepted:listen('accepted'),MessageCommitted:msg=>names.push(msg.role),
-    PreModelRequest:listen('pre'),PostModelRequest:listen('post'),PreCompact:listen('preCompact'),PostCompact:listen('postCompact'),
-    PreToolUse:listen('tool'),PostToolUse:listen('result'),Interrupt:listen('interrupt'),
-    Stop:msg=>{names.push('stop');held.push(thread.host.hasLease(msg.sessionId));stops.push(msg);},
+    userPromptSubmitted:listen('prompt'),runAccepted:listen('accepted'),messageCommitted:msg=>names.push(msg.role),
+    beforeModelRequest:listen('pre'),afterModelRequest:listen('post'),beforeCompaction:listen('preCompact'),afterCompaction:listen('postCompact'),
+    beforeToolUse:listen('tool'),afterToolUse:listen('result'),runInterruptRequested:listen('interrupt'),
+    runSettled:msg=>{names.push('stop');held.push(thread.host.hasLease(msg.sessionId));stops.push(msg);},
   }});
   return {names,stops,held};
 }
@@ -35,14 +35,14 @@ async function paused() {
   };
   return {...env,pause,request,...watch(env)};
 }
-it('commits once before inference, reuses bindings for compaction and tool loops and releases before Stop',async()=>{
+it('commits once before inference, reuses bindings for compaction and tool loops and releases before runSettled',async()=>{
   const env=await environment();
   const {thread,target,runtime,script,order,open,events}=env;
   env.add();
   const {names,stops,held}=watch(env);
   const log=vi.spyOn(console,'error').mockImplementation(()=>{});
-  runtime.register('observer',{hooks:{UserPromptSubmit(){throw Error('isolated');},MessageCommitted:()=>new Promise(()=>{}),
-    RunAccepted:()=>Promise.reject(Error('isolated')),PreToolUse:()=>({deny:true})}});
+  runtime.register('observer',{hooks:{userPromptSubmitted(){throw Error('isolated');},messageCommitted:()=>new Promise(()=>{}),
+    runAccepted:()=>Promise.reject(Error('isolated')),beforeToolUse:()=>({deny:true})}});
   thread.seed(target,{agentId:'story',content:'x'.repeat(3200)});
   script.push('','t1_demo_p1','t4_demo_p3');
   let receipt:string[]=[];
@@ -235,11 +235,11 @@ it('expires ordinary hook storage on return and retains the old binding across r
   let write!:()=>void,late!:()=>void;
   const gate=defer<void>();
   runtime.register(id,{source,hooks:{
-    UserPromptSubmit(_,ctx){
+    userPromptSubmitted(_,ctx){
       ctx.runData!.set('pre',true);
       write=()=>ctx.runData!.set('expired',1);
     },
-    async Stop(input,ctx){
+    async runSettled(input,ctx){
       if(ctx.runData!.get('pre')?.value!==true)throw Error('MISSING_PRE');
       late=()=>ctx.runData!.set('late',input.runId);
       await gate.promise;

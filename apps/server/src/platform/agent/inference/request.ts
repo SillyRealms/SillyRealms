@@ -15,7 +15,7 @@ export function requester(model:BoundModel,options:GenerationOptions,signal:Abor
     const local=AbortSignal.any([signal,control.signal]);
     let result:ModelResponse|undefined;
     let errorCode:string|undefined,writeFailure:unknown;
-    notify('PreModelRequest',step);
+    notify('beforeModelRequest',step);
     const node=trace?.begin('model',{model:model.id,phase,index});
     node?.put('input',{messages,tools,options:{...options,maxOutputTokens}});
     try {
@@ -39,7 +39,7 @@ export function requester(model:BoundModel,options:GenerationOptions,signal:Abor
       const report={...step,status,...(result?.usage && {usage:result.usage}),...(errorCode && {errorCode})};
       node?.put('result',result);
       node?.end(status==='success'?'completed':status,{...result?.usage&&{usage:result.usage},...errorCode&&{error:errorCode}});
-      notify('PostModelRequest',report);
+      notify('afterModelRequest',report);
       diagnostics.push({event:'request',...report});
       usage=addUsage(usage,result?.usage);
       const adopt=phase!=='compaction' && !!result && (!!result.usage || result.message.content.length>0);

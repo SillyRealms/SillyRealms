@@ -1,6 +1,7 @@
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.js';
 import {IconButton} from './Button.js';
+import {InfoHelp} from './InfoHelp.js';
 import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {X} from 'lucide-react';
@@ -11,6 +12,7 @@ export type ModalProps={
   /** Hide the portal while retaining its children; hidden modals own no focus or listeners. */
   open?:boolean;
   title:string;
+  titleHelp?:{label:string;text:string};
   onClose:()=>void;
   children:ReactNode;
   size?:'default'|'editor';
@@ -22,7 +24,7 @@ export type ModalProps={
   showCloseButton?:boolean;
 };
 
-export function Modal({open=true,title,onClose,children,size='default',footer,onBeforeClose,closeOnBackdrop=true,mobileSheet=false,showCloseButton=true}:ModalProps){
+export function Modal({open=true,title,titleHelp,onClose,children,size='default',footer,onBeforeClose,closeOnBackdrop=true,mobileSheet=false,showCloseButton=true}:ModalProps){
   useTranslation();
   const [phase,setPhase]=useState<'enter'|'open'|'exit'>('enter');
   const titleId=useId();
@@ -86,12 +88,13 @@ export function Modal({open=true,title,onClose,children,size='default',footer,on
   },[requestClose,open]);
 
   const hasFooter=footer!==undefined&&footer!==null&&footer!==false;
+  const heading=<h2 id={titleId}>{title}</h2>;
   return createPortal(
     <div className={styles.backdrop+' sr-dialog-backdrop'} hidden={!open} inert={!open} aria-hidden={!open||undefined} data-state={phase} data-size={size} data-mobile-sheet={mobileSheet||undefined}
       onMouseDown={e=>{if(closeOnBackdrop&&e.currentTarget===e.target)requestClose();}}>
       <section ref={panelRef} className={styles.panel+' sr-dialog'} role={open?'dialog':undefined} aria-modal={open?true:undefined} aria-labelledby={open?titleId:undefined}>
         <header className={styles.header+' sr-dialog-header'}>
-          <h2 id={titleId}>{title}</h2>
+          {titleHelp?<div className={styles.titleWithHelp}>{heading}<InfoHelp id={titleId+'-help'} {...titleHelp}/></div>:heading}
           {showCloseButton&&<IconButton type="button" aria-label={i18n.t("common:closeDialog")} onClick={requestClose}><X size={20}/></IconButton>}
         </header>
         <div className={styles.body} data-modal-body>{children}</div>

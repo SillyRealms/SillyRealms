@@ -42,7 +42,7 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
     const common={...identity,mode:'run' as const,runId};
     const thread={sessionId,threadId};
     const signal=taskSignal(controller.signal,req.timeoutMs);
-    const plan=selectExecution(reg,target,definition,'run',s,initial);
+    const plan=selectExecution(reg,target,definition,'run',s,threadId,initial);
     try {
       const lease=s.threads.acquire(thread,runId,signal);
       const {hookData}=lease;
@@ -63,7 +63,7 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
       const event=(name:string,detail:Record<string,unknown>={})=>publish(s,name,{...thread,runId,provider,model:modelId,timestamp:Date.now(),...detail});
       let versions:Record<string,string|number>={};
       try {
-        plan.dispatch('UserPromptSubmit',{...identity,mode:'run',timestamp:Date.now(),input:req.input},trace,hookData);
+        plan.dispatch('userPromptSubmitted',{...identity,mode:'run',timestamp:Date.now(),input:req.input},trace,hookData);
         const selected=await bind(plan,target,{threadId,executionId:runId,mode:'run',signal},req.input,lease.history,lease.runData,initial);
         versions=selected.versions;
         const model=await s.bindText(choice.id,signal);
@@ -118,10 +118,11 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
           definition:selected.definition,providers:selected.providers,builtinTools:selected.builtinTools,hooks},{
           accepted(receipt) {
             accepted=true;
+            plan.boundWorld?.admitted(runId);
             saved.add(receipt.userEntryId);
             active.set(runId,{plan,identity,controller,trace,hookData});
             connection.removeEventListener('abort',disconnect);
-            plan.dispatch('RunAccepted',{...common,...receipt,timestamp:Date.now()},trace,hookData);
+            plan.dispatch('runAccepted',{...common,...receipt,timestamp:Date.now()},trace,hookData);
             event('run.created',{agentId:definition.id,tipEntryId:receipt.tipEntryId,messages:[{id:receipt.userEntryId,role:'user',status:'complete',
               content:req.input,timestamp:userTimestamp}]});
             if(!connection.aborted) observer.accepted(receipt);
@@ -139,7 +140,7 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
       const {usage,throughSeq,throughEntryId}=settlement;
       const state=settlement.status==='completed'?{status:'completed' as const,stopReason:null}:
         {status:'stopped' as const,stopReason:settlement.stopReason};
-      plan.dispatch('Stop',{...common,timestamp:Date.now(),versions,usage,throughSeq,throughEntryId,...state},trace,hookData);
+      plan.dispatch('runSettled',{...common,timestamp:Date.now(),versions,usage,throughSeq,throughEntryId,...state},trace,hookData);
       const timestamp=Date.now();
       event('run.'+state.status,{timestamp,tipEntryId:throughEntryId,savedMessageIds:[...saved],...(state.stopReason && {stop_reason:state.stopReason})});
       if(state.status==='completed'&&(completed.length||trace)){
@@ -163,7 +164,7 @@ export function tasks(s:Services,reg:Registry,background:ReturnType<typeof compl
       const item=active.get(runId);
       if(!item || item.identity.sessionId!==sessionId || item.identity.threadId!==threadId) throw Error('RUN_NOT_ACTIVE');
       if(!s.threads.markStopping(item.identity,runId)) return;
-      item.plan.dispatch('Interrupt',{...item.identity,mode:'run',timestamp:Date.now(),runId},item.trace,item.hookData);
+      item.plan.dispatch('runInterruptRequested',{...item.identity,mode:'run',timestamp:Date.now(),runId},item.trace,item.hookData);
       item.controller.abort();
     },
     async close() {

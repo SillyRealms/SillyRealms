@@ -7,23 +7,23 @@ it('publishes an observer without a provider and never delivers further calls af
   const {runtime,plugins,open,definition,requests}=await mounted();
   Object.assign(definition,{plugins:[],instructions:[]});
   const id='test/observer';
-  const meta={specVersion:"0.2",id,name:'Observe',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['Stop']}};
-  const stop=`({hooks:{Stop(input,ctx){
+  const meta={specVersion:"0.3",id,name:'Observe',version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runSettled']}};
+  const stop=`({hooks:{runSettled(input,ctx){
     if(input.status==='completed'&&ctx.sessionId===input.sessionId&&!ctx.agent&&!ctx.history&&ctx.pluginData?.set&&ctx.runData?.get)
       throw Error('isolated')
   }}})`;
   const log=vi.spyOn(console,'error').mockImplementation(()=>{});
   try{
     const other=vi.fn(()=>({deny:true}));
-    runtime.register('peer',{hooks:{Stop:other}});
+    runtime.register('peer',{hooks:{runSettled:other}});
     const installed=await installAndEnable(plugins,await pack(meta,stop));
-    expect(plugins.list()[0]?.manifest?.runtime?.hooks).toEqual(['Stop']);
+    expect(plugins.list()[0]?.manifest?.runtime?.hooks).toEqual(['runSettled']);
     expect((await open().directory()).ui).toEqual([]);
     await open().execute({agentId:'story',input:'temp'});
     expect(other).not.toHaveBeenCalled();
     expect((await open().run({agentId:'story',input:'line'},observer)).status).toBe('completed');
-    await vi.waitFor(()=>expect(log).toHaveBeenCalledWith({code:'HOOK_FAILED',id,name:'Stop'}));
+    await vi.waitFor(()=>expect(log).toHaveBeenCalledWith({code:'HOOK_FAILED',id,name:'runSettled'}));
     expect(log).toHaveBeenCalledTimes(1);
     expect(other).toHaveBeenCalledTimes(1);
     expect(installed.enabled).toBe(true);
@@ -41,14 +41,14 @@ it('matches omitted and explicit main across acceptance, model binding, notifica
     const {runtime,thread,target,open,events,requests,order,add,script}=await environment();
     add();script.push('t1_demo_p1');
     const calls:string[]=[];
-    type ExecutionHook=Exclude<keyof HookInputs,'run.deleted'>;
+    type ExecutionHook=Exclude<keyof HookInputs,'runDeleted'>;
     const on=(name:ExecutionHook)=>(input:HookInputs[ExecutionHook],ctx:object)=>{
       calls.push([name,input.threadId,input.agentId,'agent' in ctx].join('/'));
       return {deny:true};
     };
-    runtime.register('probe',{hooks:{UserPromptSubmit:on('UserPromptSubmit'),RunAccepted:on('RunAccepted'),
-      PreToolUse:on('PreToolUse'),PostToolUse:on('PostToolUse'),PreModelRequest:on('PreModelRequest'),
-      PostModelRequest:on('PostModelRequest'),Stop:on('Stop'),MessageCommitted:on('MessageCommitted')}});
+    runtime.register('probe',{hooks:{userPromptSubmitted:on('userPromptSubmitted'),runAccepted:on('runAccepted'),
+      beforeToolUse:on('beforeToolUse'),afterToolUse:on('afterToolUse'),beforeModelRequest:on('beforeModelRequest'),
+      afterModelRequest:on('afterModelRequest'),runSettled:on('runSettled'),messageCommitted:on('messageCommitted')}});
     const result=await open().run({agentId:'story',input:'same',...threadId&&{threadId}},observer);
     expect(result.status).toBe('completed');
     expect(calls.length).toBeGreaterThan(8);
@@ -65,13 +65,13 @@ it('keeps accepting turns while a saturated hook worker retires',async()=>{
   const {runtime,plugins,open,definition,requests}=await mounted();
   Object.assign(definition,{plugins:[],instructions:[],context:{maxContextTokens:90000,maxOutputTokens:500}});
   const id='test/backlog';
-  const info={specVersion:"0.2",id,name:'Observer',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['PreModelRequest']}};
+  const info={specVersion:"0.3",id,name:'Observer',version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['beforeModelRequest']}};
   const log=vi.spyOn(console,'error').mockImplementation(()=>{});
   try{
     const healthy=vi.fn();
-    runtime.register('unrelated',{hooks:{PreModelRequest:healthy}});
-    await installAndEnable(plugins,await pack(info,'({hooks:{PreModelRequest(){while(true){}}}})'));
+    runtime.register('unrelated',{hooks:{beforeModelRequest:healthy}});
+    await installAndEnable(plugins,await pack(info,'({hooks:{beforeModelRequest(){while(true){}}}})'));
     const calls=await Promise.all(Array.from({length:20},(_,i)=>open().execute({agentId:'story',input:String(i)})));
     expect(calls.every(c=>c.text==='output')).toBe(true);
     expect(healthy).toHaveBeenCalledTimes(20);

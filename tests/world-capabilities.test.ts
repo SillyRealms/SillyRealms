@@ -1,20 +1,21 @@
+import {readFile} from 'node:fs/promises';
 import {expect,it,vi} from 'vitest';
 import {card,choice,json,conflict} from './fixtures/world.js';
 import {accepted,setup,system} from './fixtures/world-capabilities/index.js';
 
 const raw="<%- world.user.name %> {{user.name}}";
 function sample(mode:'onDemand'|'onMention'){
-  return {specVersion:'1.1',data:{...card().data,characters:[
+  return {specVersion:'1.0',data:{...card().data,characters:[
     {id:'me',name:'Player',userSelectable:true,load:{mode:'never'},prompt:'hidden'},
     {id:'visitor',name:'Visitor',load:{mode:'onDemand',description:'Visitor hint',order:-2},prompt:'Visitor profile'},
     {id:'first',name:'First',prompt:'First body'},
     {id:'early',name:'Early',prompt:'Early body',load:{order:-1}}],
-    lorebook:{entries:[
+    lorebook:[
       {id:'off',enabled:false,prompt:'Disabled',load:{mode:'onDemand',description:'Disabled hint'}},
       {id:'normal',title:'Normal',prompt:'always <%- world.user.name %>'},
       {id:'school',title:'S<&',prompt:mode==='onDemand'?raw:'school <%- world.user.id %> &',
         load:mode==='onDemand'?{mode,description:'A school'}:{mode,keywords:['学校']}},
-    ]}}};
+    ]}};
 }
 async function story(){
   const env=await setup();
@@ -72,11 +73,11 @@ it('provides literal tool material only, validates ordered partial and repeated 
   expect(system(requests[0]!)).not.toContain('Player');
   expect(JSON.stringify(requests[0]!.tools)).not.toContain(raw);
   const first=requests[1]!.messages.at(-1)!;
-  expect(first.role).toBe('toolResult');
+  expect(first).toMatchObject({role:'toolResult',toolName:'read_materials'});
   expect(JSON.stringify(first.content).split(raw)).toHaveLength(3);
   const saved=rows().filter(e=>e.type==='message'&&e.role==='toolResult');
   const ref={providerType:'world',providerId:'demo',refId:'lorebook:school'};
-  expect(saved[0]?.payload).toMatchObject({references:[ref,ref]});
+  expect(saved[0]?.payload).toMatchObject({message:{toolName:'read_materials'},references:[ref,ref]});
   expect(saved[1]?.payload).toMatchObject({references:[{...ref,refId:'character:visitor'}]});
   expect(saved[1]?.payload).toHaveProperty('message.content',[{type:'text',
     text:[JSON.stringify({id:'absent',status:'unavailable'}),'【角色 · Visitor】\nVisitor profile',
@@ -141,9 +142,9 @@ it('filters successful and admitted roots before template analysis, retaining sh
   const c=sample('onMention');
   const shared='<%- variables["sample/weather"].value %>';
   const hidden='<%- variables["sample/memory"].value %> <%- variables["sample/missing"].value %>';
-  const school=c.data.lorebook.entries.find(row=>row.id==='school')!;
+  const school=c.data.lorebook.find(row=>row.id==='school')!;
   school.prompt=shared+' '+hidden;
-  c.data.lorebook.entries.push({...school,id:'also',prompt:shared+' <%- world.openingId %>'});
+  c.data.lorebook.push({...school,id:'also',prompt:shared+' <%- world.openingId %>'});
   const file=json(c);
   const {token}=await conflict(library.import(file));
   await library.import(file,{action:'replace',token,targetId:'demo'});
@@ -166,13 +167,13 @@ it('filters successful and admitted roots before template analysis, retaining sh
   await expect(rt.run({agentId:'narrative',input:'学校',threadId:'other'},accepted)).rejects.toThrow('PLUGIN_DEPENDENCY_REQUIRED');
 });
 
-it('recursively resolves only reachable always bodies and skips state and unrelated collections',async()=>{
+it('returns raw world definitions without executing nested template source',async()=>{
   const {library,runtime,saves,store,requests,definition}=await setup();
   const c=card();
-  Object.assign(c.data,{lorebook:{entries:[
+  Object.assign(c.data,{lorebook:[
     {id:'outer',prompt:'Hello <%- world.characters[1].prompt %>'},
     {id:'unused',prompt:'<%- variables["unused/dependency"].name %>'},
-  ]}});
+  ]});
   Object.assign(c.data.characters[1]!,{prompt:'<%- world.user.name %>'});
   Object.assign(c.data.characters[0]!,{prompt:'<%- world.state.run %>'});
   await library.import(json(c));
@@ -185,9 +186,36 @@ it('recursively resolves only reachable always bodies and skips state and unrela
   expect(requests[0]?.tools).toEqual([]);
   expect(system(requests[0]!)).toContain('first');
   expect(bodies.mock.calls.flatMap(([,items])=>items)).toEqual([]);
-  definition.instructions=[{id:'outer',content:'<%- world.lorebook.entries[0].prompt %>'}];
+  definition.instructions=[{id:'outer',content:'<%- world.lorebook[0].prompt %>'}];
   await go();
-  expect(system(requests[1]!)).toContain('Hello Player');
-  expect(bodies.mock.calls.flatMap(([,items])=>items.map(item=>item.id))).toEqual(['outer','other']);
+  expect(system(requests[1]!)).toContain('Hello <%- world.characters[1].prompt %>');
+  expect(bodies.mock.calls.flatMap(([,items])=>items.map(item=>item.id))).toEqual([]);
   expect(definitions).not.toHaveBeenCalled();
+});
+
+it('renders the shipped driving card with live session state and leaves raw reads intact',async()=>{
+  const {library,runtime,saves,state,requests,definition}=await setup();
+  const worldId='sr-world-driving-lesson';
+  const bytes=await readFile('apps/server/dist/bootstrap/preinstall/worlds/'+worldId+'.zip');
+  await library.import({format:'zip',bytes});
+  const {sessionId}=saves.create({...choice,worldId,openingId:'harbor',userCharacterId:'brother'});
+  const rt=runtime.getSessionRuntime(sessionId);
+  const render=async(value:string)=>{
+    const updates=[{path:'xiaohePersonality',value}];
+    expect(state.update(sessionId,{target:{scope:'session'},updates})[0]?.success).toBe(true);
+    await rt.execute({agentId:'narrative',input:'go'});
+    return system(requests.at(-1)!);
+  };
+  const first=await render('careful');
+  expect(first).toContain('你心里有自己的一套顺序');
+  expect(first).toContain('泊入 03 号位');
+  expect(first).not.toContain('你最烦哥哥');
+  expect(first).not.toContain('<%');
+  state.update(sessionId,{target:{scope:'session'},updates:[{path:'lesson',value:{observed:{上次所见:'已到达车位'}}}]});
+  definition.instructions.push({id:'raw',content:'原文 <%- world.lorebook[3].prompt %>'});
+  const second=await render('stubborn');
+  expect(second).toContain('已到达车位');
+  expect(second).not.toContain('你心里有自己的一套顺序');
+  expect(second).toContain('你最烦哥哥');
+  expect(second).toContain('原文 <% if (state.session.xiaohePersonality');
 });

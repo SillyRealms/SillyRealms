@@ -23,7 +23,9 @@ export async function preparePackage(root:string,signal:AbortSignal){
   const {manifest,view}=opened;
   return packageAt(root,await discover(view,manifest.id,manifest.version,signal),opened);
 }
-function openPackage(root:string){
+export function openPackage(root:string,{parse=parseManifest,measure}:{
+  parse?:typeof parseManifest;measure?:(path:string,size:number)=>void;
+}={}){
   if(!lstatSync(root).isDirectory())throw Error('INVALID_PLUGIN_DIRECTORY');
   function locate(relative:string){
     let path=root;
@@ -35,8 +37,17 @@ function openPackage(root:string){
     if(!stat.isFile())throw Error('PLUGIN_FILE_MISSING');
     return {path,stat};
   }
-  function read(relative:string){return new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(locate(relative).path));}
-  const manifest=parseManifest(JSON.parse(read('manifest.json')));
+  function input(relative:string){
+    const file=locate(relative);
+    measure?.(relative,file.stat.size);
+    return file.path;
+  }
+  function read(relative:string){return new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(input(relative)));}
+  function source(path:string){
+    if(!path.startsWith('components/')&&(!path.endsWith('.json')||path.includes('/')||path==='manifest.json'))throw Error('INVALID_DEPENDENCY');
+    return read(path);
+  }
+  const manifest=parse(JSON.parse(read('manifest.json')));
   const view:View={
     async list(path){
       let dir=root;
@@ -56,14 +67,14 @@ function openPackage(root:string){
     },
     chunks:(path,signal)=>{
       signal.throwIfAborted();
-      const file=locate(path).path;
+      const file=input(path);
       return createReadStream(file,{signal,fd:openSync(file,'r')});
     },
   };
-  return {assets:()=>assetDirectory(root),view,read,locate,manifest,relocate(path:string){root=path;}};
+  return {assets:()=>assetDirectory(root),view,read,source,locate,manifest,relocate(path:string){root=path;}};
 }
 export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
-  const {view,read,locate,manifest}=opened;
+  const {view,read,source,locate,manifest}=opened;
   if(!manifest.settings&&!manifest.runtime&&!manifest.agents&&!manifest.ui&&!skills.length)throw Error('INVALID_REQUEST');
   const runtime=manifest.runtime;
   const translations=Object.fromEntries(Object.entries(manifest.locales??{}).map(([lang,path])=>[lang,
@@ -74,10 +85,6 @@ export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
     tools:runtime?.tools??[],skills:skills.map(({name,description,disableModelInvocation,revision})=>({name,description,disableModelInvocation,revision}))};
   if(manifest.icon)locate(manifest.icon);
   const catalog=new Map(manifest.ui?.components?.map(c=>[c.id,c.path]));
-  function source(path:string){
-    if(!path.startsWith('components/')&&(!path.endsWith('.json')||path.includes('/')||path==='manifest.json'))throw Error('INVALID_DEPENDENCY');
-    return read(path);
-  }
   function setting(){
     if(!manifest.settings)throw Error('PLUGIN_SETTINGS_MISSING');
     return {entry:'Setting',items:pluginComponents([{id:'Setting',path:manifest.settings}],source)};

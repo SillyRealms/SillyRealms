@@ -4,6 +4,8 @@
 
 ## 发布插件
 
+插件清单使用 `specVersion: "0.3"`。开发源文件、生成入口和构建产物的组织方式见 [插件开发 CLI](plugin-development.md)。升级旧包时按[名称与触发资格表](runtime/plugins.md#hook-名称和触发资格)更新订阅和实现，重新构建。宿主不加载或自动改写旧协议包。
+
 先选定小写的 `publisher/name`。通过 GitHub 发布时，清单 ID 必须等于仓库完整名称的小写形式。例如仓库 `Alice/Memory` 的清单应填写 `alice/memory`。改名或转移后若全名变化，原插件无法继续更新。清单不能声明来源。
 
 开发时可以上传 ZIP 并确认安装，也可以用 `1.0.0-rc.1` 这样的预发布版本。在线交付时，在公开仓库根目录提交清单及所有运行文件。将清单的正式版本设为例如 `1.2.0`，在同一提交创建 `v1.2.0` 并发布为最新正式 GitHub Release，在正文填写更新说明。分享仓库地址即可，无需上传附件。版本规则、限制和启动检查见[插件交付契约](runtime/plugins.md#公开仓库与版本)。
@@ -12,11 +14,11 @@
 
 ## 最小插件
 
-将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统预设时，无需在叙事预设中添加此插件。
+将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统预设时，无需在叙事预设中添加此插件。预设的插件列表控制模板变量、动态上下文、工具和技能，组件主动调用由目标预设决定使用哪些能力。
 
 ```json
 {
-  "specVersion": "0.2",
+  "specVersion": "0.3",
   "id": "example/scene",
   "name": "场景",
   "version": "1.0.0",
@@ -50,6 +52,33 @@ export default function Scene() {
 }
 ```
 
+## 添加服务端脚本
+
+要在正式轮次完成后发布提示，可在上面的清单根级追加 `runtime`，然后重新生成声明。
+
+```json
+{
+  "entry": "quickjs",
+  "path": "runtime/main.js",
+  "hooks": ["runCompleted"]
+}
+```
+
+源入口引用生成的 `defineRuntime`。setup 同步完成绑定，异步工作写在具体处理函数中。这里仅向当前会话发布轮次 ID，不把助手正文发给其他组件。
+
+```ts
+import { defineRuntime } from './generated/runtime'
+
+export default defineRuntime(plugin => {
+  plugin.hook('runCompleted', async (input, ctx) => {
+    if (input.threadId !== 'main') return
+    await ctx.events.emit({event:'scene.ready', data:{runId:input.runId}})
+  })
+})
+```
+
+将构建后的 JS 表达式放在 `runtime/main.js`。只需在已启用插件的会话组件中订阅 `scene.ready`，无需把插件加进预设。服务端 Hook 与组件订阅使用各自的名字。多文件 TypeScript、清单推导和直接编写 JS 对象表达式见[绑定运行时](runtime/plugins.md#绑定运行时)。
+
 ## 给插件添加 Skill
 
 可直接参考[报价演示包](../tests/fixtures/extensions/demo/manifest.json)。从仓库根目录运行 `node tests/fixtures/extensions/skill-demo.mjs dist/skill-demo.zip`，将生成的 ZIP 导入插件页，确认安装随包预设，手动启用插件。选择 `Demo · Menu` 后输入「两碗米饭多少钱」。报价脚本读取包内价格表，每碗 4 个点数。测试使用受控模型，普通模型自行决定是否调用。
@@ -80,7 +109,7 @@ await agent.execute({
 
 ## 组件与消息规则
 
-世界卡和 Agent 定义均使用字符串 `specVersion: "1.1"`，插件清单使用 `"0.2"`。World 和插件直接提供各自的声明。全屏游戏可放在 `floating`，复用平台输入框。纯文本替换可以省略组件目录。纯 UI 插件省略 runtime。完整声明和依赖通过校验后才发布。
+世界卡使用 `specVersion: "1.0"`，`data.lorebook` 直接使用数组。Agent 定义使用字符串 `specVersion: "1.1"`，插件清单使用 `"0.3"`。World 和插件直接提供各自的声明。全屏游戏可放在 `floating`，复用平台输入框。纯文本替换可以省略组件目录。纯 UI 插件省略 runtime。完整声明和依赖通过校验后才发布。
 
 世界卡在 `data.ui.slots` 中声明插槽，插件在 `ui.slots` 中声明插槽。两者都只接受 `id`、`name`、`slot`、`component` 四个必填字段。世界卡和插件都用 `messageRules` 声明消息规则。以下是世界卡的 `data.ui` 示例。
 
@@ -175,7 +204,7 @@ export default function SceneCommand() {
 
 使用 `<SR.Component component="Ledger" props={{compact:true}} />` 组合本包组件，`SR.Document` 自动使用当前来源。`SR.StoryView` 保留 before、after 和 renderMessage。浮层可以覆盖正文与侧栏，底部留出 `var(--sr-composer-inset)`。使用 `useSRUIState` 共享本来源临时状态。`useSRSession().runtimeConfig?.ui` 可读取包括暂时缺席项在内的当前选择。组件自行决定业务行为。监听、计时器、音频等资源在卸载时释放。示例见[行动建议与预测](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)。
 
-通过 `useSRWorld({optional:true})` 获取当前世界信息，包括会话中的安装 ID、玩家角色 ID 和开局 ID。该信息与推理时的 `useWorld` 相互独立。调用 `useSRAssets()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRSession().runData`。脚本权限见[插件调用](runtime/plugins.md)。
+通过 `useSRWorld({optional:true})` 获取[完整世界定义](runtime/world-capabilities.md#模板变量)，其中 worldId 为安装 ID，id 为作品 ID。该信息与推理时的 `useWorld` 相互独立。调用 `useSRAssets()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRSession().runData`。脚本权限见[插件调用](runtime/plugins.md)。
 
 ### 访问随包文件与上传文件
 
@@ -184,7 +213,7 @@ export default function SceneCommand() {
 | 调用 | 结果 |
 | --- | --- |
 | `assets.get()` | 当前世界和已启用插件的 `{providerType,providerId,version}` 列表。无世界时不含 world 项 |
-| `assets.get({providerType:'world',providerId:world.id})` | 浏览当前世界包的 `assets/`。每页最多 100 项，用 `nextCursor` 作为下次的 `cursor`，直到返回 null |
+| `assets.get({providerType:'world',providerId:world.worldId})` | 浏览当前世界包的 `assets/`。每页最多 100 项，用 `nextCursor` 作为下次的 `cursor`，直到返回 null |
 | `assets.get({providerType:'plugin',providerId:'demo/art',uri})` | 按完整插件 ID 查随包文件。缺失返回 null |
 | `assets.get({ uri })` | 先查调用方自己的上传，再查自身包 |
 | `assets.read(asset)` | 读取该对象对应的文件，返回 Blob。已知 URI 时也可直接 `assets.read(uri, {providerType, providerId})` |
@@ -235,7 +264,7 @@ export default function Portrait() {
       return
     }
     let active = true
-    assets.get({providerType:'world', providerId:world.id, uri}).then(
+    assets.get({providerType:'world', providerId:world.worldId, uri}).then(
       asset => { if (active) setUrl(asset?.url) },
       () => { if (active) setUrl(undefined) }
     )
@@ -284,17 +313,17 @@ async function removeLastPrivateTurn() {
 }
 ```
 
-调用成功返回完整 `RunDeleted`，包含服务端 timestamp，和平台事件数据一致。此时 Frame 已更新历史并触发订阅。同一次删除只分发一次。需要在页面关闭后处理插件关联数据时，声明服务端[删除事件 Hook](runtime/plugins.md#删除事件-hook)。
+调用成功返回完整 `RunDeleted`，包含服务端 timestamp，和平台事件数据一致。此时 Frame 已更新历史并触发订阅。同一次删除只分发一次。需要在页面关闭后处理插件关联数据时，声明服务端[删除事件 Hook `runDeleted`](runtime/plugins.md#删除事件-hook)。
 
 通过 `session.events.subscribe(['run.deleted'], listener)` 监听[删除结果](runtime/session-runtime.md#删除尾轮)。按 threadId 限定目标，按 deletedRunId 撤销界面上的建议或丢弃迟到结果。回执和通知可能先后到达，重复处理同一次删除应保持结果不变。
 
 ## 数据与时机
 
-- 使用组件 SDK 的 `useSRSession()` 订阅 run.completed，并按 threadId 判断是否处理。正式 `agent.run` 和临时 `agent.execute` 均须显式传 agentId。发送主线消息可先读取并检查 `session.effectiveAgentId`。字面模型请求用 complete。订阅随组件卸载释放，页面退出后仍需处理的结果可交给[完成 Hook](runtime/plugins.md#完成事件-hook)。
+- 使用组件 SDK 的 `useSRSession()` 订阅 `run.completed`，并按 threadId 判断是否处理。正式 `agent.run` 和临时 `agent.execute` 均须显式传 agentId。发送主线消息可先读取并检查 `session.effectiveAgentId`。字面模型请求用 complete。订阅随组件卸载释放，页面退出后仍需处理的结果可交给[完成 Hook](runtime/plugins.md#完成事件-hook)。
 - 服务端脚本按需要在清单 `runtime` 声明 variables、dynamicContext、tools、hooks，导出同名实现。`variables` 提供结构化值，明确引用时才读取。`dynamicContext` 返回数组，每项含 key、title、content、retention，可选 detail 和 dedup。平台填写来源和消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。
 - 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。临时调用只可读历史轮次。
-- 在 `runtime.hooks` 声明 `"run.completed"` 并导出 `hooks['run.completed']`。事件按已启用实例的声明订阅投递，无须加入预设的插件列表。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction:'判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。
-- 业务结果可用 runData 存到已有轮次。世界 global 和 session 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
+- 在 `runtime.hooks` 声明 `"runCompleted"` 并绑定 `plugin.hook('runCompleted', handler)`，或直接提供 `hooks.runCompleted`。事件按已启用实例的声明订阅投递，无须加入预设的插件列表。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction:'判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。
+- 业务结果可用 runData 存到已有轮次。世界 global、session、run 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
 - [插件清单与脚本](runtime/plugins.md) · [世界能力](runtime/world-capabilities.md) · [组件与命令](runtime/stage.md) · [作者测试包](../tests/fixtures/extensions/index.ts) · [行动建议](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)
 
 ## 世界卡轮次状态
@@ -320,10 +349,10 @@ async function removeLastPrivateTurn() {
 
 此开局在建档事务中向开局轮次的通用 RunData 写入 gold 为 0、energy 为 10。只覆盖值，保留字段类型、范围和规则。未定义轮次字段时不写入。已有存档重开或更换预设 不会重复初始化。全局和会话作用域仍分别在安装与建档时初始化。
 
-预设开启「世界资料」后，在指令、角色或世界书正文显式写 `<%- yaml(world.state.run) %>` 才会把值渲染进相应正文。它与 `world.state.global` 和 `world.state.session` 一样返回字段列表，按当前会话与当前对话读取最近一次实际保存的值。无保存值的轮次会跳过，模板不能指定 runId。平台不逐轮复制、自动结算或注入状态，也没有轮次状态编辑 SDK。
+在模板中通过 `state.global`、`state.session`、`state.run` 按字段 ID 读取实际值，例如 `<%- state.run.gold %>`。作者定义从 `world.state` 读取。组件用 `useSRState('gold', {scope:'run'})` 跟随最近值，指定 runId 才可调用 set。详见[状态读写](runtime/world.md#状态读写)。
 
 ## 工具名称
 
 清单、脚本和工具 Hook 使用原名。模型声明会消歧。`alice/memory` 的 `search` 通常为 `search_alice_memory`，`bob/wiki` 的同名工具为 `search_bob_wiki`。模型可自行决定是否调用。
 
-技能内置工具沿用 `read_skill` 和 `run_skill_script`。世界工具 `read_materials` 只在存在可读资料时提供。World 工具、有歧义或过长的插件工具使用可读前缀、`__sr_` 及结构化身份摘要，总长至多 64 个 ASCII 字符。需要在指令中点名时按模型声明核对，平台不会改写自由文本。模板用 `<%- world.user.name %>` 读取玩家名。结果按原助手消息配对，停用、更新和重启均不改历史名称。
+技能内置工具沿用 `read_skill` 和 `run_skill_script`。世界工具 `read_materials` 只在存在可读资料时提供。平台工具使用原名。有歧义或过长的插件工具使用可读前缀、`__sr_` 及结构化身份摘要，总长至多 64 个 ASCII 字符。需要在指令中点名时按模型声明核对，平台不会改写自由文本。模板用 `<%- world.user.name %>` 读取玩家名。结果按原助手消息配对，停用、更新和重启均不改历史名称。

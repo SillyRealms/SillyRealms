@@ -6,7 +6,7 @@ import { renderTemplates, type MaterialBody } from './index.js';
 const data = {
   user: { id: 'keeper', name: '<阿青>', bio: '<%- missing %>' },
   state: { global: [], session: [{ id: '钱', value: 3 }] },
-  characters: [{ id: 'keeper' }], lorebook: { entries: [{ id: 'hall' }] },
+  characters: [{ id: 'keeper' }], lorebook: [{ id: 'hall' }],
 };
 
 function render(prompts: string[], bodies: MaterialBody[] = [], signal?: AbortSignal) {
@@ -27,9 +27,9 @@ describe('context EJS execution', () => {
   it('exposes yaml to agent and material nodes and reads material prompts lazily', async () => {
     const bodies: MaterialBody[] = [
       { path: ['characters',0,'prompt'], id: 'keeper', prompt: '正文\n<%- typeof yaml %>' },
-      { path: ['lorebook','entries',0,'prompt'], id: 'hall', prompt: '<% throw Error("not selected for output") %>' },
+      { path: ['lorebook',0,'prompt'], id: 'hall', prompt: '<% throw Error("not selected for output") %>' },
     ];
-    expect(await render(['<%- yaml(characters) %>', '<%- yaml(lorebook.entries.map(e => e.id)) %>'], bodies))
+    expect(await render(['<%- yaml(characters) %>', '<%- yaml(lorebook.map(e => e.id)) %>'], bodies))
       .toEqual(['- id: keeper\n  prompt: |-\n    正文\n    function\n', '- hall\n']);
     // Templates may declare a helper of their own.
     expect(await render(["<% const yaml = () => 'custom'; %>", '<%- yaml() %>'])).toEqual(['', 'custom']);
@@ -46,19 +46,19 @@ describe('context EJS execution', () => {
   it('evaluates each selected material on demand with its own locals and caches its output', async () => {
     const bodies: MaterialBody[] = [
       { path: ['characters',0,'prompt'], id: 'keeper', prompt: '<% const local = Math.random(); %><%- local %>' },
-      { path: ['lorebook','entries',0,'prompt'], id: 'hall', prompt: '<% const local = typeof preset; %><%- local %>/<%- typeof user.bio %>' },
+      { path: ['lorebook',0,'prompt'], id: 'hall', prompt: '<% const local = typeof preset; %><%- local %>/<%- typeof user.bio %>' },
     ];
     expect(await render(['<% const preset = characters[0].prompt; %><%- preset === characters[0].prompt %>',
-      '<%- lorebook.entries[0].prompt %>'], bodies)).toEqual(['true', 'undefined/string']);
+      '<%- lorebook[0].prompt %>'], bodies)).toEqual(['true', 'undefined/string']);
     bodies[1]!.prompt = 'line one\n<% throw Error("unavailable") %>';
-    expect(await render(['<%- lorebook.entries[0].id %>'], bodies)).toEqual(['hall']);
-    await expect(render(['<% try { lorebook.entries[0].prompt } catch {} %>'], bodies)).rejects.toThrow('hall line 2: unavailable');
+    expect(await render(['<%- lorebook[0].id %>'], bodies)).toEqual(['hall']);
+    await expect(render(['<% try { lorebook[0].prompt } catch {} %>'], bodies)).rejects.toThrow('hall line 2: unavailable');
   });
 
   it('renders nested materials and reports a cycle with the material identifiers', async () => {
     const bodies: MaterialBody[] = [
-      { path: ['characters',0,'prompt'], id: 'keeper', prompt: '<%- lorebook.entries[0].prompt %>' },
-      { path: ['lorebook','entries',0,'prompt'], id: 'hall', prompt: '<%- user.bio %>' },
+      { path: ['characters',0,'prompt'], id: 'keeper', prompt: '<%- lorebook[0].prompt %>' },
+      { path: ['lorebook',0,'prompt'], id: 'hall', prompt: '<%- user.bio %>' },
     ];
     expect(await render(['<%- characters[0].prompt %>'], bodies)).toEqual(['&lt;%- missing %&gt;']);
     bodies[1]!.prompt = '<%- characters[0].prompt %>';

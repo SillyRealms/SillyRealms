@@ -66,9 +66,9 @@ function usePluginCatalog(){
     const controller=new AbortController();
     let retry:number|undefined,connected=false,refresh:AbortController|undefined;
     const subscribe=()=>{
-      void watchPlugins(controller.signal,({id})=>{
+      void watchPlugins(controller.signal,({id,count})=>{
         if(controller.signal.aborted)return;
-        const changed=connected||!!id;
+        const changed=connected||!!id||count>0;
         connected=true;
         if(!changed)return;
         // Refresh in place so a notification keeps the current tab and any open dialog.
@@ -178,7 +178,7 @@ export function PluginsPage() {
                 <dt className={styles.capabilityLabel}>{t('pluginAgents')}</dt>
                 <dd>{selected.agents.map(agent=><div key={agent.id}>{agent.name} · <code>{agent.agentId}</code></div>)}</dd>
               </>}
-              {selected.manifest?.runtime?.hooks?.includes('run.deleted')&&<><dt>run.deleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
+              {selected.manifest?.runtime?.hooks?.includes('runDeleted')&&<><dt>runDeleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
               {!selected.error && <>
                   <dt><label htmlFor="plugin-enabled">{t('pluginEnable')}</label></dt>
                   <dd><Switch id="plugin-enabled" checked={selected.enabled} disabled={busy} label={t('pluginEnable')}
@@ -186,7 +186,7 @@ export function PluginsPage() {
               </>}
             </dl>
 
-            {selected.error==='GITHUB_PLUGIN_ID_MISMATCH'?<p role="alert">{errorMessage(selected.error)}</p>:
+            {selected.error==='GITHUB_PLUGIN_ID_MISMATCH'||selected.error==='PLUGIN_SPEC_UNSUPPORTED'?<p role="alert">{errorMessage(selected.error)}</p>:
               selected.error&&<ErrorNotice message={selected.error} onRetry={busy?undefined:()=>void change('retry','POST')}/>}
             <div className={styles.uninstall}>
               <Button intent="danger" disabled={busy} icon={<Trash2 size={16}/>} onClick={()=>setRemoving(selected)}>

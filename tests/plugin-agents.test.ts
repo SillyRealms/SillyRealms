@@ -9,7 +9,7 @@ const entries=[
   {id:'gamma',path:'agents/gamma.json'},
   {id:'delta',path:'agents/delta.json',install:false},
 ];
-const manifest={id:owner,name:'Multi',version:'1.0.0',specVersion:'0.2',agents:entries};
+const manifest={id:owner,name:'Multi',version:'1.0.0',specVersion:'0.3',agents:entries};
 const library=(id:string)=>'plugin:'+owner+'#'+id;
 const signal=new AbortController().signal;
 function archive(meta:object=manifest,files:Record<string,string>={}){

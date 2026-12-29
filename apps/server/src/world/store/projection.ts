@@ -8,15 +8,15 @@ export type Material={
   title?:string;avatar?:string;
 };
 
-const columns={character:'w.characters_json',lorebook:"w.lorebook_json,'$.entries'"};
+const columns={character:'w.characters_json',lorebook:'w.lorebook_json'};
 const enabled=(kind:Kind)=>kind==='lorebook'?" AND coalesce(m.value->>'enabled',1)<>0":'';
 
 // Only pass metadata over the SQL boundary until the surviving material IDs are known.
 export function projection(db:Storage){
-  function materials(id:string,kind:Kind,mode:'always'|'onMention'|'onDemand'):Material[]{
+  function materials(id:string,kind:Kind,mode:'onMention'|'onDemand'):Material[]{
     const rows=db.prepare(`SELECT m.value->>'id' AS id,m.value->>'name' AS name,m.value->>'title' AS title,
       m.value->>'avatar' AS avatar,m.value->'load' AS rule FROM worlds w,json_each(${columns[kind]}) m
-      WHERE w.id=?${enabled(kind)} AND coalesce(m.value->>'$.load.mode','always')=?
+      WHERE w.id=?${enabled(kind)} AND m.value->>'$.load.mode'=?
       ORDER BY coalesce(m.value->>'$.load.order',0),m.key`).all(id,mode);
     return rows.map(r=>({kind,id:String(r.id),name:String(r.name||r.title||r.id),
       ...typeof r.title==='string'&&{title:r.title},...typeof r.avatar==='string'&&{avatar:r.avatar},
@@ -44,12 +44,5 @@ export function projection(db:Storage){
     const row=db.prepare('SELECT state_definition_json->? AS fields FROM worlds WHERE id=?').get(scope,id);
     return row?.fields?JSON.parse(String(row.fields)):[];
   }
-  function resources(id:string){
-    const rows=db.prepare(`SELECT g.value->>'type' AS type,g.value->>'prompt' AS prompt,
-      (SELECT json_group_array(json_object('id',i.value->>'id','prompt',i.value->>'prompt'))
-       FROM json_each(g.value,'$.items') i) AS items FROM worlds w,json_each(w.resources_json) g WHERE w.id=?`).all(id);
-    return rows.map(r=>({type:String(r.type),...typeof r.prompt==='string'&&{prompt:r.prompt},
-      items:JSON.parse(String(r.items)) as {id:string;prompt:string}[]}));
-  }
-  return {materials,bodies,user,definitions,resources};
+  return {materials,bodies,user,definitions};
 }

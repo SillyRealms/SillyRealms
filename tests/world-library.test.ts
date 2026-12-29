@@ -11,7 +11,7 @@ it('checks author references, state selectors, templates and forbidden fields',(
   const c=card();
   for(const delta of [{openings:[]},{characters:[...c.data.characters,...c.data.characters]},{state:{unknown:[]}},
     {agents:[]},{extensions:{defaultAgentId:'x'}},{ui:{stage_main:'Missing'}},
-    {lorebook:{entries:[{id:'me',prompt:'x'}]}},{lorebook:{entries:[{id:'x',prompt:'<% if ( %>'}]}},
+    {lorebook:[{id:'me',prompt:'x'}]},{lorebook:[{id:'x',prompt:'<% if ( %>'}]},
     {openings:[{...c.data.openings[0],userCharacterIds:['no']}]},{openings:[{...c.data.openings[0],state:{}}]}]){
     expect(()=>parseCard({...c,data:{...c.data,...delta}})).toThrow();
   }
@@ -56,7 +56,7 @@ it('stages author folders, exports their installed content, validates declared d
   expect((await readdir(root)).filter(n=>n.startsWith('.world-'))).toEqual([]);
 });
 it('manages tags, literal search, conflict freshness, clean copy export and confirmed removal',async()=>{
-  const {root,library,saves,sessions,state}=await world();
+  const {root,library,saves,sessions,state,read}=await world();
   const src=json(card('demo','100%_'));
   await library.import(src);
   await library.builtin(src,{id:'demo',name:'100%_'});
@@ -76,6 +76,7 @@ it('manages tags, literal search, conflict freshness, clean copy export and conf
   const copy=await library.import(src,{action:'copy',token:renewed.token});
   expect(copy.updateSourceId).toBe('demo');
   const second=saves.create({...choice,worldId:copy.id});
+  expect(read.display(second.sessionId)).toMatchObject({worldId:copy.id,id:'demo',specVersion:'1.0'});
   expect(state.query(second.sessionId,{target:global})[0]?.value).toBe(false);
   const files=createFiles(root);
   for(const id of [copy.id,'demo']){
@@ -137,7 +138,7 @@ it('validates downloaded hashes and origin, cancellation and failure without aut
   const payload=json(next).bytes;
   let body=payload;
   const hash=createHash('sha256').update(body).digest('hex');
-  const index={schemaVersion:2,id:'demo',versions:[{...next.data.publication.release,specVersion:'1.1',
+  const index={schemaVersion:2,id:'demo',versions:[{...next.data.publication.release,specVersion:'1.0',
     artifact:{sha256:hash,sizeBytes:body.length,url:'https://example.org/card',format:'json'}}]};
   let requests=0;
   const {root,library}=await world(async url=>{
@@ -152,7 +153,7 @@ it('validates downloaded hashes and origin, cancellation and failure without aut
   expect((await versions.refresh('demo')).versions[0]?.supported).toBe(false);
   await expect(apply()).rejects.toThrow('WORLD_UPDATE_CONFLICT');
   expect(requests).toBe(2);
-  index.versions[0]!.specVersion='1.1';
+  index.versions[0]!.specVersion='1.0';
   expect((await versions.refresh('demo')).versions[0]?.supported).toBe(true);
   body=Buffer.concat([payload,Buffer.from(' ')]);
   await expect(apply()).rejects.toThrow('WORLD_ARTIFACT_INVALID');
@@ -171,7 +172,7 @@ it('validates downloaded hashes and origin, cancellation and failure without aut
   expect((await readdir(root)).filter(n=>n.startsWith('.world-'))).toEqual([]);
 });
 
-it('accepts 1.1 run fields and checks each scope independently',async()=>{
+it('accepts 1.0 run fields and checks each scope independently',async()=>{
   const c=runCard();
   expect(parseCard(c).data.state?.run).toEqual(c.data.state.run);
   const {library}=await world();
@@ -218,13 +219,16 @@ it('preserves the installed definition and author keys during export',async()=>{
   const input={...paper,data:{...paper.data,resources}},source=json(input);
   const {id}=await library.import(source);
   const {sessionId}=saves.create({worldId:id,expectedRevision:1,openingId:'at_home',userCharacterId:'user_id'});
-  expect(read.display(sessionId)?.resources).toStrictEqual(resources.map(({type,items})=>({type,items:items.map(({prompt:_prompt,...visible})=>visible)})));
-  expect(store.projection.resources(id)).toEqual(resources.map(({type,items})=>({type,items:items.map(({id,prompt})=>({id,prompt}))})));
+  expect(read.display(sessionId)?.resources).toStrictEqual(resources);
+  const definition=store.worlds.definition(id);
+  expect(Object.isFrozen(definition.resources[0]?.items[0]?.metadata)).toBe(true);
+  expect(store.worlds.definition(id)).toBe(definition);
+  expect(definition.resources).toStrictEqual(resources);
   expect(library.details(id).resources).toStrictEqual(resources);
   expect(library.details(id)).toMatchObject({
     publication:{creatorNotes:'author_notes',release:{publishedAt:'2026-01-01T00:00:00Z'}},
     characters:[{id:'user_id',userSelectable:true,load:{mode:'onMention',keywordLogic:'all',excludeKeywords:['no']}}],
-    openings:[{userCharacterIds:['user_id']}],lorebook:{entries:[{load:{mode:'onDemand'}}]},
+    openings:[{userCharacterIds:['user_id']}],lorebook:[{load:{mode:'onDemand'}}],
     extensions:{coverMosaicEnabled:false,custom:{cover_mosaic_enabled:'keep'}},ui:{messageRules:[]},
     state:{global:[{id:'hp_max',value:{user_selectable:42}}]},
   });
@@ -233,7 +237,7 @@ it('preserves the installed definition and author keys during export',async()=>{
   try{
     const stage=await createFiles(root).prepare({format:'zip',bytes:await readFile(exported.path)});
     try{
-      expect(stage.card.specVersion).toBe('1.1');
+      expect(stage.card.specVersion).toBe('1.0');
       expect(stage.card.data.resources).toStrictEqual(resources);
       expect(stage.card).toEqual(parseCard(input));
     }finally{await stage.dispose();}

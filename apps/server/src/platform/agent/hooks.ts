@@ -6,13 +6,13 @@ import { freeze,type JsonObject } from './values.js';
 type ModelStep={requestIndex:number;phase:Phase;modelId:string};
 type ToolStep={requestIndex:number;toolRef:ToolRef;toolCallId:string};
 export type Steps={
-  PreCompact:RangeInfo & {trigger:'initial'|'continuation';budget:{estimatedInput:number;inputLimit:number;fixedTokens:number}};
-  PostCompact:RangeInfo & ({persisted:true;entryId:string}|{persisted:false;entryId:null});
-  PreModelRequest:ModelStep;
-  PostModelRequest:ModelStep & {status:'success'|'failed'|'cancelled';usage?:Usage;errorCode?:string};
-  PreToolUse:ToolStep & {arguments:JsonObject};
-  PostToolUse:ToolStep & {status:ToolStatus;summary?:string;errorCode?:string};
-  MessageCommitted:Committed;
+  beforeCompaction:RangeInfo & {trigger:'initial'|'continuation';budget:{estimatedInput:number;inputLimit:number;fixedTokens:number}};
+  afterCompaction:RangeInfo & ({persisted:true;entryId:string}|{persisted:false;entryId:null});
+  beforeModelRequest:ModelStep;
+  afterModelRequest:ModelStep & {status:'success'|'failed'|'cancelled';usage?:Usage;errorCode?:string};
+  beforeToolUse:ToolStep & {arguments:JsonObject};
+  afterToolUse:ToolStep & {status:ToolStatus;summary?:string;errorCode?:string};
+  messageCommitted:Committed;
 };
 export type ExecutionHooks={[K in keyof Steps]?:(input:Readonly<Steps[K]>)=>unknown};
 export function notifier(hooks?:ExecutionHooks) {

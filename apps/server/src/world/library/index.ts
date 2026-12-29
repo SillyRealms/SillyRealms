@@ -32,7 +32,10 @@ export function createLibrary(store:WorldStore,root:string,check:Check,fetcher:D
   function changeTag(name:string,next?:string){
     transaction(()=>tags.change(name,next),ids=>{for(const id of ids)changed?.(id);});
   }
-  return {page,patch,get:worlds.get,details:(id:string)=>({...worlds.get(id),...worlds.content(id).data}),
+  return {page,patch,get:worlds.get,details:(id:string)=>{
+    const {data,sourceId,specVersion}=worlds.content(id);
+    return {...worlds.get(id),...data,sourceId,specVersion};
+  },
     tags:{list:labels,move:(names:string[])=>transaction(()=>tags.move(z.array(label).parse(names))),
       rename:(name:string,next:string)=>changeTag(label.parse(name),label.parse(next)),
       remove:(name:string)=>changeTag(label.parse(name))},

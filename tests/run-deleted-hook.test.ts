@@ -7,24 +7,24 @@ async function setup(){
   Object.assign(env.definition,{plugins:[],instructions:[]});
   return env;
 }
-const bundle=(id:string,body:string,extra=false,version='1.0.0')=>pack({id,name:id,specVersion:'0.2',version,
-  runtime:{entry:'quickjs',path:'runtime/main.js',hooks:extra?['Stop','run.deleted']:['run.deleted']}},
-  '({hooks:{'+(extra?'Stop(){},':'')+'async "run.deleted"(input,ctx){'+body+'}}})');
+const bundle=(id:string,body:string,extra=false,version='1.0.0')=>pack({id,name:id,specVersion:'0.3',version,
+  runtime:{entry:'quickjs',path:'runtime/main.js',hooks:extra?['runSettled','runDeleted']:['runDeleted']}},
+  '({hooks:{'+(extra?'runSettled(){},':'')+'async "runDeleted"(input,ctx){'+body+'}}})');
 const record=`
   if(!Object.isFrozen(input)||ctx.sessionId!==input.sessionId||
-    Object.keys(ctx).sort().join()!=='pluginData,sessionId,signal')throw Error()
+    Object.keys(ctx).sort().join()!=='pluginData,sessionId,signal,state,world'||ctx.world!==null||'update' in ctx.state)throw Error()
   const key={scope:'index',scopeId:input.sessionId,key:input.deletedRunId}
   await ctx.pluginData.delete(key)
   await ctx.pluginData.set({...key,scope:'events',value:input})
 `;
-it('delivers globally to enabled instances with only private data, independently of preset selection and thread',async()=>{
+it('delivers globally to enabled instances with private data and read-only state, independently of preset selection and thread',async()=>{
   const {plugins,runtime,open,requests,events,services}=await setup();
-  await expect(plugins.install(await pack({id:quest,name:quest,specVersion:'0.2',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.deleted']}},'({hooks:{Stop(){}}})'))).rejects.toThrow();
+  await expect(plugins.install(await pack({id:quest,name:quest,specVersion:'0.3',version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runDeleted']}},'({hooks:{runSettled(){}}})'))).rejects.toThrow();
   await installAndEnable(plugins,await bundle(quest,record));
   await installAndEnable(plugins,await bundle(peer,'throw Error("private")',true));
-  expect(plugins.extension(quest)?.hooks).toEqual(['run.deleted']);
-  expect(plugins.list().map(p=>[p.id,p.hooks])).toEqual([[peer,['Stop','run.deleted']],[quest,['run.deleted']]]);
+  expect(plugins.extension(quest)?.hooks).toEqual(['runDeleted']);
+  expect(plugins.list().map(p=>[p.id,p.hooks])).toEqual([[peer,['runSettled','runDeleted']],[quest,['runDeleted']]]);
   const threadId='private/test';
   runtime.createThread('s',threadId);
   const {runId}=await open().run({...input,threadId},observer);
@@ -111,7 +111,7 @@ it('isolates saturation and errors and releases the pending set at the deadline'
   vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
   try{
     for(let i=0;i<17;i++)runtime.deleteTail('s','main');
-    expect(log).toHaveBeenCalledWith({code:'HOOK_UNAVAILABLE',id:quest,name:'run.deleted'});
+    expect(log).toHaveBeenCalledWith({code:'HOOK_UNAVAILABLE',id:quest,name:'runDeleted'});
     await new Promise<void>(resolve=>setImmediate(resolve));
     expect(slow).toHaveBeenCalledTimes(16);
     await vi.advanceTimersByTimeAsync(10_000);
@@ -132,10 +132,10 @@ it('prevents late completion writes from reviving deleted run data or a conditio
       return model.request(req);
     }};
   };
-  await installAndEnable(plugins,await pack({id:quest,name:quest,specVersion:'0.2',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['run.completed','run.deleted']}},
+  await installAndEnable(plugins,await pack({id:quest,name:quest,specVersion:'0.3',version:'1.0.0',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted','runDeleted']}},
     `({hooks:{
-      async 'run.completed'(input,ctx){
+      async 'runCompleted'(input,ctx){
         const key={scope:'index',scopeId:input.sessionId,key:input.runId}
         const {id,version}=await ctx.pluginData.set({...key,value:'pending'})
         await ctx.runData.set({key:'state',value:1})
@@ -145,7 +145,7 @@ it('prevents late completion writes from reviving deleted run data or a conditio
         try{await ctx.pluginData.set({...key,value:'late',ifMatch:{id,version}})}catch{blocked++}
         await ctx.pluginData.set({...key,scope:'result',value:blocked})
       },
-      async 'run.deleted'(input,ctx){${record}}
+      async 'runDeleted'(input,ctx){${record}}
     }})`));
   const {runId}=await open().run(input,observer);
   const key={scope:'index',scopeId:'s',key:runId};

@@ -36,8 +36,8 @@ it('projects only the latest saved row with a bounded result over a long sparse 
     const reader=history.runData('world');
     const page=vi.spyOn(reader,'page');
     const prior=queries.length;
-    const provider=await worldProvider({...target,binding,input:'go',languageName:'中文',signal,
-      paths:[['world','state','run'],['world','state','run',0,'value']],history:history.reader,
+    const provider=await worldProvider({...target,instructions:[],binding,input:'go',languageName:'中文',signal,
+      paths:[['state','run'],['state','run','money']],history:history.reader,
       runData:namespace=>{expect(namespace).toBe('world');return reader;}});
     expect(provider.variables).toBeDefined();
     expect(page).toHaveBeenCalledExactlyOnceWith({key:'state',limit:1});

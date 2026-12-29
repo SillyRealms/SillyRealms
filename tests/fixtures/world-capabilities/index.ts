@@ -12,18 +12,18 @@ export async function setup(){
   const definition=structuredClone(narrative);
   const requests:Query[]=[],steps:string[][]=[];
   const params={language:'中文',during:(_q:Query)=>{},fail:false};
-  const worldProvider=createWorldProvider(store);
+  const worldProvider=createWorldProvider(store,narrative.instructions);
   const runtime=createSessionRuntime({
     sessions,threads:thread,defaultModel:()=>models.existingModelId(settings.get().defaultApiModelConfigId),
     resolve:()=>definition,requireText:models.requireText,requireAvailable:base.presets.requireAvailable,
-    world:{...read,provide:call=>worldProvider({...call,languageName:params.language})},
+    world:{...read,state:base.state,provide:call=>worldProvider({...call,languageName:params.language})},
     async bindText(id){
       return {id,contextWindow:100000,maxTokens:8400,reasoning:false,async request(q){
         requests.push(q);
         params.during(q);
         if(params.fail)throw Error('MODEL_FAILED');
         const ids=q.phase==='compaction'?undefined:steps.shift();
-        const name=q.tools.find(tool=>tool.name.startsWith('read_materials'))?.name;
+        const name=q.tools.find(tool=>tool.name==='read_materials')?.name;
         if(ids&&!name)throw Error('MISSING_MATERIALS_TOOL');
         return {message:{role:'assistant',timestamp:Date.now(),stopReason:ids?'toolUse':'stop',content:ids?
           [{type:'toolCall',name:name!,id:'t'+requests.length,arguments:{ids}}]:

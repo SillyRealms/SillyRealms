@@ -92,17 +92,11 @@ export type SessionCommand={
   placeholder?: CommandText, disabledReason?: CommandText, color?: string
   execute(call: CommandCall): void | Promise<void>
 }
-export type WorldView=import('@sillyrealms/contracts/session').WorldPresentation & {openingId?:string;userCharacterId?:string};
-export type StateTarget={scope:'global'|'session'};
-export type StateWriteTarget=StateTarget;
-export type Field={path:string;value?:Json};
-export type WriteResult=StateTarget & {
-  path: string, success: boolean, errorCode: string | null, errorMessage: string | null
-  stateScope?: 'global' | 'session', statePath?: string, rulePath?: string
-}
-export interface StateAPI {
+import type {WorldDefinition,StateTarget,Field,StateAPI as StateAccess} from '@sillyrealms/contracts/world';
+export type {StateTarget,StateWriteTarget,Field,WriteResult,WorldDefinition} from '@sillyrealms/contracts/world';
+export type WorldView=WorldDefinition & Readonly<{openingId?:string;userCharacterId?:string}>;
+export interface StateAPI extends StateAccess {
   query(t:StateTarget, paths?:readonly string[],opts?: ReadOptions):Promise<readonly Field[]>
-  update(t:StateWriteTarget,updates:readonly {path:string,value:Json}[]):Promise<readonly WriteResult[]>
 }
 export type ModelConnection = {
   id: string, name: string, providerId: string, modelId: string, taskTags: readonly string[]

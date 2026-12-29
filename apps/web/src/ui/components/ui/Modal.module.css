@@ -22,6 +22,7 @@
   flex-shrink:0;padding:var(--space-3) var(--overlay-padding) 0;
 }
 .header h2{min-width:0;margin:0;font-size:var(--font-18);line-height:var(--line-label);font-weight:var(--weight-strong);overflow-wrap:anywhere}
+.titleWithHelp{display:flex;align-items:center;gap:var(--space-1);min-width:0}
 
 
 .body{

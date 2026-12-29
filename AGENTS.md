@@ -81,6 +81,7 @@ SillyRealms（SR）是一个面向 AI 互动世界的创作与游玩平台。平
 - 文本 Agent 共用执行循环。创作者定义行为，Runtime 控制消息结构。上下文组装、推理、执行记录与对话历史各有独立职责，具体业务通过指令、上下文提供者和工具接入。
 
 - 区分声明、可用、定义选择与实际使用。run 和 execute 显式传 agentId。Agent Definition 只用 useWorld 和有序 plugins 选择推理能力。世界由组合根接入，只有插件参与登记。Hook 和舞台不依赖预设选择。
+- 插件静态声明只归 manifest.json。Contracts 定义清单和 Hook 协议，插件 SDK 绑定实现，开发工具经公开入口复用宿主校验。Node 构建进程不执行作者脚本。Hook 与前端会话事件各自演进。
 - 执行所需要的数据、配置、资源和能力应根据实际调用上下文确定。
 - 避免通过进程全局的当前对象、当前会话、当前页面或隐式可变状态传递业务上下文。
 - 异步操作应明确来源、目标和所属生命周期。切换页面、会话、分支或配置后，已有操作不能隐式改变目标。
@@ -321,3 +322,5 @@ SillyRealms（SR）是一个面向 AI 互动世界的创作与游玩平台。平
 ## 十七、许可与分发
 
 授权边界以 [LICENSING.md](LICENSING.md) 为准。新增工作区包应声明适用许可，宽松许可包不得引入受核心协议限制的实现。变更授权时以根目录英文 LICENSE 为准，同步中文参考译文 LICENSE.zh-CN.md、核心包的英文许可副本和发行校验。SDK、插件 SDK 与 Contracts 保持 Apache-2.0。贡献签署见 [CONTRIBUTING.md](CONTRIBUTING.md)。新增、替换或改编发行内容时同步核对授权记录、原始声明与对应源码。区分本地验收和对外分发，按[交付文档](docs/release/cutover.md)验证。
+
+世界卡 1.0 使用数组 data.lorebook。世界定义和状态契约以 packages/contracts/src/world.ts 为准。改动须同步组件、插件、模板及发行输入，区分作品 id 和安装 worldId。跨插件访问世界状态走 State API，私有 RunData 不开放跨命名空间读取。

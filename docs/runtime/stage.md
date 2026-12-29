@@ -12,11 +12,11 @@ Frame 以一次性随机值、来源窗口和独立端口接入。来源令牌�
 
 ## 舞台和组件
 
-Frame 的输入框和阅读器可独立启动。首次加载组件源码时，加载器才导入 UI 编译器，首次实际编译才初始化 Wasm。世界介绍和插件设置也通过各自的 Frame 加载组件。介绍页从世界详情传入公开展示字段，读取组件附带 expectedRevision。此时 useSRWorld() 没有开局和玩家 ID。同一文档内并发加载复用编译器模块，每个加载器持有自己的编译缓存。取消某个使用者不会中止其他使用者的模块导入。最后一个会话组件释放时清理编译缓存，清理空缓存不会触发下载。加载失败沿用组件的错误反馈与恢复入口。
+Frame 的输入框和阅读器可独立启动。首次加载组件源码时，加载器才导入 UI 编译器，首次实际编译才初始化 Wasm。世界介绍和插件设置也通过各自的 Frame 加载组件。介绍页从世界详情传入完整定义，读取组件附带 expectedRevision。此时 useSRWorld() 没有开局和玩家 ID。同一文档内并发加载复用编译器模块，每个加载器持有自己的编译缓存。取消某个使用者不会中止其他使用者的模块导入。最后一个会话组件释放时清理编译缓存，清理空缓存不会触发下载。加载失败沿用组件的错误反馈与恢复入口。
 
 世界卡的 `data.ui.slots` 和插件清单的 `ui.slots` 共用[插槽声明格式](../authoring.md#组件与消息规则)。导入时校验字段和同来源组件引用，运行时按声明顺序读取。
 
-Frame 固定持有阅读器、Composer 和[七个位置](../authoring.md#组件与消息规则)。Host 与 Frame 的通信协议版本为 11，握手失败请刷新。平台内容层创建独立层叠上下文，浮层位于普通内容上方。Composer 在内容层之上，`--sr-composer-inset` 跟随实际高度。无扩展也能阅读和发送。
+Frame 固定持有阅读器、Composer 和[七个位置](../authoring.md#组件与消息规则)。Host 与 Frame 的通信协议版本为 12，握手失败请刷新。平台内容层创建独立层叠上下文，浮层位于普通内容上方。Composer 在内容层之上，`--sr-composer-inset` 跟随实际高度。无扩展也能阅读和发送。
 
 会话组件通过 `assets.get`、`assets.read`、`assets.write` 访问文件。Host 从组件作用域取绑定，平台身份不得代调。世界查询携带视图版本，身份或版本变化时重新取得服务。Host 将相对展示地址补成绝对 URL，通过 MessagePort 传递 Blob。组件卸载时取消请求。无会话仅允许按自身 URI 查询展示信息。有效上下文查询仍只开放给平台。
 
@@ -145,4 +145,6 @@ Frame 对完整回执和平台 SSE 使用相同的校验与处理入口，保留
 
 会话中的世界和插件组件可使用 `useSRState('money', {scope:'session'})`。读取 loading、error 和 exists，区分加载、失败、缺失及显式 null。调用 set 更新该作用域的字段。收到平台 `state.changed` 通知后，订阅相同作用域且路径相关的组件重新读取。世界介绍页可通过 `useSRStateAPI()` 访问 global。
 
-世界模板中的 `world.state.run` 按当前 Thread 最近一次保存的值读取，独立于组件 SDK。组件状态接口只支持 global 与 session。开局初始化不会触发逐轮复制或结算。
+会话中的 `useSRStateAPI()` 和 `useSRSession().state` 均支持三个作用域。`useSRState('money', {scope:'run'})` 跟随主线程最新值，只读。传入 `{scope:'run', threadId, runId}` 时读取截至该轮的有效值，并可用 `set` 写入该轮。删轮后重新查询，指定已删除轮次会返回错误。历史修订也可影响该线程后续没有单独快照的轮次。
+
+`useSRWorld()` 读取[完整定义](world-capabilities.md#模板变量)。组件通过 `world.worldId` 定位安装与资源，`world.id` 标识作品。

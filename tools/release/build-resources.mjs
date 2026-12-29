@@ -64,7 +64,7 @@ export async function emitResources(root,dest){
     const path=await source('preinstall/worlds',entry);
     const {bytes}=await archive(path);
     const info=await json(join(path,'world.json'));
-    assert.ok(info.specVersion==='1.1'&&!Object.hasOwn(info,'spec_version'));
+    assert.ok(info.specVersion==='1.0'&&!Object.hasOwn(info,'spec_version'));
     const {id,name,publication}=info.data;
     worlds.push({id,name,version:publication.release.version,...await emit('preinstall/worlds',id+'.zip',bytes)});
   }

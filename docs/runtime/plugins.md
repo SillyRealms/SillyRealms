@@ -1,14 +1,16 @@
 # 插件安装与调用
 
+插件开发工具的安装、生成、检查和打包流程见 [CLI 指南](../plugin-development.md)。本页说明最终包协议、脚本绑定和宿主行为。
+
 ## 声明和启用
 
-插件 ZIP 的根清单 `manifest.json` 使用 `specVersion: "0.2"`，`id` 为 `publisher/name`，`version` 为 SemVer。包至少提供 agents、runtime、settings、ui 之一或含有效技能。路径均相对于包根。设置页和组件使用 components 下的 TSX，包内 Agent 使用 agents 下的 JSON，QuickJS 入口使用 runtime 下的 JS。图片等素材可用 sr-asset 地址。
+插件 ZIP 的根清单 `manifest.json` 使用 `specVersion: "0.3"`，`id` 为 `publisher/name`，`version` 为 SemVer。包至少提供 agents、runtime、settings、ui 之一或含有效技能。路径均相对于包根。设置页和组件使用 components 下的 TSX，包内 Agent 使用 agents 下的 JSON，QuickJS 入口使用 runtime 下的 JS。图片等素材可用 sr-asset 地址。
 
 例如一个提供天气和两份 Agent 的包可使用下面的清单。
 
 ```json
 {
-  "specVersion":"0.2","id":"alice/weather","name":"天气","version":"1.0.0",
+  "specVersion":"0.3","id":"alice/weather","name":"天气","version":"1.0.0",
   "agents":[
     {"id":"guide","path":"agents/guide.json","install":true},
     {"id":"brief","path":"agents/brief.json"}
@@ -17,14 +19,62 @@
     "entry":"quickjs","path":"runtime/main.js",
     "variables":["description"],"dynamicContext":true,
     "tools":[{"name":"forecast","title":"预报","description":"读取指定地点的天气","arguments":{"place":"string"}}],
-    "hooks":["Stop"]
+    "hooks":["runSettled"]
   }
 }
 ```
 
 `agents` 中 ID 必须唯一、非空且不含 `#`，与文件内 ID 相同。每个文件遵循 [Agent 定义 1.1](models-and-agents.md#agent-定义)。安装时任一文件无效就拒绝整包。启用后可用 `alice/weather#guide` 和 `alice/weather#brief` 调用原文，仅第一份还会写入可编辑的 `plugin:alice/weather#guide`。无须脚本的包省略 runtime，纯配置和纯 UI 包不启动 QuickJS。
 
-`runtime/main.js` 是独立表达式，求值结果符合 [PluginEntry](../../packages/sr-plugin-sdk/src/runtime.ts)。下面的例子从本插件存储读取已有值。
+## 绑定运行时
+
+### 使用生成入口
+
+以上清单对应的 TypeScript 源入口使用 `@sillyrealms/plugin-sdk` 0.3.0。生成的 `./generated/runtime` 导出 `defineRuntime` 和类型 `Plugin`。作者只在清单中声明名称、参数、事件和元数据，改完清单后重新生成。
+
+```ts
+import { defineRuntime } from './generated/runtime'
+import { registerWeather } from './weather'
+
+export default defineRuntime(plugin => {
+  plugin.variables(async (_scope, ctx) => {
+    const row = await ctx.pluginData.get({scope:'weather', scopeId:ctx.sessionId, key:'today'})
+    return {description:row?.value ?? '未记录'}
+  })
+  plugin.dynamicContext(scope => scope.input.includes('出行')
+    ? [{key:'travel', title:'行前提示', content:'提醒玩家留意天气。', retention:'temporary'}]
+    : [])
+  registerWeather(plugin)
+  plugin.hook('runSettled', async (input, ctx) => {
+    await ctx.events.emit({event:'weather.finished', data:{status:input.status}})
+  })
+})
+```
+
+在相邻的 `weather.ts` 中显式传入同一个绑定对象。参数 `place` 由清单推导为字符串。
+
+```ts
+import type { Plugin } from './generated/runtime'
+
+export function registerWeather(plugin: Plugin) {
+  plugin.tool('forecast', async ({place}, _scope, ctx) => {
+    const row = await ctx.pluginData.get({scope:'weather', scopeId:ctx.sessionId, key:place})
+    return row ? {text:String(row.value), references:[{refId:place}]} : {text:'暂无记录'}
+  })
+}
+```
+
+使用 JavaScript 时仍可导入同一个生成入口。在 `weather.js` 的辅助函数上方写 `/** @param {import('./generated/runtime').Plugin} plugin */`，启用 `allowJs` 和 `checkJs` 即可检查名称和参数。运行时无需导入 `Plugin`。
+
+生成入口只调用 [SDK 的 createDefineRuntime](../../packages/sr-plugin-sdk/src/define-runtime.ts)，传入 `variables`、`dynamicContext`、`tools` 的名称和参数类型、`hooks`。工具标签、描述等展示信息仍由清单提供。构建时将模块和 SDK 实现打包为清单 `runtime.path` 指向的单个 JS 表达式。宿主不安装作者依赖，也不加载 TypeScript 源文件。
+
+每次 `defineRuntime(setup)` 都同步构造独立的 `PluginEntry`。检查包和运行脚本都可能重新求值，不能依赖 setup 只执行一次或使用全局注册表。setup 不返回值，不能异步初始化。它返回或抛错后绑定立即关闭，保留引用也不能延迟追加。业务处理函数可以异步执行。声明变量时绑定一次 `variables`，声明动态上下文时绑定一次 `dynamicContext`。每个工具和每个订阅的 Hook 各绑定一次。遗漏、未声明、重复、非函数绑定均报错，按名称和清单位置定位，如 `tools.forecast` 对应 `runtime.tools[0].name`。构造时不执行处理函数。
+
+例如清单已声明第一个工具 `forecast`，缺少对应绑定会提示 `Missing handler tools.forecast at manifest.json: runtime.tools[0].name`。宿主对可核对的签名错误报告 `PLUGIN_DECLARATION_MISMATCH`，附上 `packageField`、`exportName` 和 `reason`。修正清单或对应绑定后重新检查。
+
+### 直接编写表达式
+
+也可直接交付以下 `runtime/main.js`。外层括号让对象成为独立表达式，求值结果符合 [PluginEntry](../../packages/sr-plugin-sdk/src/runtime.ts)，使用同一份清单。
 
 ```js
 ({
@@ -43,31 +93,57 @@
     }
   },
   hooks: {
-    async Stop(input, ctx) {
+    async runSettled(input, ctx) {
       await ctx.events.emit({event:'weather.finished',data:{status:input.status}})
     }
   }
 })
 ```
 
-未提供的类别应同时省略声明与实现。变量名列表、工具名和事件名不得重复，动态上下文只声明 `true`。工具参数为必填名称到 string、number、boolean 的映射。变量只可返回声明键。工具返回 `text`，可附 `data`、`summary` 和仅含 `refId` 的引用，归属由宿主填写。预检沙箱核对导出签名并立即释放。每次调用使用独立 Worker 和虚拟机，禁止系统模块、文件和网络。取消会终止执行。跨次数据保存在宿主存储。
+未提供的类别应同时省略声明与实现。变量名列表、工具名和事件名不得重复，动态上下文只声明 `true`。工具参数为必填名称到 string、number、boolean 的映射。变量返回 JSON 对象，可只提供声明键的子集，也可以返回空对象。返回额外键会在实际求值时报 `UNDECLARED_VARIABLE`，模板读取缺失值仍按模板规则处理。工具返回 `text`，可附 `data`、`summary` 和仅含 `refId` 的引用，归属由宿主填写。两种写法最终都经过同一 QuickJS 沙箱。宿主核对导出与清单一一对应，检查后立即释放。仅通过 TypeScript 检查不能代替宿主校验。每次调用使用独立 Worker 和虚拟机，禁止系统模块、文件和网络。取消会终止执行。跨次数据保存在宿主存储。
 
-安装后先启用，再在预设的 `plugins` 中显式加入 `alice/weather`。指令或使用中的世界资料可以引用 `<%- variables['alice/weather'].description %>`。执行开始按预设顺序绑定已启用插件的推理能力，未引用变量时不调用变量函数。事件订阅和 UI 由已启用实例提供，与预设的插件依赖列表独立。
+安装后先启用，再在预设的 `plugins` 中显式加入 `alice/weather`。指令或使用中的世界资料可以引用 `<%- variables['alice/weather'].description %>`。执行开始按预设顺序绑定已启用插件的推理能力，未引用变量时不调用变量函数。预设依赖只控制模板变量、动态上下文、工具和技能。已启用实例的 Hook、UI 和组件主动调用独立生效。组件调用 `run` 或 `execute` 使用目标预设的依赖。包内预设若要使用本插件的推理能力，也须在自己的 `plugins` 中显式列出本插件。
 
 变量、动态上下文和工具收到 `scope` 与 `ctx`。前者含 `providerType: 'plugin'`、完整 `providerId`、执行与目标信息、输入、模型及定义的 id 和 name。后者的 `runtimeConfig` 只投影会话的 agentId、apiModelConfigId、thinkingLevel。实际执行的定义以 `scope.definition.id` 为准。`ctx.world` 为绑定的 `{worldId,userCharacterId,openingId}` 或 null，可读取这三个 ID 与是否使用世界推理能力无关。脚本拿不到宿主凭据和未投影的世界原文。
 
 React 组件和设置页通过 Hook `useSRPlugin().pluginData` 使用 get、list、set、delete。会话组件通过另一个 Hook `useSRSession().runData` 使用 get、set、delete 访问本来源指定轮次的数据。设置页没有会话。
 
-变量、动态上下文和临时工具可用 `ctx.pluginData.get/list`，正式工具另有 set 和 delete。所有插件 Hook 都可读写 pluginData，正式执行中的 Hook 还可读写绑定的 RunData。PluginData 由插件 ID、scope、scopeId、key 定位，与存档生命周期独立。更新和删除可传 ifMatch 的字符串行 ID 和数字版本。已提交操作不会因后续工具失败回滚。
+变量、动态上下文和临时工具可用 `ctx.pluginData.get/list`，正式工具另有 set 和 delete。所有插件 Hook 都可读写 pluginData，正式执行中的 Hook 还可读写绑定的 RunData。临时执行的步骤 Hook 只可查询历史轮次的 RunData。PluginData 由插件 ID、scope、scopeId、key 定位，与存档生命周期独立。更新和删除可传 ifMatch 的字符串行 ID 和数字版本。已提交操作不会因后续工具失败回滚。
+
+## Hook 名称和触发资格
+
+清单 `runtime.hooks`、`plugin.hook(name, handler)` 和对象表达式的 `hooks` 键均使用下表的新名称，区分大小写。输入及上下文以 [Hook 契约](../../packages/contracts/src/hooks.ts) 为准。旧名列只供作者迁移源码，不接受别名或混用。升级时同步更新清单版本、订阅数组和实现，再重新生成并构建。不要批量改写前端事件字符串。
+
+| 旧 Hook | 现行 Hook | 触发范围 | 触发时机及关键输入 |
+| --- | --- | --- | --- |
+| `UserPromptSubmit` | `userPromptSubmitted` | 正式 | 取得 Thread 写入凭证后、受理前，含 `input`，尚无正式 `runId` |
+| `RunAccepted` | `runAccepted` | 正式 | 受理事务提交后，含 `contextIds`、`userEntryId` 和 `tipEntryId` |
+| `MessageCommitted` | `messageCommitted` | 正式 | 用户、助手或工具结果记录提交后，含 `entryId`、`role`、`status` |
+| `PreCompact` | `beforeCompaction` | 步骤 | 实际开始压缩时，含范围、触发阶段与预算 |
+| `PostCompact` | `afterCompaction` | 步骤 | 压缩成功后，含范围、`persisted` 和 `entryId`，临时压缩不落库 |
+| `PreModelRequest` | `beforeModelRequest` | 步骤 | 每次初始、续调或压缩请求前，含 `requestIndex`、`phase` 和 `modelId` |
+| `PostModelRequest` | `afterModelRequest` | 步骤 | 模型请求结束时，报告成功、失败或取消，可含用量和错误码 |
+| `PreToolUse` | `beforeToolUse` | 步骤 | 实际执行工具前，含原始 `toolRef`、`toolCallId` 和参数 |
+| `PostToolUse` | `afterToolUse` | 步骤 | 工具处理结束时，报告成功、失败或中断，可含摘要和错误码 |
+| `Interrupt` | `runInterruptRequested` | 正式 | 匹配当前任务的主动停止请求首次成功标记时 |
+| `Stop` | `runSettled` | 正式 | 终态落库并释放凭证后，含 `completed` 或 `stopped`、停止原因和用量 |
+| `run.completed` | `runCompleted` | 正式成功 | 原轮正常完成后异步处理，可读取最终正文并追加一次推理 |
+| `run.deleted` | `runDeleted` | 删除 | 删除正式尾轮的最外层事务提交后，含被删除轮次 ID，无消息正文 |
+
+- **正式**指 `agent.run`。**步骤**适用于正式执行和有会话的 `agent.execute`，仅在实际发生相应步骤时通知。无会话执行、`agent.complete` 和完成回调的追加推理不触发这些 Hook。
+- 执行开始时固定已启用、加载成功且订阅对应事件的实例。仅订阅 Hook 的插件也有资格。普通通知不等待业务结果，不能通过返回值否决、重写或重试主任务。分派顺序不保证回调完成顺序。删除按删除提交时的实例单独派发。
+- `runSettled` 和 `runCompleted` 是两次独立通知。主动中断、长度截断、模型失败等只要成功写入停止终态就有前者，没有后者。受理前失败、终态事务失败、开局和启动恢复均不会补发成功通知。
+- 组件仍订阅平台会话事件 `run.completed`、`run.stopped`、`run.deleted`。插件通过 `ctx.events.emit` 发布的业务名如 `weather.finished` 也保持不变。发布事件不会调用服务端 Hook。
 
 ## Hook 发布会话事件
 
 执行类 Hook 在有会话时可使用 `ctx.events`。删除 Hook、变量、动态上下文、工具和组件没有发布入口。在回调结束前等待发送完成。
 
 ```ts
-const hooks = {
-  async Stop(input, ctx) {
-    if (!ctx.events) return
+import type { LifecycleHooks } from '@sillyrealms/plugin-sdk'
+
+const hooks: LifecycleHooks = {
+  async runSettled(input, ctx) {
     await ctx.events.emit({
       event: 'quest.checked',
       data: { status: input.status }
@@ -95,7 +171,7 @@ useEffect(() => events.subscribe(
 | 订阅 | 范围 |
 | --- | --- |
 | `subscribe(fn)` 或 `subscribe({}, fn)` | 当前会话全部公开事件 |
-| `subscribe({provider:{providerType:'world',providerId:world.id}}, fn)` | 当前世界安装产生的媒体事件 |
+| `subscribe({provider:{providerType:'world',providerId:world.worldId}}, fn)` | 当前世界安装产生的媒体事件 |
 | `subscribe({events:['state.changed']}, fn)` | 各来源的同名事件 |
 | `subscribe(['run.completed'], fn)` | 仅平台正式完成通知 |
 | `subscribe({provider:{providerType:'plugin',providerId:'demo/quest'}, events:['tts.completed']}, fn)` | 该插件的语音完成通知及同名 Hook 事件 |
@@ -160,22 +236,22 @@ key 不能留首尾空白。title 和 content 必须包含非空白文字。deta
 
 ## Hook 中的数据读写
 
-执行类 Hook 获得两组异步方法。删除 Hook 只获得 pluginData。只声明 hooks 的插件也能使用，每次调用传一个对象。宿主按登记的插件 ID 隔离两种存储，禁止指定其他插件或其他轮次作为写入目标。
+执行类 Hook 获得两组异步存储方法。删除 Hook 只获得 pluginData。只声明 hooks 的插件也能使用，每次调用传一个对象。宿主按登记的插件 ID 隔离两种存储，禁止指定其他插件或其他轮次作为写入目标。
 
 | 入口 | 方法 | 生效范围 |
 | --- | --- | --- |
 | `ctx.pluginData` | get、list、set、delete | 插件私有数据。所有 Hook 均可读写，独立提交，按需传 `ifMatch: {id,version}` |
 | `ctx.runData` | get、page、set、delete | 绑定本次正式执行的原轮。省略 runId 读取本轮，历史读取不超过受理前的上界。写入可传 version |
 
-`UserPromptSubmit` 的执行与 Provider 准备并行。受理前已完成的 RunData 写入与变量阶段共享准备值，随受理提交。若 dynamicContext 正在覆盖同一个键，为防止覆盖已暂存的版本，提交前该 Hook 再改此键会被拒绝。受理失败不会留下轮次数据，独立的 PluginData 写入仍保留。不要依赖 Hook 在变量或上下文之前完成。
+`userPromptSubmitted` 的执行与 Provider 准备并行。受理前已完成的 RunData 写入与变量阶段共享准备值，随受理提交。若 dynamicContext 正在覆盖同一个键，为防止覆盖已暂存的版本，提交前该 Hook 再改此键会被拒绝。受理失败不会留下轮次数据，独立的 PluginData 写入仍保留。不要依赖 Hook 在变量或上下文之前完成。
 
-受理后，包含延迟执行的 `UserPromptSubmit` 在内的 Hook 直接读写原轮。执行中、停止后和正常完成后都沿用该目标。下一轮开始不会改变目标。删除原轮后无法再操作它。每次调用应在回调内 await，回调结束或实例失效后权限关闭。不同回调可能并发，修改同一键前请读取版本并处理冲突。
+受理后，包含延迟执行的 `userPromptSubmitted` 在内的 Hook 直接读写原轮。执行中、停止后和正常完成后都沿用该目标。下一轮开始不会改变目标。删除原轮后无法再操作它。每次调用应在回调内 await，回调结束或实例失效后权限关闭。不同回调可能并发，修改同一键前请读取版本并处理冲突。
 
 有会话的临时 `execute` 也可触发模型、压缩和工具通知。此时 `input.mode` 为 `execute`，PluginData 可读写。RunData 只允许 `page` 或显式 `get({key,runId})` 查询本次执行历史，隐式读取、set 和 delete 会被拒绝。无会话执行不分派这些插件通知。
 
 ```js
-// 在 runtime.hooks 中声明 Stop
-async function Stop(input, ctx) {
+// 在 runtime.hooks 中声明 runSettled
+async function runSettled(input, ctx) {
   const group = {scope: 'session', scopeId: input.sessionId}
   const settings = await ctx.pluginData.get({...group, key: 'settings'})
   if (settings?.value?.record === false) return
@@ -190,12 +266,12 @@ async function Stop(input, ctx) {
 
 ## 删除事件 Hook
 
-在 `runtime.hooks` 声明 `"run.deleted"` 并导出同名函数。插件启用并成功加载后，插件可收到所有会话、所有 Thread（包括私有对话）的正式尾轮删除通知。无需打开页面、选中插件或配置模型。重新生成删除原轮也会通知。删除整个对话或会话不逐轮通知。安装预览和详情展示此范围，预设不提供删除通知开关。
+在 `runtime.hooks` 声明 `"runDeleted"` 并导出同名函数。插件启用并成功加载后，插件可收到所有会话、所有 Thread（包括私有对话）的正式尾轮删除通知。无需打开页面、选中插件或配置模型。重新生成删除原轮也会通知。删除整个对话或会话不逐轮通知。安装预览和详情展示此范围，预设不提供删除通知开关。
 
 ```js
 ({
   hooks: {
-    async 'run.deleted'({sessionId, threadId, deletedRunId}, {pluginData}) {
+    async runDeleted({sessionId, threadId, deletedRunId}, {pluginData}) {
       const key = {scope: 'run-index', scopeId: sessionId, key: deletedRunId}
       const row = await pluginData.get(key)
       if (row && row.value.threadId === threadId) {
@@ -206,13 +282,13 @@ async function Stop(input, ctx) {
 })
 ```
 
-输入是冻结的 [RunDeleted](session-runtime.md#删除尾轮)。回调可能晚于下一轮开始，按 deletedRunId 清理。上下文只有 sessionId、signal 和本插件可读写的 pluginData。无法访问正文、历史、runData、events 或 agent。原轮 RunData 已级联清除，迟到的写入会失败。插件私有数据独立保留。更新关联行时传 ifMatch，避免旧任务无条件写入重新创建记录。
+输入是冻结的 [RunDeleted](session-runtime.md#删除尾轮)。回调可能晚于下一轮开始，按 deletedRunId 清理。上下文含 sessionId、signal、本插件可读写的 pluginData、world 和只读 state。无法访问正文、历史、runData、events 或 agent。原轮 RunData 已级联清除，迟到的写入会失败。插件私有数据独立保留。更新关联行时传 ifMatch，避免旧任务无条件写入重新创建记录。
 
 最外层事务提交后，每个已登记实例最多分派一次。停用期间不补发，替换后不转交新实例。删除通知复用普通通知队列，每实例最多 16 个待完成删除任务，含排队限时 10 秒。超时、饱和或失败不影响删除和后续生成。完成回调单独计数。后台任务占用参与退役、带数据卸载保护、关服取消与升级前的两次忙碌检查。
 
 ## 完成事件 Hook
 
-在当前清单 `runtime.hooks` 中声明 `"run.completed"`，按完整键名导出函数。下面的示例同时在 `runtime` 中声明 `"dynamicContext": true`。启用且被预设显式依赖时，动态上下文方法才会写入本轮任务数据。完成事件另按订阅分发，未依赖本插件时也可能收到，此时示例会跳过不存在的记录。每个订阅实例在正式执行成功后最多处理一次。每个完成回调有独立的 60 秒总期限，含追加推理与处理，超时记录 `HOOK_TIMEOUT`。取消、并发和回收见[会话与执行](session-runtime.md)。普通 Stop 继续报告结束原因。平台同名会话事件独立发送，前端无需等待插件处理。
+在 `runtime.hooks` 中声明 `"runCompleted"` 并导出同名函数。下面的示例同时在 `runtime` 中声明 `"dynamicContext": true`。启用且被预设显式依赖时，动态上下文方法才会写入本轮任务数据。完成事件另按订阅分发，未依赖本插件时也可能收到，此时示例会跳过不存在的记录。每个订阅实例在正式执行成功后最多处理一次。每个完成回调有独立的 60 秒总期限，含追加推理与处理，超时记录 `HOOK_TIMEOUT`。取消、并发和回收见[会话与执行](session-runtime.md)。普通 `runSettled` 报告结束原因。平台会话事件 `run.completed` 独立发送，前端无需等待插件处理。
 
 ```js
 ({
@@ -223,7 +299,7 @@ async function Stop(input, ctx) {
     return []
   },
   hooks: {
-    async 'run.completed'(input, ctx) {
+    async runCompleted(input, ctx) {
       const row = await ctx.runData.get({ key: 'quest' })
       if (!row || row.value.done || !input.assistantText) return
       const reply = await ctx.agent.complete({ instruction: '任务本轮明确完成时回答 yes，否则回答 no。' })
@@ -248,13 +324,17 @@ async function Stop(input, ctx) {
 | `github` | 通过 GitHub 入口安装或从发行索引 `preinstalledPlugins` 预装。绑定公开仓库和正式 Release 的实际提交 |
 | `local` | 手动导入的 ZIP，包括用户从 GitHub 下载后上传的 ZIP |
 
+预装原件及版本见[发行清单](../../distribution/manifest.json)。插件发行版本与清单协议版本分别校验。
+
+宿主只接受当前清单版本。已安装旧包保留原安装记录、文件和私有数据，启动不改写包，不登记旧脚本或 UI，提示插件协议不受支持（`PLUGIN_SPEC_UNSUPPORTED`）。用户可确认安装更新后的兼容包或卸载。作者迁移步骤见 [Hook 名称和触发资格](#hook-名称和触发资格)。
+
 启动加载未删除的安装，再按完整 ID 检查工作区首次登记时待处理的预装项。新增清单项只影响新工作区。只有从未写入安装记录的 ID 才有预装资格。发行输入锁定数字仓库 ID、仓库全名、正式版本、提交和 ZIP 摘要。宿主本地核验摘要、包清单及运行时，按普通 GitHub 来源安装。预装不覆盖已有定义。单项失败记录 `PLUGIN_PREINSTALL_FAILED`，下次启动重试。清单 ID 必须唯一。
 
 平台升级不会借预装覆盖已有版本、换源、修复加载失败的包、恢复已卸载插件或重置启停选择。从预装清单中移除一个插件不会卸载它。用户仍可自行更新或换源。
 
 首次安装、预装、卸载后重装一律关闭。通过 `PATCH /api/v1/plugins/:publisher/:name/enabled` 提交 `{"enabled":true}` 或 `{"enabled":false}`，一次启停整个插件。启用成功后开放已声明的设置、UI、包内预设和订阅。覆盖和升级保留整包启用状态，失败时保留原安装。
 
-插件管理页从已校验的目录生成只读能力标签。模板变量、动态上下文、工具、技能、Hook、组件、消息规则和预设各显示至多一个标签。组件标签要求存在插槽挂载或使用组件的消息规则。插件设置有单独入口，仅供设置使用的组件不计入能力。查看标签不启动脚本。V9 保留 `plugins.disabled_capabilities` 原有列和约束，安装、管理与执行均不读取或更新其内容。
+插件管理页从已校验的目录生成只读能力标签。模板变量、动态上下文、工具、技能、Hook、组件、消息规则和预设各显示至多一个标签。组件标签要求存在插槽挂载或使用组件的消息规则。插件设置有单独入口，仅供设置使用的组件不计入能力。查看标签不启动脚本。V10 保留 `plugins.disabled_capabilities` 原有列和约束，安装、管理与执行均不读取或更新其内容。
 
 管理列表和舞台插件先列 GitHub 再列本地，组内按完整 ID 升序。世界卡声明在插件之前。同一来源按声明顺序。玩家可另设消息规则顺序，推理依赖顺序由预设的 `plugins` 数组控制。
 
@@ -301,3 +381,18 @@ async function Stop(input, ctx) {
 ## 组件文件访问
 
 [useSRAssets](../authoring.md#访问随包文件与上传文件) 可浏览当前世界与已启用且加载成功的插件包。插件无需挂载 UI 或提供模型上下文。显式来源只访问该包 `assets/` 下的普通文件，排除平台保留产物。该目录可被其他组件发现，请勿放入私有数据。上传和生成文件只通过自身省略来源的 URI 查询或读取，写入也始终归调用方。
+
+## 世界定义与状态
+
+变量、动态上下文、工具和服务端 Hook 可读 `ctx.world`，无绑定时为 null。该对象含[完整世界定义](world-capabilities.md#模板变量)和存档绑定。推理是否打开 useWorld 只影响预设的世界能力。临时 execute 和 runDeleted 的 `ctx.state` 只允许 query。正式 run 可用 update。没有世界绑定时状态操作失败。
+
+```ts
+const target = { scope: 'run', runId: input.runId } as const
+const [balance] = await ctx.state.query(target, ['gold'])
+if (balance?.value !== undefined) {
+  const [result] = await ctx.state.update(target, [{ path: 'gold', value: 400 }])
+  if (!result?.success) throw Error(result?.errorCode ?? 'STATE_UPDATE_FAILED')
+}
+```
+
+平台绑定会话、当前线程和可读上界，省略 threadId 即使用该线程。查询省略 runId 取上界内最近实存值。写入只接受已有轮次。更新使用绝对值，遵循[世界状态约束](world.md#状态读写)。其他插件可以读取这些公开值，各自的私有 RunData 仍按插件隔离。

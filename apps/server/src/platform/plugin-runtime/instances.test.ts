@@ -3,6 +3,30 @@ import type {Observation,NodeStatus} from '@sillyrealms/contracts/observation';
 import {createPluginInstances} from './instances.js';
 import {registry} from '../session-runtime/hooks.js';
 
+it('leases independent step subscribers on execute and keeps formal notifications exclusive to run',async()=>{
+  const instances=createPluginInstances();
+  const done=()=>{};
+  const mixed=instances.prepareRegistration('demo/mixed',{hooks:{
+    beforeCompaction:done,afterCompaction:done,beforeModelRequest:done,afterModelRequest:done,
+    beforeToolUse:done,afterToolUse:done,runSettled:done,
+  }},false)();
+  const formal=instances.prepareRegistration('demo/formal',{hooks:{userPromptSubmitted:done,runInterruptRequested:done}},false)();
+  for(const ids of [[],['demo/formal']]){
+    const task=instances.acquire(ids,'execute');
+    expect([...task.bound.keys()]).toEqual(['demo/mixed',...ids]);
+    expect([...task.subscribers.keys()]).toEqual(['beforeCompaction','afterCompaction','beforeModelRequest',
+      'afterModelRequest','beforeToolUse','afterToolUse']);
+    task.release();
+  }
+  const task=instances.acquire([],'run');
+  expect(task.subscribers.get('runSettled')?.[0]?.[0]).toBe('demo/mixed');
+  expect(task.subscribers.get('runInterruptRequested')?.[0]?.[0]).toBe('demo/formal');
+  task.release();
+  await Promise.all([mixed(),formal()]);
+  expect(instances.acquire([],'execute').bound.size).toBe(0);
+  instances.close();
+});
+
 it.each([
   {handlers:[],expected:'completed'},
   {handlers:['completed','completed'],expected:'completed'},
@@ -13,7 +37,7 @@ it.each([
   {handlers:['cancelled','cancelled'],expected:'partialFailure'}
 ])('summarizes $handlers as $expected after all handlers settle',async({handlers,expected})=>{
   const reg=registry(createPluginInstances);
-  handlers.forEach((status,i)=>reg.register(String(i),{hooks:{Interrupt(){
+  handlers.forEach((status,i)=>reg.register(String(i),{hooks:{runInterruptRequested(){
     if(status==='failed')throw Error('failed');
   }}}));
   const results:NodeStatus[]=[];
@@ -32,7 +56,7 @@ it.each([
     update(){},finish(){}
   };
   const plan=reg.acquire(handlers.map((_,i)=>String(i)));
-  plan.dispatch('Interrupt',{agentId:'a',executionId:'r',mode:'run',runId:'r',sessionId:'s',threadId:'t',timestamp:0},trace);
+  plan.dispatch('runInterruptRequested',{agentId:'a',executionId:'r',mode:'run',runId:'r',sessionId:'s',threadId:'t',timestamp:0},trace);
   if(handlers.some(status=>status!=='failed'))expect(summary).not.toHaveBeenCalled();
   handlers.forEach((status,i)=>{if(status==='cancelled')plan.bound.get(String(i))!.abort.abort();});
   await Promise.resolve();
@@ -50,23 +74,23 @@ it('scopes each notification to its own callback and original target, even witho
   const old: (()=>Promise<void>)[]=[];
   const noSession=vi.fn();
   reg.register('demo/notice',{hooks:{
-    UserPromptSubmit(_,ctx){
+    userPromptSubmitted(_,ctx){
       old.push(()=>ctx.events!.emit(change));
       return ctx.events!.emit(change);
     },
-    async Interrupt(input,ctx){
+    async runInterruptRequested(input,ctx){
       const emit=()=>ctx.events!.emit(change);
       old.push(emit);
       if(input.runId==='first')await held;
       await emit();
     },
-    PreModelRequest(_,ctx){noSession(Object.keys(ctx));},
+    beforeModelRequest(_,ctx){noSession(Object.keys(ctx));},
   }});
   const plan=reg.acquire(['demo/notice']);
-  plan.dispatch('UserPromptSubmit',{...identity,input:'x'});
-  plan.dispatch('Interrupt',{...identity,runId:'first'});
-  plan.dispatch('Interrupt',{...identity,sessionId:'other',threadId:'side',executionId:'next',runId:'next'});
-  plan.dispatch('PreModelRequest',{mode:'execute',agentId:'a',timestamp:1,executionId:'temp',modelId:'m',phase:'initial',requestIndex:0});
+  plan.dispatch('userPromptSubmitted',{...identity,input:'x'});
+  plan.dispatch('runInterruptRequested',{...identity,runId:'first'});
+  plan.dispatch('runInterruptRequested',{...identity,sessionId:'other',threadId:'side',executionId:'next',runId:'next'});
+  plan.dispatch('beforeModelRequest',{mode:'execute',agentId:'a',timestamp:1,executionId:'temp',modelId:'m',phase:'initial',requestIndex:0});
   expect(noSession).toHaveBeenCalledWith(['signal','captureError']);
   release();
   await held;
@@ -85,20 +109,20 @@ it('drains retained emitters across retirement and expires them on return, failu
   try{
     for(const action of ['return','throw','abort','replace','shutdown']){
       let emit!:()=>Promise<void>;
-      const off=reg.register('test/quest',{hooks:{Interrupt(_,ctx){
+      const off=reg.register('test/quest',{hooks:{runInterruptRequested(_,ctx){
         emit=()=>ctx.events!.emit(change);
         if(action==='throw')throw Error('failed');
         if(action!=='return')return new Promise<void>(resolve=>ctx.signal.addEventListener('abort',()=>resolve(),{once:true}));
       }}});
       const plan=reg.acquire(['test/quest']);
-      plan.dispatch('Interrupt',input);
+      plan.dispatch('runInterruptRequested',input);
       plan.release();
       const replacement=action==='replace'?reg.prepareRegistration('test/quest',{hooks:{}},true)():undefined;
       if(action==='abort')off();
       if(action==='abort'||action==='replace'){
         await emit();
         const next=reg.acquire(['test/quest']);
-        expect(next.bound.get('test/quest')?.hooks?.Interrupt).toBeUndefined();
+        expect(next.bound.get('test/quest')?.hooks?.runInterruptRequested).toBeUndefined();
         next.release();
       }
       reg.close();
@@ -115,7 +139,7 @@ it('leases only requested plugins and subscribers for the current execution mode
   const inUse=(id:string)=>reg.inUse(id,()=>false);
   for(let n=0;n<100;n++){
     const id='test/p'+n;
-    reg.register(id,{source:{id,title:id,tools:[]},...n===0&&{hooks:{Stop(){}}}});
+    reg.register(id,{source:{id,title:id,tools:[]},...n===0&&{hooks:{runSettled(){}}}});
   }
   const target={sessionId:'s',runtimeConfig:{agentId:'a',thinkingLevel:null,apiModelConfigId:null}};
   const lease=reg.acquire(['test/p0','test/p0','test/p1'],target,'run');

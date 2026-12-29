@@ -1,6 +1,8 @@
+import {stepHookNames} from '@sillyrealms/contracts/plugin';
 import type {Attachment,Binding,CreateInstances,PluginInstance} from '../session-runtime/extension.js';
 
 type Instance=PluginInstance & {users:number;idle?:()=>void};
+const stepHooks=new Set<string>(stepHookNames);
 export const createPluginInstances:CreateInstances=drain=>{
   const entries=new Map<string,Instance>();
   const live=new Set<Instance>();
@@ -11,7 +13,7 @@ export const createPluginInstances:CreateInstances=drain=>{
     steps.delete(id);
     const hooks=Object.keys(instance?.hooks??{});
     if(hooks.length||instance?.source?.completion)notifications.add(id);
-    if(hooks.some(k=>/^(Pre|Post)/.test(k)))steps.add(id);
+    if(hooks.some(k=>stepHooks.has(k)))steps.add(id);
   }
   function release(instance:Instance){
     if(--instance.users===0)instance.idle?.();
@@ -64,7 +66,7 @@ export const createPluginInstances:CreateInstances=drain=>{
     for(const id of candidates){
       const instance=entries.get(id);
       if(!instance)continue;
-      const hooks=Object.keys(instance.hooks??{}).filter(k=>mode!=='execute'||/^(Pre|Post)/.test(k));
+      const hooks=Object.keys(instance.hooks??{}).filter(k=>mode!=='execute'||stepHooks.has(k));
       if(!requested.has(id)&&!hooks.length&&!(mode==='run'&&instance.source?.completion))continue;
       bound.set(id,instance);
       for(const key of hooks){

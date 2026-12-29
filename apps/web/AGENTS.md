@@ -33,3 +33,5 @@
 界面将 Agent Definition 称为预设，协议继续使用 agentId。预设在更多配置中管理世界资料和有序插件依赖。插件管理只支持整包启停，能力标签仅展示声明，设置页不计为能力。正式与临时推理必须显式传 agentId。插件设置仅在实例可用时打开。
 
 Host 先订阅再并行读取详情、UI 目录和目标 Thread 首屏。GET 不写入配置，补模型仅限进入且模型为空的条件 PATCH。玩家偏好只存关闭项及手动排序。Host 通过 contracts/stage 的 resolveUI 计算一份有效目录。Frame 不读取观测开关，SDK 组件不接收展开偏好。世界绑定来自详情 world，组件、命令、资源和局部状态使用 providerType 与 providerId 共同定位。
+
+Frame 12 的世界定义保留作者数据。组件使用 world.worldId 定位安装，world.id 仅指作品。run 订阅区分最新和指定轮次，写入必须指定 runId，删轮和重新生成后按绑定重新读取。

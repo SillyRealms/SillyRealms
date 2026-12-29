@@ -47,7 +47,7 @@ function resourceReferences(card:WorldCard):ResourceReference[] {
     prose(item.content,'$.data.openings['+index+'].content');
     presentation(item.presentation,'$.data.openings['+index+'].presentation');
   });
-  card.data.lorebook?.entries.forEach((item,index)=>prose(item.prompt,'$.data.lorebook.entries['+index+'].prompt'));
+  card.data.lorebook?.forEach((item,index)=>prose(item.prompt,'$.data.lorebook['+index+'].prompt'));
   card.data.ui?.messageRules?.forEach((item,index)=>{
     if(item.replacement.type!=='component')prose(item.replacement.text,'$.data.ui.messageRules['+index+'].replacement.text');
   });

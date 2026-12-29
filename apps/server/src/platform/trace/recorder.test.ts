@@ -4,18 +4,18 @@ import {join} from 'node:path';
 import {it,expect,onTestFinished} from 'vitest';
 import {createTrace} from './index.js';
 
-it('updates pending handlers after settlement, with shared input and immutable redacted snapshots',async()=>{
+it.each(['Stop','run.completed','runSettled','runCompleted'])('preserves the recorded %s name, handler status and redaction after settlement',async name=>{
   const root=mkdtempSync(join(tmpdir(),'sr-observe-'));
   const changes:number[]=[];
   const service=createTrace(root,event=>changes.push(event.revision));
   onTestFinished(()=>{service.close();rmSync(root,{recursive:true,force:true});});
-  const trace=service.start({sessionId:'s',executionId:'r',mode:'run',source:{providerType:null,providerId:null,name:'Bearer private-source'},supported:['Stop']});
-  const hook=trace.begin('hook',{name:'Stop'});
+  const trace=service.start({sessionId:'s',executionId:'r',mode:'run',source:{providerType:null,providerId:null,name:'Bearer private-source'},supported:[name]});
+  const hook=trace.begin('hook',{name});
   const input={title:'initial',credentials:{apiKey:'private'},extra:{access_token:'another'},url:'https://user:pass@example.org/'};
   hook.put('input',input);
   input.title='changed';
-  const a=trace.begin('implementation',{index:1,name:'Stop'},hook);
-  const b=trace.begin('implementation',{index:2,name:'Stop'},hook);
+  const a=trace.begin('implementation',{index:1,name},hook);
+  const b=trace.begin('implementation',{index:2,name},hook);
   b.end();
   trace.finish('completed');
   await expect.poll(()=>changes.length).toBe(1);
@@ -24,6 +24,7 @@ it('updates pending handlers after settlement, with shared input and immutable r
   expect(before.execution).toMatchObject({pendingNodes:2,status:'completed'});
   expect(before.execution.source.name).toBe('Bearer ***');
   expect(before.items).toHaveLength(1);
+  expect(before).toMatchObject({supported:[name],triggered:[name],items:[{meta:{name}}]});
   expect(query.detail('s','r',a.nodeId).parts).toEqual([]);
   expect(query.detail('s','r',b.nodeId).parts).toEqual([]);
   expect(JSON.parse(query.payload('s','r',hook.nodeId,'input',0).content)).toEqual({

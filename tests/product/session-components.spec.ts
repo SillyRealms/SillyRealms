@@ -14,7 +14,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
   await call('/worlds/import','POST',await bundle('inn'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:true});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
-  await installZip(call,await pack({specVersion:'0.2',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
+  await installZip(call,await pack({specVersion:'0.3',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
     ui:{components:[{id:'View',path:'components/Scene.tsx'}],
       slots:[{id:'illustrate',name:'剧情插画与生图命令',slot:'story.after',component:'View'}]}}));
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,

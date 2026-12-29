@@ -6,19 +6,22 @@ import type {ComponentDeclaration,ComponentSource,UIContribution} from '@sillyre
 import type {CapabilityProvider} from '../agent/capabilities.js';
 import type {BoundSkill} from '../skills/index.js';
 export type Need = Readonly<{ completion?:boolean, includeVariables:boolean, includeContext: boolean, toolNames: readonly string[], skillNames?:readonly string[] }>
-export type Binding = Readonly<{
+export type WorldAccess=Readonly<{
+  world?:import('@sillyrealms/contracts/session').WorldDisplay;
+  state?:{query(request:unknown):unknown;update(request:unknown):unknown};
+}>;
+export type Binding = WorldAccess & Readonly<{
   executionId: string
   threadId: string  // 本次会话操作已解析的公开 ID
   mode: 'run' | 'execute'
   signal: AbortSignal
   instanceSignal?:AbortSignal
-  world?:{worldId:string;userCharacterId:string;openingId:string}
   need: Need
   variablesRunData?: RunDataReader | RunDataWriter
   runData?: RunDataReader | RunDataWriter
 }>
-export type DeletedHook=(input:RunDeletedInput,signal:AbortSignal)=>unknown;
-export type CompletedHook=(input:RunCompletedInput,ctx:Readonly<Omit<RunCompletedContext,'runData'|'signal'|'pluginData'> & {
+export type DeletedHook=(input:RunDeletedInput,signal:AbortSignal,access?:WorldAccess)=>unknown;
+export type CompletedHook=(input:RunCompletedInput,ctx:Readonly<Omit<RunCompletedContext,'runData'|'signal'|'pluginData'|'world'|'state'> & {
   runData:RunDataWriter;signal:AbortSignal;span?:Span;
 }>)=>unknown;
 type UIResult={ui:UIContribution;styleFailed?:boolean}|undefined;
@@ -37,13 +40,13 @@ export interface Source {
   components?(target: Pick<Target,'sessionId'>, components: readonly ComponentDeclaration[], signal: AbortSignal): Promise<readonly ComponentSource[]>
   bind?(target: Target, execution: Binding): {
     skills?:Omit<BoundSkill,'signal'>[]
-    hooks?: {'run.completed'?:CompletedHook}
+    hooks?: {runCompleted?:CompletedHook}
     provider?: CapabilityProvider
     revision?: string | number
   }
 }
 
-export type HostHookContext=import('@sillyrealms/contracts/hooks').HookSession & Readonly<{
+export type HostHookContext=WorldAccess & import('@sillyrealms/contracts/hooks').HookSession & Readonly<{
   signal:AbortSignal;captureError:boolean;runData?:RunDataWriter;
 }>;
 export type LifecycleHooks=import('@sillyrealms/contracts/hooks').NotificationHooks<HostHookContext>;

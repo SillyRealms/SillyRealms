@@ -17,19 +17,19 @@ it('rejects a V7 workspace before changing files or creating a migration backup'
   expect(await readdir(root)).toEqual(['application.sqlite']);
 });
 
-it('creates and reopens a V9 workspace without migration',async()=>{
+it('creates and reopens a V10 workspace without migration',async()=>{
   const options=await launch();
   for(let attempt=0;attempt<2;attempt++){
     await (await start(options)).close();
     const file=await readFile(options.dataRoot+'/application.sqlite');
-    expect(file.readUInt32BE(60)).toBe(9);
+    expect(file.readUInt32BE(60)).toBe(10);
     expect(await readdir(options.dataRoot)).not.toContain('.migration-backup.sqlite');
   }
 });
 
 it.each([
-  ['PRAGMA user_version=8','DATABASE_IDENTITY'],
-  ['PRAGMA user_version=10','DATABASE_IDENTITY'],
+  ['PRAGMA user_version=9','DATABASE_IDENTITY'],
+  ['PRAGMA user_version=11','DATABASE_IDENTITY'],
   ['PRAGMA application_id=0','DATABASE_IDENTITY'],
   ['DROP TABLE world_sessions','DATABASE_INCOMPLETE'],
   ['ALTER TABLE world_sessions DROP COLUMN opening_id','DATABASE_SCHEMA_MISMATCH'],
