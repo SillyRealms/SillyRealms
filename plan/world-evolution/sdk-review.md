@@ -1,92 +1,125 @@
-# 状态与记忆 · SDK 现状与待评审项
+# 状态与记忆 · 公共能力与 SDK 评审
 
-[产品与技术方案](design.md) · [实施清单](tasks.md)
+[产品与技术方案](design.md) · [实施清单](tasks.md) · [调研报告](memory-plugin-research.md)
 
-**评审结论**　当前工作树已具备原生轮次状态读写、完整世界卡读取、后台角色目录、追加一次推理和临时召回。余下的平台需求集中在 Settings 对本插件 RunData 的访问。插件自行登记目标，不要求平台提供世界或存档枚举。本文记录需求和候选方案，未改平台 API、授权或数据库。
+核对基线为 SillyRealms `b2765116`，插件清单 0.4、前端 SDK 0.4.0、Frame 14、世界卡 1.0。本文列出已有能力和拟议扩展，尚未修改平台实现。
 
-## 1. 已有能力
+**结论**　现有平台可以独立触发原生状态更新、读取卡内角色、提供插件主页和设置页、按指定存档只读本插件 RunData。主要缺口是 JSON 增删操作及其跨端公共实现。平台只处理数据操作和已有授权，插件决定何时提取、角色范围、字段权限与召回。
 
-| 能力 | 当前契约 | 对插件的意义 |
+## 1. 现有公开链路
+
+| 能力 | 代码依据 | 使用边界 |
 |---|---|---|
-| 世界卡和角色 | [共享契约](../../packages/contracts/src/world.ts)、[脚本上下文](../../packages/sr-plugin-sdk/src/runtime.ts)、[组件 Hook](../../packages/sr-sdk/src/hooks.ts) | `ctx.world`、`useSRWorld()` 可读取完整定义和 `characters`。安装 ID 为 worldId。无须单独申请角色目录 API |
-| 世界状态 | [状态服务](../../apps/server/src/world/state/index.ts)、[轮次实现](../../apps/server/src/world/state/run.ts) | `ctx.state`、`useSRStateAPI()`、`session.state` 支持 global、session、run。插件只更新 run。模板通过 `state.run` 取值，`world.state.run` 为定义 |
-| 历史定位 | [线程读写](../../apps/server/src/platform/threads/index.ts)、[前端会话](../../packages/sr-sdk/src/types.ts) | 先定位前轮 P，再查询截至 P 的值。查询 T 可能返回 T 已有结果，不得拿来重算。省略 runId 为窗口内最新有效值 |
-| 原生写入 | [脚本端口](../../apps/server/src/platform/plugin-runtime/ports.ts) | 正式完成回调绑定会话和线程，写入必须指定 runId 且对应 entries 存在。每批原子校验，首次显式写入固定快照，同目标同值不增版本。临时执行和删除回调仅允许查询状态 |
-| 自动提取 | [完成回调](../../apps/server/src/platform/session-runtime/run-completed.ts)、[追加请求](../../apps/server/src/platform/session-runtime/analysis.ts) | `ctx.agent.complete({instruction})` 复用最后一次叙事模型请求并追加最终回复，无须提前准备多轮正文。压缩后的范围不精确，首版接受 |
-| 参与和召回 | [执行绑定](../../apps/server/src/platform/session-runtime/bind.ts)、[动态贡献](../../apps/server/src/platform/agent/context/prepare.ts) | Hook 订阅独立于预设插件列表。正式 dynamicContext 可写轻量参与标记和返回临时贡献。完成回调按标记判断是否计数及自动提取 |
-| 私有轮次数据 | [RunData](../../apps/server/src/platform/threads/run-data.ts)、[脚本桥](../../apps/server/src/platform/plugin-runtime/ports.ts) | 服务端绑定来源和历史上界，支持按 key 分页查前轮。会话组件只能在当前存档按轮 get、set、delete，现有前端没有对应跨档分页入口 |
-| 手动更新 | [组件服务](../../packages/sr-sdk/src/services.ts) | 组件可查当前会话轮次，选择前轮基准，使用 `agent.complete` 构造独立请求，不产生剧情轮次 |
+| 世界定义 | [World 契约](../../packages/contracts/src/world.ts)、[世界绑定](../../apps/server/src/platform/session-runtime/bind.ts)、[前端 World](../../packages/sr-sdk/src/world.ts) | `ctx.world` 和会话中的 `useSRWorld()` 提供绑定世界及角色目录。`worldId` 是安装 ID，`id` 是作品 ID。无绑定时不可凭页面参数取得世界定义 |
+| 成功事件 | [执行绑定](../../apps/server/src/platform/session-runtime/bind.ts)、[脚本能力](../../apps/server/src/platform/plugin-runtime/capabilities.ts)、[Hook 契约](../../packages/contracts/src/hooks.ts) | 已启用订阅实例可以不在当前预设的插件列表中。完成回调仍有绑定的 world、state、pluginData、runData 和 agent。原生处理不能依赖 dynamicContext 写标记 |
+| 参与和临时召回 | [插件运行时](../../docs/runtime/plugins.md)、[动态贡献](../../apps/server/src/platform/agent/context/prepare.ts) | 预设依赖控制实际动态上下文。正式调用可暂存参与标记，受理成功才保留。准备阶段的 PluginData 只读，目录登记放在会话组件或正式完成回调 |
+| 自动提取 | [完成回调](../../apps/server/src/platform/session-runtime/run-completed.ts)、[分析请求](../../apps/server/src/platform/session-runtime/analysis.ts) | 每个来源实例本轮最多一次有效 `ctx.agent.complete({instruction})`，共享 60 秒回调时限。复用叙事请求及最终回复，不能要求总能取回完整 N 轮原文 |
+| 原生值 | [状态服务](../../apps/server/src/world/state/index.ts)、[run 写入](../../apps/server/src/world/state/run.ts) | `ctx.state` 与 `useSRStateAPI()` 支持 global、session、run。插件只更新 run。读取可指定历史上界，省略 runId 取有效窗口内最新值。写入必须明确 runId、验证线程及 entries。`useSRState` 保持单字段订阅与已有 set 行为 |
+| 私有数据 | [脚本端口](../../apps/server/src/platform/plugin-runtime/ports.ts)、[RunData](../../apps/server/src/platform/threads/run-data.ts) | 完成回调 get 默认读本轮，page 查受理前窗口，写入带预期版本。私有命名空间由真实来源确定，不能借此读 World 或其他插件数据 |
+| 手动入口 | [RunAPI](../../packages/sr-sdk/src/runs.ts)、[AgentAPI](../../packages/sr-sdk/src/agent.ts)、[StateAPI](../../packages/sr-sdk/src/state.ts) | 当前会话查询轮次和正文，按实际顺序确定 P、T，调用 complete 不产生剧情。命令从组件顶层 Hook 获取服务 |
+| 页面入口 | [清单契约](../../packages/contracts/src/plugin-manifest.ts)、[插件开发指南](../../docs/plugin-development.md) | 两个入口均为 components 下的 TSX，清单使用 `pages.home` 和 `pages.settings`。四个业务页面由插件内部导航，不注册额外宿主路由，不使用旧顶层 settings |
 
-原生查询返回路径与值，未暴露底层行版本或快照来源 ID。采用已开放的 State API，不要求新增 stamp、空闲尾轮条件写入或跨来源事务。首版允许后续叙事直接使用当时已保存的数据。仍须按原 runId 提交、校验归属、拒绝已删除目标，防止重复写入。
+[运行时文档](../../docs/runtime/plugins.md)中有一处仍把 `ctx.world` 描述为三个 ID。实际 [脚本类型](../../packages/sr-plugin-sdk/src/runtime.ts)、[完成通知类型](../../packages/contracts/src/hooks.ts)与运行时绑定使用完整 BoundWorld。实施时校正公共文档，并分别验证预设未引用、关闭世界推理能力时的完成回调。
 
-## 2. Settings 的现状和目标
+## 2. 主页、设置页与会话权限
 
-[设置页宿主](../../apps/web/src/host/stage/PackageView.tsx)只绑定插件来源，没有当前世界或会话。[宿主分发](../../apps/web/src/host/client/sdk.ts)和[素材分发](../../apps/web/src/host/client/assets.ts)限定可用能力。
+| 能力 | 主页与设置页 | 当前会话 |
+|---|---|---|
+| 页面初始位置 | 主页进入最新记忆，设置页进入配置设置，可在四页之间切换 | 叙事伴随栏、附属区、人物详情、命令 |
+| PluginData | 读写本插件条目、配置、关联和目录 | 读写本插件数据，修订与锁定保留在会话内 |
+| RunData | `useSRRunAPI({sessionId})` 仅 getData、queryData | `useSRRunAPI()` 有当前存档轮次管理和本来源数据读写 |
+| 原生状态、剧情及推理 | 无会话，不提供 State API、剧情历史、跨档推理或重算 | 通过会话 Hook 获取，遵循正常权限 |
+| 世界与存档选择 | 从插件目录筛选，不具备平台全量枚举能力 | 用实际绑定的世界和存档登记，避免依赖玩家手输 ID |
 
-- 当前可以读写本插件 PluginData，读取模型配置列表和现有 TTS 参数，按 URI 获取本插件包资源，使用界面语言和局部 UI 状态。
-- 当前不能直接调用会话、世界状态、RunData、剧情历史、Agent 推理，也没有世界卡和存档列表。不能依赖打开其他会话页面为 Settings 隐式绑定目标。
-- [PluginData.list](../../apps/server/src/platform/plugins/data.ts)需要明确的 scope 与 scopeId。插件在固定分组登记有数据的 worldId、sessionId、threadId 和可用展示信息。目录以稳定 ID 定位，不以名称、时间或最后一次 runId 代替身份。
+- `pages.home` 可固定到导航。插件管理详情进入 `pages.settings`。两个页面只复用同一套视图、校验和数据访问代码，不共享隐含会话。页面导航、预览、保存设置与打开主页都不应触发推理。
+- 页面用 `useSRPlugin().pluginData` 读取固定分组目录。选中存档后才挂载指定 sessionId 的查询子组件，以 threadId 和固定发布键分页读取。按[前端读取实现](../../packages/sr-sdk/src/run-data.ts)传入目标，不能在方法参数重复指定 sessionId。切换目标取消旧请求、丢弃旧游标与返回值。
+- 「最新记忆」读取最近已发布的有效版本和最近一次回执，两者轮次可能不同。解析引用时逐项验证目标，失效后重新从存续窗口定位。原生更新可显示插件自己的历史回执，不把回执当作当前 World 值。目录不作为数据真相。
+- 宿主和服务端继续负责绑定、来源、目标与版本校验，不增加跨档写删或正文访问。不改 run_data 结构、数据库版本或历史窗口。未登记世界的关联入口和全量枚举限制见[设计](design.md)。
 
-**已确认的方向**　向 Settings 开放 RunData。插件用自身目录选择目标，平台按真实调用来源限制 namespace，支持按存档、线程定位本插件数据。插件使用真实轮次记录展示已保存内容。目录仅作导航，不能证明目标仍存在或授予访问权。
+## 3. 公共 JSON 操作能力（拟新增）
 
-```mermaid
-flowchart LR
-    A[插件 Settings] --> B[本插件 PluginData 目录]
-    B --> C[选择安装和存档及线程]
-    C --> D[宿主校验调用来源与目标]
-    D --> E[仅访问本插件 RunData]
-    E --> F[按角色与类别显示记录]
+现有 [World State 路径实现](../../apps/server/src/world/state/paths.ts)用于替换已存在的路径，[字段校验](../../apps/server/src/world/state/schema/definition.ts)包含安全键、深度及数值边界。当前 [Frame 请求](../../packages/contracts/src/frame.ts) 和服务端严格校验 `{path,value}`。仅修改模型提示词无法让新操作通过公开接口。
+
+### 3.1 单一实现，跨端复用
+
+在 Contracts 增加不依赖 Node、React、数据库或 World 业务的纯 TypeScript 模块，通过公共 SDK 入口导出，避免插件引用平台私有源码。以下为建议签名，命名可在实现时统一。
+
+```ts
+type JsonOp =
+  | { op?: 'set'; path: string; value: Json }
+  | { op: 'add'; path: string; value: Json }
+  | { op: 'remove'; path: string }
+
+type PathPart = string | number
+type OpIssue = { index: number; path: string; code: string; conflictIndex?: number }
+type OpResult = { ok: true; value: Json; changed: boolean }
+  | { ok: false; issues: readonly OpIssue[] }
+
+declare function parseJsonPath(path: string): readonly PathPart[] | null
+declare function applyJsonOps(snapshot: Json, ops: readonly JsonOp[]): OpResult
 ```
 
-## 3. RunData 接口候选
+- Contracts 持有操作联合、语法、解析、危险键和冲突检测。解析遵循现有路径，最多 32 段，数组只接受无多余前导零的非负安全整数。拒绝 `__proto__`、`prototype`、`constructor` 及非自有或非法 JSON 成员。拒绝缺失 value、remove 带 value、未知操作及多余属性。
+- 纯计算只接收普通 JSON，基于原快照定位，按[设计的操作语义](design.md)构造新值，不原地修改。保留输入索引与冲突对，失败无候选结果。使用可在 QuickJS、浏览器和服务端运行的算法，不依赖 Node 专用深比较或宿主全局对象。
+- World 与插件先按字段根解析授权，再让公共模块以受保护字段为单位计算。字段定义决定根是否可写、允许的类型和范围。公共模块不得硬编码 `characters`、名单、预设、模型理由或锁定业务。只有 JSON 数组字段根允许用 add 追加，禁止通过新增属性创建字段根。
+- 自动提取和手动计算复用该实现。State 服务始终重新验证请求、目标和终值，不能信任客户端预检。增强记忆只在插件内计算和发布，不转交 State API。`reason` 只进插件回执。
+- 运行时脚本从 `@sillyrealms/plugin-sdk`、组件从 `@sillyrealms/sdk` 取得相同的纯函数。按[编译器导入规则](../../packages/sr-ui-compiler/src/allowed.ts)和 CLI 入口实测构建。验证编译后的实际导出，不能只增加类型声明。
 
-下列名称及能力范围供后续讨论，不能作为现有 SDK 的用法。Settings 需要的基本读能力为按键读取和分页查找。是否开放跨档修改、删除，另行确定。
+### 3.2 State API 的兼容扩展
 
-| 候选操作 | Settings 输入 | 目标行为 |
+```ts
+await state.update({scope:'run', threadId, runId}, [
+  {path:'gold', value:70},
+  {op:'add', path:'inventory.shield', value:{name:'木盾', count:1}},
+  {op:'remove', path:'inventory.potion'}
+])
+```
+
+保持 query、update、写入目标和 WriteResult 返回结构。现有 `{path,value}` 继续表示 set，单字段 `useSRState(...).set(value)` 继续可用。以输入顺序返回结果，无需为 add/remove 新开远程方法。
+
+| 场景 | 建议处理 |
+|---|---|
+| 现有纯 `path + value` 调用 | 保留已有调用与作用域提交语义。模型返回省略 op 的 set 在插件进入 OP 校验时归一化，仍需完成同一快照冲突检查 |
+| run 的 OP 批次 | 事务内读取指定目标有效快照，整批预检、计算、校验，成功后一次写入。失败整组回滚，按原顺序报告失败及相关路径。原线程无基准时仍仅允许一次性 set 全部已声明根 |
+| global、session | 现有写入逐项提交。建议新增显式 OP 批次按根分组，同根在同一快照一次提交，失败不牵连其他根。纯旧调用保留逐项结果。此为通用 API 的待确认范围，插件自身不向这两个域写入 |
+| 状态通知 | 仅对实际变化的根发送最终值，不能把被删除成员的缺失误报为 null。保留线程、轮次定位与订阅重读 |
+| 重试 | set 同值保持原语义。追加、删除不具备重放幂等性。用本轮执行登记、提交终值对照和版本发布控制重试，不能在超时后直接重复同一批 OP |
+
+### 3.3 路径与身份边界
+
+[世界卡角色 ID 校验](../../apps/server/src/world/content/validation.ts)接受非空字符串，[状态路径](../../apps/server/src/world/state/schema/definition.ts)对单段有更多限制。例如 `npc.1` 无法原样拼进 `characters.npc.1.status`。
+
+建议只在生成或解析模型路径的角色 ID 位置做可逆转义。一般安全 ID 直接使用，特殊 ID 和保留转义前缀用无歧义的安全段，提供真实 ID 与允许路径对照。按本轮候选表还原，仅允许对应卡内角色，拒绝伪造段和碰撞。关系对象中作为键的目标 ID 同样处理。名单、身份和持久化逻辑值仍为真实 ID。对角色键使用安全字典并逐段检查自有属性，禁止先拼原始路径再解析。此为路径适配，不生成新身份，不放宽公共路径语法。任意自定义 JSON 属性仍遵循普通安全键规则。
+
+### 3.4 并发和恢复边界
+
+当前状态读取返回字段值，无公开快照来源版本或跨来源条件提交。RunData 可用版本控制插件自身发布，无法保证 World 与插件数据同时提交。按原 runId 再验、提交前比对有效值、冲突不覆盖、回执未明先读回。并发外部写入仍可能发生在复核与 State 写入之间。若需要严格跨来源条件写入，应另行评审，首版不增加全局锁或等待后续叙事。
+
+## 4. 影响分析和拟改文件
+
+| 维度 | 判断 | 范围 |
 |---|---|---|
-| get | sessionId、threadId、runId、key | 返回指定记录及版本，区分记录不存在和目标无效 |
-| query 或 page | sessionId、threadId、key、limit、cursor | 以真实剧情顺序分页，返回 runId、key、value、version 和下一页游标 |
-| set，待确认 | 以上单条地址、value、version | 若开放，校验目标及版本，写入本来源指定轮次 |
-| delete，待确认 | 单条地址、version | 若开放，只删除本来源的目标记录，不删除轮次 |
-
-- 独立 `useSRRunData()` 或扩展既有插件服务均为候选。现有 `useSRSession().runData` 保持会话绑定，服务端 Hook 保持平台绑定。Settings 显式指定 sessionId，目录选择时携带 threadId。是否允许缺省主线程待定。
-- 平台从设置页的插件身份派生命名空间，拒绝调用方传入 namespace。每次请求验证来源、目标及分页游标归属，不得读取 World 内部记录、其他插件数据、剧情正文或凭证。目标删除后失效，不能将失效请求转投另一存档。
-- 在接口落地前，设置页可维护配置和显示目录，不能把索引当成实时记忆。插件内编辑及重新计算仍通过目标会话进行。Settings 获得 RunData 不意味着获得 State API。
-
-## 4. 数据表候选调整
-
-[现有表](../../apps/server/src/platform/threads/store/schema.ts)以 `(run_id, namespace, key)` 为主键，`run_id` 外键指向 `runs.id`。[当前查询](../../apps/server/src/platform/threads/store/run-data.ts)关联 runs 核实会话与线程并按 `runs.seq` 排序。现有结构可以验证归属。新增列是独立的存储设计决策，不是开放 Settings 的必要前提。
-
-按建议保留以下候选供评审：
-
-- `run_data` 增加 `session_id TEXT NOT NULL`、`thread_id TEXT NOT NULL`，SDK 对应 sessionId、threadId。值由宿主从已验证目标填入，所有写入路径包括正式受理时提交的暂存数据均须覆盖。
-- 保留现有主键。使用 `(session_id, thread_id, run_id)` 联合外键引用 `runs(session_id, thread_id, id) ON DELETE CASCADE`，复用现有唯一约束。世界卡 ID 留在插件目录。
-- 候选索引 `(namespace, session_id, thread_id, key)` 支持范围筛选。按剧情先后读取仍依赖 `runs.seq`。不按 runId 字符串、行更新时间或插件 count 排序。
-- 比较现有 JOIN 与新增列方案的查询计划、稀疏分页、记录体积、写入开销和删轮级联。新列是否采用、数据库版本及旧库处理另议。本稿不指定迁移或重置旧库。
-
-## 5. 后续评审范围
-
-| 维度 | 判断 | 事项 |
-|---|---|---|
-| 数据库 | 待确认 | 两列、联合外键、索引与版本策略 |
-| 架构 | 涉及 | 插件负责目录，宿主负责来源授权，Threads 负责存储和归属 |
-| 接口 | 涉及 | Settings 入口、分页名、线程参数、是否跨档写删 |
-| 依赖 | 不涉及 | 当前方向无需新增第三方库 |
-| 安全 | 涉及 | 跨档访问范围、来源绑定、游标、失效目标 |
-| 兼容策略 | 待确认 | Frame、SDK、数据库及最低宿主版本随最终接口决定 |
-
-以下为接口确定后可能修改的平台文件，均未实施。无计划删除文件。
+| 数据库 | 不涉及 | 复用现有状态、RunData 和 PluginData，无迁移 |
+| 架构 | 涉及 | 共享无副作用的操作逻辑，World 保持约束和事务，插件持有业务规则 |
+| 接口 | 涉及 | 公共 OP 类型、纯函数、Frame 及服务端请求校验，两端 SDK 导出 |
+| 依赖 | 不涉及 | 复用已有工作区依赖和导入入口，不增加第三方库 |
+| 安全 | 涉及 | 路径及 JSON 安全、角色 ID 转义、来源和字段权限、历史窗口和受保护范围 |
+| 兼容策略 | 涉及 | 保留已有 set 调用与世界卡 1.0。当前 Frame 14 严格校验，扩展需要 Host、Frame、SDK 协同发布，实际版本号另定 |
 
 ```text
 SillyRealms/
-├── packages/contracts/src/{frame,plugin}.ts                 请求、分页和目标契约
-├── packages/sr-sdk/src/{hooks,types,services,index}.ts      Settings 对应能力
-├── apps/web/src/host/client/sdk.ts                          调用来源及路由分发
-├── apps/server/src/api/routes/{plugins,threads}.ts           授权与目标校验
-├── apps/server/src/platform/threads/{index,run-data}.ts      数据读取和分页
-├── apps/server/src/platform/threads/store/{schema,run-data}.ts  候选表结构及 SQL
-├── apps/server/src/main/migrations.ts                        仅表结构调整获批时复核
-└── tests/、docs/runtime/                                    补充权限、恢复测试及公共契约
+├── packages/contracts/
+│   ├── src/json-ops.ts、src/json-ops.test.mjs                 新增，公共纯算法和跨端用例
+│   └── package.json、src/world.ts、src/frame.ts               修改，导出、操作类型和请求校验
+├── packages/{sr-sdk,sr-plugin-sdk}/src/index.ts                修改，作者可见的函数和类型
+├── apps/server/src/world/state/
+│   ├── schema/definition.ts、paths.ts、types.ts               修改，复用解析与值校验、错误映射
+│   ├── index.ts、run.ts                                      修改，OP 请求、分组和事务发布
+│   └── operations.test.ts                                    新增，原生状态兼容与异常测试
+├── apps/web/src/frame/sdk-surface.test.ts                      修改，实际导出与页面权限
+├── tests/                                                     新增，双端 SDK、脚本与真实 Frame 集成验证
+└── docs/{authoring,plugin-development,runtime/world,runtime/plugins}.md、AGENTS.md
+                                                               修改，公共接口、版本与长期架构边界
 ```
 
-后续只讨论尚未确定的接口、权限和存储取舍。无需重开完整世界卡、原生状态、后台角色目录、上下文历史查询或跨轮并发保护议题。
+没有计划删除文件。页面已是现有清单能力，无须增加清单键、存档目录 API、角色接口或修改核心执行循环。回退时先停用使用新 OP 的插件，再协调回退平台组件。数据仍是合法终值与插件私有记录，无需还原数据库。
