@@ -1,13 +1,13 @@
 # VN 插件与演出协议 v2
 
-按 `main@d52a7bbd` 复核。**设计稿，尚未实现或发布。** 协议沿用 [归档对照](conformance.md) 的 v2 修订版。现有 Skills 示例只检查 XML 首尾，不能充当播放器或正式校验器。
+2026-12-30 · [技术方案](plugin.md) · [实施任务](tasks.md) · 待评审，尚无独立实现或发行包。已按 `main@d04a5573` 的 SDK 0.4.0 和 Frame 13 复核，详见[核对记录](conformance.md#静态检查记录)。
 
-**复评结论**　可以恢复独立插件开发。当前 SDK 0.2.0 已能把世界声明、来源、实际文件和播放地址串起来。先验证「插件内《试菜》读取小饭馆的图 → 《尝汤》继承末态」，再接导演与存档。没有新增平台 Hook、世界字段或默认发行项的前置需求。见[资源设计](plugin.md#5-素材校验和播放)和[分阶段任务](tasks.md)。
+**复评结论**　保留 XML v2、16 个调用、页段时钟和接演语义。重做清单、前端服务、导演输入和存档重验。建议用一个浮层播放已存稿，玩家点击制作时由 `agent.complete` 处理本轮指定正文。后台自动制作另见[完成 Hook 的能力边界](plugin.md#7-可选的后台制作)。先用独立测试包验证《试菜》接《尝汤》，小饭馆 1.5.0 的旧 SDK 导入另列为联调风险。
 
 | 读者 | 入口 |
 |---|---|
 | 评审产品与接入范围 | [插件设计与数据流](plugin.md) · [问题、建议与待确认事项](questions.md) |
-| 编写剧本、导演预设与技能 | 本文 · [指令表](functions.md) · [预设、模型请求与英文 Skill](prompt.md) |
+| 编写剧本与导演说明 | 本文 · [指令表](functions.md) · [模型请求与预设选项](prompt.md) |
 | 实施与验收 | [任务和文件树](tasks.md) · [素材、迁移、V01–V16 与 I01–I12](conformance.md) |
 
 建议让玩家从正文进入 VN。已有剧本可直接阅读，没有剧本时由玩家明确发起一次导演生成。点击返回正文立即退出演出，原有阅读器、主线预设和输入框一直保留。此交互及依赖条件见[待确认事项](questions.md)。
@@ -160,7 +160,7 @@ flowchart LR
 {
   "source": "spring-thunder",
   "revision": "draft-2",
-  "bindings": "inn-1.3.0-v2",
+  "bindings": "inn-1.5.0-v2",
   "origin": "empty",
   "decisions": "checked-1",
   "chapter": "eaves",
@@ -183,11 +183,11 @@ flowchart LR
 
 ### 当前 SR 接入边界
 
-[插件设计](plugin.md)规定入口、导演、剧本、接演与恢复的所有者。插件清单 `specVersion: "0.1"` 通过 `manifest.ui` 的 `floating` 位置接入现有会话。预设和技能随插件交付。剧本协议的 `version="2"`、插件协议、插件发行版本和存储格式分别演进。
+插件清单 `specVersion: "0.3"` 通过 `ui.slots` 的 `floating` 位置接入会话。剧本协议、插件协议、发行版本和存储格式分别演进。
 
-- 播放器只消费已验证的文档、起点、素材和偏好。导演通过 `agent.execute` 读取会话历史，由主动生成操作触发。已存文档、静态阅读、重播及恢复都不调用模型。
-- `useSRWorld({optional:true})` 提供角色与资源声明。`useSRAssets()` 确认来源、按 `{source,uri}` 定位包内文件，返回可直接展示的 `url`，需核验内容时用 `read(asset)`。绑定与失效规则统一见[插件设计](plugin.md#5-素材校验和播放)。
-- 互动剧本由同插件使用 `session.runData` 绑定既有 Run。以 `runs.query/get` 复核来源，事件只用于及时失效。静态作品不借用主线 Run。建议与普通发送分离，无须安装行动建议插件。
+- 播放器只消费已验证的文档、起点、素材和偏好。仅玩家主动制作时调用 `useSRAgentAPI().complete`，无须注入主线预设。详见[导演输入与限制](prompt.md)。
+- `useSRWorld({optional:true})` 提供世界声明，`useSRAssetAPI()` 按 `providerType、providerId、uri` 选取文件，再用 `read(asset)` 核验内容。见[素材校验与播放](plugin.md#5-素材校验和播放)。
+- `useSRSession().thread` 和 `useSRSessionEvents()` 提供状态与通知。`useSRRunAPI()` 核实轮次，以 `getData/setData` 绑定已有 Run。静态阅读不借用主线 Run。建议与普通发送分离，无须安装行动建议插件。
 
 ## 6. 容错与限额
 
@@ -220,7 +220,7 @@ flowchart LR
 | 数据库 | 不涉及 | 拟复用 RunData 保存互动文档与进度，不改表、不迁移历史。跨键原子条件另见问题清单 |
 | 架构 | 涉及 | 单舞台插件内分开导演、校验、推进、表现、来源绑定和宿主交接 |
 | 接口 | 涉及 | v2 文法、插件内资源映射与保存契约。首期只调用现有公开 SDK |
-| 依赖 | 待确认 | 插件端与 QuickJS 共用受限 XML 解析器，评估现有构建能力和解析实现，额外媒体另列 |
+| 依赖 | 待确认 | 使用当前 SDK、React 与 SR CLI。受限 XML 解析库选型待确认，首版无需 QuickJS 产物，额外媒体另列 |
 | 安全 | 涉及 | 有限指令、素材权限、来源隔离、预算和输入受理 |
 | 兼容策略 | 涉及 | 仍用 v2，不支持旧语法。仅可显式改写副本，保留原件与原绑定 |
 
