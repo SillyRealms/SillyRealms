@@ -48,7 +48,7 @@ it('applies packaged CSS to the platform layout and shares unlisted assets with 
     'assets/stage.css':'[data-sr-stage]{background-image:url(bg.png)} [data-sr-message][data-role="assistant"]{border-radius:31px;color:#234567}',
     'assets/bg.png':png}));
   await installZip(call,await plugin('image',{components:[component('Art')],slots:[slot('Art')]},{
-    'components/Art.tsx':"import {useSRAssets} from '@sillyrealms/sdk';import {useEffect,useState} from 'react';export default function Art(){const a=useSRAssets(),[src,set]=useState();useEffect(()=>{a.get({uri:'assets/bg.png',providerType:'world',providerId:'demo'}).then(f=>set(f.url))},[a]);return src?<img alt='shared' src={src}/>:null}"}));
+    'components/Art.tsx':"import {useSRAssetAPI} from '@sillyrealms/sdk';import {useEffect,useState} from 'react';export default function Art(){const a=useSRAssetAPI(),[src,set]=useState();useEffect(()=>{a.get({uri:'assets/bg.png',providerType:'world',providerId:'demo'}).then(f=>set(f.url))},[a]);return src?<img alt='shared' src={src}/>:null}"}));
 
   const {sessionId}=await call('/world-sessions','POST',choice);
   await enter(sessionId);
@@ -195,9 +195,9 @@ it('supports a header extension with paged history, world audio, explicit draft 
 
   await installZip(call,await plugin('player',{slots:[slot('Player')],components:[component('Player')]},{
     'components/Player.tsx':`import {useState,useEffect,useRef} from 'react'
-      import {useSRSession,useSRAssets} from '@sillyrealms/sdk'
+      import {useSRSession,useSRComposer,useSRSessionEvents,useSRRunAPI,useSRAssetAPI} from '@sillyrealms/sdk'
       export default function Player(){
-        const {events,runs,setDraft}=useSRSession(),assets=useSRAssets(),[src,load]=useState()
+        const {thread}=useSRSession(),events=useSRSessionEvents(),runs=useSRRunAPI(),{setDraft}=useSRComposer(),assets=useSRAssetAPI(),[src,load]=useState()
         useEffect(()=>{assets.get({providerType:'world',providerId:'demo',uri:'assets/test.wav'}).then(f=>load(f.url))},[assets])
         const [count,show]=useState(0),[note,set]=useState(''),audio=useRef(null)
         useEffect(()=>{
@@ -220,7 +220,7 @@ it('supports a header extension with paged history, world audio, explicit draft 
           <p>Turns {count}</p><audio ref={audio} src={src} onEnded={()=>set('played')}/>
           <button disabled={!src} onClick={()=>audio.current.play()}>Play</button>
           <button onClick={async()=>set((await setDraft('next')).ok?'ready':'failed')}>Replace draft</button>
-          <button onClick={()=>runs.delete({threadId:'main'})}>Delete last</button>
+          <button onClick={()=>runs.deleteTail({runId:thread.latestRunId})}>Delete last</button>
           <output>{note}</output>
         </section>
       }`}));

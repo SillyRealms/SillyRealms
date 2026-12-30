@@ -223,7 +223,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
       await state.submit.exclusive(()=>state.submit.run(text.startsWith('//')?text.slice(1):text,clear));
     }
   }
-  const stop=()=>r.invoke('platform','stop',{runId:active}).catch(r.report);
+  const stop=()=>r.invoke('platform','runs.stop',{runId:active}).catch(r.report);
   const available=!!text.trim()&&!submitting&&status==='idle';
   const toggle=<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
     <rect x="2.5" y="4.5" width="19" height="15" rx="3"/>

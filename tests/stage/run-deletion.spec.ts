@@ -94,19 +94,20 @@ it('lets commands target an exact side turn or omit its ID and emits the full re
   await call(session+'/threads','POST',{id:threadId});
   for(const input of ['first','second'])await call(session+'/threads/private/runs','POST',{agentId:'narrative',input});
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':`
-    import {useSRCommand} from '@sillyrealms/sdk'
+    import {useSRCommand,useSRRunAPI,useSRSessionEvents,useSRComposer} from '@sillyrealms/sdk'
     export default function Commands(){
-      useSRCommand({id:'clean',title:'clean',async execute({session}){
+      const runs=useSRRunAPI(),events=useSRSessionEvents(),composer=useSRComposer()
+      useSRCommand({id:'clean',title:'clean',async execute(){
         const threadId='private'
-        const {items}=await session.runs.query({threadId})
+        const {items}=await runs.query({threadId})
         const seen=[]
-        const off=session.events.subscribe(['run.deleted'],e=>seen.push(e.data))
+        const off=events.subscribe(['run.deleted'],e=>seen.push(e.data))
         try{
-          const a=await session.runs.delete({threadId,runId:items[0].id})
+          const a=await runs.deleteTail({threadId,runId:items[0].id})
           if(seen.length!==1||seen[0].timestamp!==a.timestamp||a.latestRunId!==items[1].id)throw Error('target')
-          const b=await session.runs.delete({threadId})
+          const b=await runs.deleteTail({threadId,runId:items[1].id})
           if(seen.length!==2||seen[1].deletedRunId!==b.deletedRunId||b.latestRunId!==null)throw Error('tail')
-          await session.setDraft('cleared')
+          await composer.setDraft('cleared')
         }finally{off()}
       }})
       return <span>ready</span>

@@ -2,6 +2,50 @@
 
 世界卡把界面写进 `data.ui`。插件把界面写进 `manifest.json` 顶层 `ui`。会话中所有启用的贡献共享平台提供的阅读区和输入框。服务端脚本负责变量、上下文、工具和生命周期 Hook。纯 UI 插件只需清单和用到的组件文件。
 
+## 前端 SDK 0.4.0
+
+组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 13。升级时要更新组件源码，旧入口没有别名。服务端脚本仍使用各自的 ctx。
+
+| 用途 | Hook | 能力 |
+| --- | --- | --- |
+| 响应式数据 | `useSRSession()`、`useSRWorld()`、`useSRState()` | 存档与线程快照、世界定义、单字段订阅 |
+| 事件 | `useSRSessionEvents()` | subscribe 返回取消函数 |
+| 线程 | `useSRThreadAPI()` | create、list、get、delete、usage |
+| 轮次 | `useSRRunAPI()` | query、get、deleteTail、stop、getData、queryData、setData、deleteData |
+| 世界状态 | `useSRStateAPI()` | query、update，作用域见[状态读写](runtime/stage.md) |
+| 推理 | `useSRAgentAPI()`、`useSRModelConfigAPI()` | 正式 run、临时 execute、直接 complete，以及模型配置 list、describe |
+| 生成与文件 | `useSRCapabilityAPI()`、`useSRAssetAPI()` | generateImages、tts，以及文件 get、read、write |
+| 插件 | `useSRPlugin()` | 本插件 pluginData |
+| 输入与命令 | `useSRComposer()`、`useSRCommand()` | setDraft、offerPrediction 及声明式命令 |
+| 界面 | `useSRUI()`、`useSRUIState()`、`useSRLocale()` | 面板定位、来源内临时状态、当前语言 |
+
+`useSRSession()` 仅返回 sessionId、title、runtimeConfig、thread。无会话时抛出 SESSION_REQUIRED。快照深度只读，包括 ui 内的数组和每个元素。runtimeConfig 包含 agentId、apiModelConfigId、thinkingLevel、fontSize、ui。agentId 只表示存档选择的预设仍然存在，缺失时为 null。模型与插件依赖在执行时校验。thread 包含 id、status、latestRunId、activeRunId。status 为 unknown、idle 或 generating。线程参数省略时使用 main，查询单轮、停止、删尾及单轮数据操作都需要 runId。累计用量通过 `useSRThreadAPI().usage()` 查询，单轮用量见 RunView。
+
+在组件顶层调用 Hook，命令回调只接收 rawArgs 和 signal。普通异步任务可显式传入 AbortSignal。撤销输入预测时调用 `offerPrediction(text)` 返回的函数。注销命令会取消该注册的调用，已受理的正式推理仍会继续，主动停止使用 `runs.stop({runId,threadId})`。
+
+```tsx
+import {useSRAgentAPI, useSRCommand, useSRComposer, useSRSession} from '@sillyrealms/sdk'
+
+export default function Suggest() {
+  const {runtimeConfig, thread} = useSRSession()
+  const agent = useSRAgentAPI()
+  const composer = useSRComposer()
+  useSRCommand({
+    id: 'idea', title: '给出建议',
+    async execute({rawArgs, signal}) {
+      const {agentId} = runtimeConfig
+      if (!agentId) return
+      const reply = await agent.execute({
+        agentId, threadId: thread.id, input: rawArgs || '给出一句行动建议'
+      }, {signal})
+      signal.throwIfAborted()
+      await composer.setDraft(reply.text)
+    }
+  })
+  return null
+}
+```
+
 ## 发布插件
 
 插件清单使用 `specVersion: "0.3"`。开发源文件、生成入口和构建产物的组织方式见 [插件开发 CLI](plugin-development.md)。升级旧包时按[名称与触发资格表](runtime/plugins.md#hook-名称和触发资格)更新订阅和实现，重新构建。宿主不加载或自动改写旧协议包。
@@ -33,10 +77,10 @@
 
 ```tsx
 import {useState} from 'react'
-import {useSRAgent} from '@sillyrealms/sdk'
+import {useSRAgentAPI} from '@sillyrealms/sdk'
 
 export default function Scene() {
-  const agent = useSRAgent()
+  const agent = useSRAgentAPI()
   const [text, show] = useState('')
   async function ask() {
     try {
@@ -150,32 +194,32 @@ export default function Notes({ runId, status, active }: StoryAfterProps) {
 }
 ```
 
-需要正文时可通过 `useSRSession()` 取得会话，按 `session.runs.get(runId, { threadId })` 读取，或订阅事件。切换标签、收起容器和开始新一轮时，已启用的实例保留，订阅与任务可能继续运行。组件自行处理数据刷新、过期请求、空状态和资源释放。即使返回 `null`，已启用的声明仍计入标签数量。
+需要正文时可通过 `const runs = useSRRunAPI()` 取得轮次服务，按 `runs.get({runId, threadId})` 读取，或订阅事件。切换标签、收起容器和开始新一轮时，已启用的实例保留，订阅与任务可能继续运行。组件自行处理数据刷新、过期请求、空状态和资源释放。即使返回 `null`，已启用的声明仍计入标签数量。
 
 需要随历史回读逐轮展示时，可声明 `{"id":"scene","name":"场景","slot":"story.run.aside","component":"Scene"}`。世界卡和插件使用同一格式。平台默认提供 [StoryRunAsideProps](runtime/stage.md#叙事伴随栏)，无需增加清单字段。只读需要的参数，也可以完全忽略。
 
 ```tsx
 import { useEffect, useState } from 'react'
-import { useSRSession, type StoryRunAsideProps } from '@sillyrealms/sdk'
+import { useSRRunAPI, type StoryRunAsideProps } from '@sillyrealms/sdk'
 
 export default function Scene({ threadId, runId, active }: StoryRunAsideProps) {
-  const {runData} = useSRSession()
+  const runs = useSRRunAPI()
   const [text, show] = useState('')
   useEffect(() => {
     if (!active) return
     let current = true
     show('正在读取…')
-    runData.get({threadId, runId, key:'scene'}).then(
+    runs.getData({threadId, runId, key:'scene'}).then(
       row => { if (current) show(typeof row?.value === 'string' ? row.value : '本轮没有记录') },
       () => { if (current) show('读取失败') }
     )
     return () => { current = false }
-  }, [active, runData, runId, threadId])
+  }, [active, runs, runId, threadId])
   return active ? <p>{text}</p> : null
 }
 ```
 
-同一个声明可在不同轮次同时挂载。每个实例的 `runId` 固定，显式读取该轮的 `session.runs.get`或本来源的 `session.runData.get`。用会话和轮次区分数据，清理过期请求。远离视口时实例会回收，请持久化需要保留的数据。会话常驻命令应放在单实例入口。同一插件或世界卡内，命令 ID 必须唯一。不同来源可复用同一 ID，平台通过来源区分。手动输入匹配多个扩展命令时，玩家从菜单选择来源。无需给命令 ID 加插件前缀。
+同一个声明可在不同轮次同时挂载。每个实例的 `runId` 固定，显式读取该轮的 `runs.get` 或本来源的 `runs.getData`。用会话和轮次区分数据，清理过期请求。远离视口时实例会回收，请持久化需要保留的数据。会话常驻命令应放在单实例入口。同一插件或世界卡内，命令 ID 必须唯一。不同来源可复用同一 ID，平台通过来源区分。手动输入匹配多个扩展命令时，玩家从菜单选择来源。无需给命令 ID 加插件前缀。
 
 需要由命令打开组件时，在组件顶层调用 `useSRUI()`，在命令执行时传入本包的 `ui.slots[].id`。例如上面的场景组件使用 `scene`，无需指定容器名或 React 组件名。
 
@@ -202,13 +246,13 @@ export default function SceneCommand() {
 
 规则的 roles 取 user 和 assistant 的非空子集，flags 默认 g，限不重复的 gimsu。替换使用 markdown 或 html 加 text，或 `{"type":"component","component":"Ledger"}`。命中组件收到 message、runId、providerType、providerId、ruleId、match、start、end、groups 和 namedGroups。文本支持 `$&`、`$0`、编号组、`$<name>` 和 `$$`。终态正文按[会话规则](runtime/stage.md)匹配。资源以规则来源为准。
 
-使用 `<SR.Component component="Ledger" props={{compact:true}} />` 组合本包组件，`SR.Document` 自动使用当前来源。`SR.StoryView` 保留 before、after 和 renderMessage。浮层可以覆盖正文与侧栏，底部留出 `var(--sr-composer-inset)`。使用 `useSRUIState` 共享本来源临时状态。`useSRSession().runtimeConfig?.ui` 可读取包括暂时缺席项在内的当前选择。组件自行决定业务行为。监听、计时器、音频等资源在卸载时释放。示例见[行动建议与预测](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)。
+使用 `<SR.Component component="Ledger" props={{compact:true}} />` 组合本包组件，`SR.Document` 自动使用当前来源。`SR.StoryView` 保留 before、after 和 renderMessage。浮层可以覆盖正文与侧栏，底部留出 `var(--sr-composer-inset)`。使用 `useSRUIState` 共享本来源临时状态。`useSRSession().runtimeConfig.ui` 可读取包括暂时缺席项在内的当前选择。组件自行决定业务行为。监听、计时器、音频等资源在卸载时释放。示例见[行动建议与预测](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)。
 
-通过 `useSRWorld({optional:true})` 获取[完整世界定义](runtime/world-capabilities.md#模板变量)，其中 worldId 为安装 ID，id 为作品 ID。该信息与推理时的 `useWorld` 相互独立。调用 `useSRAssets()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRSession().runData`。脚本权限见[插件调用](runtime/plugins.md)。
+通过 `useSRWorld({optional:true})` 获取[完整世界定义](runtime/world-capabilities.md#模板变量)，其中 worldId 为安装 ID，id 为作品 ID。该信息与推理时的 `useWorld` 相互独立。调用 `useSRAssetAPI()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRRunAPI()`。脚本权限见[插件调用](runtime/plugins.md)。
 
 ### 访问随包文件与上传文件
 
-在组件中调用 `const assets = useSRAssets()`。下表中的方法均为异步方法。
+在组件中调用 `const assets = useSRAssetAPI()`。下表中的方法均为异步方法。
 
 | 调用 | 结果 |
 | --- | --- |
@@ -246,10 +290,10 @@ export default function SceneCommand() {
 
 ```tsx
 import { useEffect, useState } from 'react'
-import { useSRAssets, useSRWorld } from '@sillyrealms/sdk'
+import { useSRAssetAPI, useSRWorld } from '@sillyrealms/sdk'
 
 export default function Portrait() {
-  const assets = useSRAssets()
+  const assets = useSRAssetAPI()
   const world = useSRWorld({ optional: true })
   const uri = world?.resources
     .filter(group => group.type === 'sprite')
@@ -301,29 +345,29 @@ export default function Portrait() {
 
 ## 删除指定对话的最后一轮
 
-组件和命令可以调用 `session.runs.delete({threadId, runId}, options?)`。指定对话，推荐传入所选尾轮的 ID。省略 runId 沿用删除当前正式尾轮的行为。不接受数量或历史范围。仅在玩家确实要删除时调用，独立删除不会重发消息或更改输入框。
+组件和命令可以调用 `runs.deleteTail({threadId, runId}, options?)`。传入玩家确认的尾轮 ID，目标已变化时操作失败。省略 threadId 时使用 main。不接受数量或历史范围。仅在玩家确实要删除时调用，独立删除不会重发消息或更改输入框。
 
 ```ts
-const session = useSRSession()
+const runs = useSRRunAPI()
 
-async function removeLastPrivateTurn() {
+async function removeLastPrivateTurn(runId: string) {
   const { deletedRunId, latestRunId, tipEntryId } =
-    await session.runs.delete({ threadId: 'private/a' })
+    await runs.deleteTail({ threadId: 'private/a', runId })
   return { deletedRunId, latestRunId, tipEntryId }
 }
 ```
 
 调用成功返回完整 `RunDeleted`，包含服务端 timestamp，和平台事件数据一致。此时 Frame 已更新历史并触发订阅。同一次删除只分发一次。需要在页面关闭后处理插件关联数据时，声明服务端[删除事件 Hook `runDeleted`](runtime/plugins.md#删除事件-hook)。
 
-通过 `session.events.subscribe(['run.deleted'], listener)` 监听[删除结果](runtime/session-runtime.md#删除尾轮)。按 threadId 限定目标，按 deletedRunId 撤销界面上的建议或丢弃迟到结果。回执和通知可能先后到达，重复处理同一次删除应保持结果不变。
+通过 `useSRSessionEvents().subscribe(['run.deleted'], listener)` 监听[删除结果](runtime/session-runtime.md#删除尾轮)。按 threadId 限定目标，按 deletedRunId 撤销界面上的建议或丢弃迟到结果。回执和通知可能先后到达，重复处理同一次删除应保持结果不变。
 
 ## 数据与时机
 
-- 使用组件 SDK 的 `useSRSession()` 订阅 `run.completed`，并按 threadId 判断是否处理。正式 `agent.run` 和临时 `agent.execute` 均须显式传 agentId。发送主线消息可先读取并检查 `session.effectiveAgentId`。字面模型请求用 complete。订阅随组件卸载释放，页面退出后仍需处理的结果可交给[完成 Hook](runtime/plugins.md#完成事件-hook)。
+- 使用组件 SDK 的 `useSRSessionEvents()` 订阅 `run.completed`，并按 threadId 判断是否处理。正式 `agent.run` 和临时 `agent.execute` 均须显式传 agentId。发送主线消息可先读取并检查 `session.runtimeConfig.agentId`。字面模型请求用 complete。订阅随组件卸载释放，页面退出后仍需处理的结果可交给[完成 Hook](runtime/plugins.md#完成事件-hook)。
 - 服务端脚本按需要在清单 `runtime` 声明 variables、dynamicContext、tools、hooks，导出同名实现。`variables` 提供结构化值，明确引用时才读取。`dynamicContext` 返回数组，每项含 key、title、content、retention，可选 detail 和 dedup。平台填写来源和消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。
 - 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。临时调用只可读历史轮次。
 - 在 `runtime.hooks` 声明 `"runCompleted"` 并绑定 `plugin.hook('runCompleted', handler)`，或直接提供 `hooks.runCompleted`。事件按已启用实例的声明订阅投递，无须加入预设的插件列表。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction:'判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。
-- 业务结果可用 runData 存到已有轮次。世界 global、session、run 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
+- 业务结果可用 runs.setData 存到已有轮次。世界 global、session、run 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
 - [插件清单与脚本](runtime/plugins.md) · [世界能力](runtime/world-capabilities.md) · [组件与命令](runtime/stage.md) · [作者测试包](../tests/fixtures/extensions/index.ts) · [行动建议](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)
 
 ## 世界卡轮次状态

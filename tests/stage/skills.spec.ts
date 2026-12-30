@@ -15,9 +15,9 @@ it('selects skills by agent dependencies and reads them exclusively through tool
   const {sessionId,runs}=await setup();
   await installZip(call,await demo());
   const source=`import {useState} from 'react'
-import {useSRAgent} from '@sillyrealms/sdk'
+import {useSRAgentAPI} from '@sillyrealms/sdk'
 export default function Director(){
-  const agent=useSRAgent(),[state,show]=useState('ready')
+  const agent=useSRAgentAPI(),[state,show]=useState('ready')
   async function direct(){
     const req={agentId:'plugin:studio/novel#story',input:'Render rain'}
     const result=await agent.execute(req)

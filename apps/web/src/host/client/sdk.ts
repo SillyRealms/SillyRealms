@@ -3,16 +3,30 @@ import {methods,type Method} from '@sillyrealms/contracts/frame';
 import {segment,query,type Client} from '../transport/http.js';
 import type {Receive} from '../transport/sse.js';
 import {infer} from './agent.js';
-export type Caller=AssetCaller & {token?:string};
+const settingsMethods=new Set<Method>(['plugin.get','plugin.list','plugin.set','plugin.delete','runData.get','runData.query']);
+export type Caller=AssetCaller & {token?:string;settingsToken?:string};
 export function dispatch(client:Client,sid:string|null,caller:Caller,method:Method,value:unknown,signal:AbortSignal,progress:Receive,trace=false){
   const {providerId,providerType,token}=caller;
-  const opts={signal,...token&&{token}};
+  const settings=!sid&&providerType==='plugin';
+  const settingsData=settings&&settingsMethods.has(method);
+  const credential=settingsData?caller.settingsToken:token;
+  if(settings&&method.startsWith('plugin.')&&!settingsData)throw Error('INVALID_REQUEST');
+  if(settingsData&&!credential)throw Error('BINDING_REQUIRED');
+  const opts={signal,...credential&&{token:credential}};
   const get=(path:string)=>client.call(path,'GET',undefined,opts);
   const post=(path:string,body:unknown)=>client.call(path,'POST',body,opts);
   const pathId=()=>providerId.split('/').map(segment).join('/');
   if(method==='assets.get'||method==='assets.read'||method==='assets.write')
     return dispatchAssets(client,sid,caller,method,value,opts);
   const input=methods[method].parse(value);
+  if(method==='runData.get'||method==='runData.query'){
+    const target=methods[method].parse(value);
+    if(settings){
+      if(!target.sessionId)throw Error('SESSION_REQUIRED');
+      return post('/plugins/'+pathId()+'/run-data/'+method.slice(8),target);
+    }
+    if('sessionId' in target)throw Error('INVALID_REQUEST');
+  }
   if(method.startsWith('plugin.')){
     if(providerType!=='plugin'||(sid&&!token))throw Error('PLUGIN_REQUIRED');
     return post('/plugins/'+pathId()+'/data/'+method.slice(7)+query({sessionId:sid}),input);
@@ -33,7 +47,7 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
     case 'threads.create':return post(threads,input);
     case 'threads.list':return get(threads+query(input));
     case 'threads.get':case 'threads.delete':return client.call(T(methods[method].parse(value).id),method==='threads.get'?'GET':'DELETE',undefined,opts);
-    case 'runs.delete':{
+    case 'runs.deleteTail':{
       const {threadId,runId}=methods[method].parse(value);
       return client.call(T(threadId)+'/runs/tail'+query({runId}),'DELETE',undefined,opts);
     }
@@ -51,11 +65,15 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
     case 'runs.query':{
       const {threadId,...q}=methods[method].parse(value);return get(T(threadId)+'/runs'+query(q));
     }
-    case 'runs.get':case 'stop':{
+    case 'runs.get':case 'runs.stop':{
       const {threadId,runId}=methods[method].parse(value),path=R(threadId,runId);
-      return method==='stop'?post(path+'/stop',{}).then(()=>undefined):get(path);
+      return method==='runs.stop'?post(path+'/stop',{}).then(()=>undefined):get(path);
     }
-    case 'usage':return get(T(methods[method].parse(value).threadId)+'/usage');
+    case 'threads.usage':return get(T(methods[method].parse(value).threadId)+'/usage');
+    case 'runData.query':{
+      const {threadId,...body}=methods[method].parse(value);
+      return post(T(threadId)+'/runs/data/query',body);
+    }
     case 'runData.get':case 'runData.set':case 'runData.delete':{
       const {threadId,runId,...body}=methods[method].parse(value);
       return post(R(threadId,runId)+'/data/'+method.slice(8),body);

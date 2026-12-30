@@ -11,7 +11,7 @@
 | 数据库与重开 | 空根直建 V10，拒绝旧库、未来版本和同版结构漂移，单独遗留初始化记录时保留原件 | `tests/database-migrations.test.ts`、`tests/initialization.test.ts` |
 | 世界与存档 | 建档原子写入开局覆盖，读取目标 Thread 最近一次实际保存值，关闭 World 推理时仍可加载组件 | `tests/world-opening-state.test.ts`、`tests/stage/world.spec.ts` |
 | 推理与资料 | 显式 Agent ID、手动插件依赖、关键词提前去重、角色和世界书原文工具、技能按需读取 | `tests/session-runtime.test.ts`、`tests/world-capabilities.test.ts`、`tests/release/world-capabilities.test.ts`、`tests/skills.test.ts` |
-| 预装与插件 | 核验行动建议 0.0.6 锁定原件，首次关闭，手动启用，卸载重开后不恢复，区分包内定义和用户副本 | `tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
+| 预装与插件 | 核验行动建议 0.0.7 锁定原件，首次关闭，手动启用，卸载重开后不恢复，区分包内定义和用户副本 | `tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
 | 会话与舞台 | 订阅先于三个独立查询，GET 零写入，用户偏好稀疏存储，变更后局部刷新，按来源和 Thread 隔离 | `tests/session-ui.test.ts`、`tests/stage/session-opening.spec.ts`、`tests/stage/thread-context.spec.ts` |
 
 <a id="v9-checks"></a>

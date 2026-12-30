@@ -52,12 +52,12 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     fn({count:updates.size});
     return ()=>listeners.delete(fn);
   }
-  function notify(id:string){
+  function notify(id:string,catalogChanged=false){
     const item=items.get(id);
     const previous=updates.has(id);
     if(item?.install.verified)updates.add(id);
     else updates.delete(id);
-    if(previous===updates.has(id))return;
+    if(!catalogChanged&&previous===updates.has(id))return;
     for(const send of listeners){
       try{send({count:updates.size,id});}catch{listeners.delete(send);}
     }
@@ -140,7 +140,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     retire(row.id);
     items.set(row.id,item);
     if(attach)revoke.set(row.id,attach());
-    notify(item.id);
+    notify(item.id,true);
     if(started)announceChange();
   }
   async function load(row:Row,write=false){
@@ -201,7 +201,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       candidates.invalidate(id);
       const drains=relocateReaders(id,files.backup);
       track(Promise.allSettled(drains).then(files.cleanup));
-      notify(id);
+      notify(id,true);
       announceChange();
     });
   }

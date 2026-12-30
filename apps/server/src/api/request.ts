@@ -8,6 +8,11 @@ export function id(c:Context,name='id'){
   return value;
 }
 export const query=(c:Context)=>Object.fromEntries(new URL(c.req.url).searchParams);
+export const dataKey=z.strictObject({key:z.string().min(1)});
+export function dataQuery({key,cursor,limit}:z.infer<typeof dataPage>){
+  return {key,...cursor&&{cursor},...limit&&{limit}};
+}
+export const dataPage=dataKey.extend({cursor:z.string().min(1).optional(),limit:z.int().positive().max(100).optional()});
 export const pageFields={cursor:z.string().min(1).optional(),limit:z.coerce.number().int().positive().optional()};
 export function page(c:Context){
   const {cursor,limit}=z.strictObject(pageFields).parse(query(c));

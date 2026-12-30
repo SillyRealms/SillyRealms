@@ -16,9 +16,9 @@ it('keeps a single frame and live channel through 50 changes, then closes it on 
   const {session,sessionId}=await setup();
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':`
     import {useLayoutEffect} from 'react';
-    import {useSRSession} from '@sillyrealms/sdk';
+    import {useSRSessionEvents} from '@sillyrealms/sdk';
     export default function Root(){
-      const {events}=useSRSession();
+      const events=useSRSessionEvents();
       useLayoutEffect(()=>{globalThis.counts.live++;const off=events.subscribe(['run.completed'],()=>{});
         return ()=>{off();globalThis.counts.live--}},[events])
       return <p>mounted</p>;

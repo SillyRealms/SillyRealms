@@ -52,6 +52,7 @@ export type RunDeletion = {
 }
 export type RunDeleted = RunDeletion & { sessionId: string, timestamp: number }
 export type RunDataKey = ThreadTarget & { runId: string, key: string }
+export type RunDataPage = { items: readonly (RunDataRow & {runId:string})[], nextCursor:string|null }
 export type RunDataRow = { key: string, value: Json, version: number }
 export type RunUsage = {
   inputTokens: number, outputTokens: number, totalTokens: number

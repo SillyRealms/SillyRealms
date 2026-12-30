@@ -1,3 +1,4 @@
+import {runDataPages} from './run-data-page.js';
 import {contextList,contextDetail} from './history/contexts.js';
 import {toolDetail} from './history/tool-detail.js';
 import type {ThreadUsage,RunDeletion,ToolDetailQuery} from '@sillyrealms/contracts/session-events';
@@ -39,7 +40,7 @@ function boundData(runId:string,check:()=>void,history:()=>RunDataReader,
 }
 
 export function createThreads(storage:Parameters<typeof store>[0]) {
-  const db=store(storage);
+  const db=store(storage),dataPage=runDataPages();
   const leases=new Map<string,ThreadRef>();
   const requireFree=(t:ThreadRef)=>ensure(!leases.has(key(t))&&!db.at(t).pending(),'THREAD_BUSY');
   function acquire(t:ThreadRef,runId:string,signal:AbortSignal):WriteLease {
@@ -206,6 +207,9 @@ export function createThreads(storage:Parameters<typeof store>[0]) {
       const row=runId===undefined?rows.page(id(namespace),id(key),Number.MAX_SAFE_INTEGER,1)[0]:
         rows.at(id(namespace),id(key),id(runId));
       return row?{runId:row.runId,version:row.version,value:JSON.parse(row.value) as unknown}:null;
+    },
+    queryRunData(t:ThreadRef,namespace:string,input:Page & {key:string}){
+      return dataPage(db.at(t),namespace,input);
     },
     runData(t:ThreadRef,runId:string,namespace:string){
       const s=db.at(t),current=s.data(id(runId),namespace);

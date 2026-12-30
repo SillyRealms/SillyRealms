@@ -2,11 +2,12 @@ import {pack} from './index.js';
 
 const command=`
 import {useState} from 'react';
-import {useSRCommand} from '@sillyrealms/sdk';
+import {useSRCommand,useSRAgentAPI,useSRSession} from '@sillyrealms/sdk';
 export default function CommandProbe(){
   const [result,set]=useState('');
-  useSRCommand({id:'probe',title:'临时指令',async execute({agent,session,signal,rawArgs}){
-    const reply=await agent.execute({agentId:session.effectiveAgentId,threadId:'main',input:'probe'},{signal});
+  const session=useSRSession(),agent=useSRAgentAPI();
+  useSRCommand({id:'probe',title:'临时指令',async execute({signal,rawArgs}){
+    const reply=await agent.execute({agentId:session.runtimeConfig.agentId,threadId:'main',input:'probe'},{signal});
     if(rawArgs==='fail')throw Error('临时指令失败');
     set(reply.text);
   }});
@@ -21,20 +22,21 @@ const hook=`({hooks:{async 'runCompleted'(input,ctx){
 
 const reader=`
 import {useEffect} from 'react';
-import {useSRSession} from '@sillyrealms/sdk';
+import {useSRSession,useSRSessionEvents,useSRComposer,useSRRunAPI} from '@sillyrealms/sdk';
 export default function Reply(){
-  const {events,latestRunId,status,runData,offerComposerPrediction}=useSRSession();
+  const {thread:{latestRunId,status}}=useSRSession();
+  const events=useSRSessionEvents(),runs=useSRRunAPI(),{offerPrediction}=useSRComposer();
   useEffect(()=>{
     if(status!=='idle'||!latestRunId)return;
     let closed=false,withdraw;
     async function read(){
-      const row=await runData.get({runId:latestRunId,key:'reply'});
-      if(!closed&&row&&!withdraw)withdraw=offerComposerPrediction(row.value);
+      const row=await runs.getData({runId:latestRunId,key:'reply'});
+      if(!closed&&row&&!withdraw)withdraw=offerPrediction(row.value);
     }
     const off=events.subscribe({provider:{providerType:'plugin',providerId:'demo/probe'},events:['reply.ready']},read);
     read();
     return ()=>{closed=true;off();withdraw?.();};
-  },[events,latestRunId,status,runData,offerComposerPrediction]);
+  },[events,latestRunId,status,runs,offerPrediction]);
   return null;
 }`;
 

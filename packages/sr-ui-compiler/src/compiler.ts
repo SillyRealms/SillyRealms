@@ -2,7 +2,7 @@ import {initialize,transform} from 'esbuild-wasm';
 import {pluginComponents,moduleGraph,isStageImport,worldNpmAsset} from './allowed.js';
 type Item={flat?:boolean;id:string;path:string;files:Readonly<Record<string,string>>};
 let init:Promise<void>|undefined;
-export function compiler(){
+export function compiler(sdk?:object){
   const cache=new Map<string,Promise<string>>();
   function compile(source:string){
     let value=cache.get(source);
@@ -20,7 +20,7 @@ export function compiler(){
       return item.files[path]!;
     }):catalog.filter(c=>Object.hasOwn(item.files,c.path)).map(c=>({id:c.id,component:item.files[c.path]!}));
     const npm=new Set<string>();
-    const graph=moduleGraph(modules,kind==='world'?npm:undefined);
+    const graph=moduleGraph(modules,kind==='world'?npm:undefined,sdk);
     if([...graph.values()].some(deps=>deps.some(isStageImport)))throw Error('CROSS_PACKAGE_IMPORT');
     const code=new Map(await Promise.all(modules.map(async m=>[m.id,await compile(m.component)] as const)));
     const bundle=npm.size?item.files[worldNpmAsset]:undefined;

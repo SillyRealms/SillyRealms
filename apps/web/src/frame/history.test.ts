@@ -77,7 +77,7 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
   const deleted={sessionId:'s',threadId:'main',deletedRunId:'r',tipEntryId:null,latestRunId:null,timestamp:3};
   const store=state({kind:'session',api:'/',locale:'en',stage:{view:{...view,threadId:'main',ui:[],effectiveUI:{slots:[],messageRules:[]}}},layouts:[],history:initial,draft:{text:'keep',revision:0}},
     {send:()=>{},invoke:async<T>(_scope:string,method:string)=>{
-      if(method==='runs.delete')return deleted as T;
+      if(method==='runs.deleteTail')return deleted as T;
       await promise;
       return (method==='runs.query'?{...initial,nextCursor:null,hasMore:false}:initial.items[0]) as T;
     }});
@@ -87,7 +87,7 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
     new AbortController().signal);
   store.notify({provider:{providerType:'plugin',providerId:'demo/test'},event:'run.deleted',data:{sessionId:'s',timestamp:2,payload:deleted}});
   expect(store.runtime.read().latestRunId).toBe('r');
-  await expect(store.runtime.invoke('platform','runs.delete',{threadId:'main',runId:'wrong'})).rejects.toMatchObject({uncertain:true});
+  await expect(store.runtime.invoke('platform','runs.deleteTail',{threadId:'main',runId:'wrong'})).rejects.toMatchObject({uncertain:true});
   expect(store.runtime.read().latestRunId).toBe('r');
   const seen:unknown[]=[];
   store.runtime.subscribe(e=>{
@@ -96,7 +96,7 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
   const notify=()=>store.notify({provider:null,event:'run.deleted',data:deleted});
   if(order.startsWith('SSE'))notify();
   if(order!=='SSE only'){
-    await expect(store.runtime.invoke('platform','runs.delete',{threadId:'main',runId:'r'})).resolves.toEqual(deleted);
+    await expect(store.runtime.invoke('platform','runs.deleteTail',{threadId:'main',runId:'r'})).resolves.toEqual(deleted);
   }
   expect(seen).toEqual([[deleted,null,0]]);
   expect(store.runtime.read().latestRunId).toBeNull();
@@ -106,7 +106,7 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
   const other={...deleted,threadId:'side',deletedRunId:'side-run'};
   for(let i=0;i<2;i++)store.notify({provider:null,event:'run.deleted',data:other});
   expect(seen).toEqual([[deleted,null,0],[other,'new',1]]);
-  await expect(store.runtime.invoke('platform','runs.delete',{threadId:'side'})).rejects.toMatchObject({uncertain:true});
+  await expect(store.runtime.invoke('platform','runs.deleteTail',{threadId:'side',runId:'side-run'})).rejects.toMatchObject({uncertain:true});
   store.notify({provider:null,event:'run.created',data:data});
   resolve(null);
   await earlier;

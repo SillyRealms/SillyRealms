@@ -3,15 +3,15 @@ import type {Asset,AssetSources,AssetPage} from '@sillyrealms/contracts/assets';
 import type {Json} from '@sillyrealms/contracts/stage';
 import type {ComponentConfig} from '@sillyrealms/contracts/session';
 import type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
-import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeleted,RunDataKey,RunDataRow,SessionEventData,SessionEvent,
+import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeleted,RunDataKey,RunDataRow,RunDataPage,SessionEventData,SessionEvent,
   PlatformEvent,ProviderEvent,ThreadUsage} from '@sillyrealms/contracts/session-events';
 import type {AgentProgress,TextResult,RunResult} from '@sillyrealms/contracts/stream';
 import type {ImageInput,ImageResult,TtsInput,TtsResult,TtsDescription} from '@sillyrealms/contracts/media';
 import type {Locale} from '@sillyrealms/contracts/frame';
 
-export type ReadOptions={signal?:AbortSignal}
-export type ImageControls=ReadOptions & {timeoutMs?:number}
-export type TtsControls=ReadOptions & {timeoutMs?:number}
+export type RequestOptions={signal?:AbortSignal}
+export type ImageControls=RequestOptions & {timeoutMs?:number}
+export type TtsControls=RequestOptions & {timeoutMs?:number}
 export type SetDraftResult = { ok: true } | { ok: false, reason: 'session_closed' | 'draft_too_long' }
 export type SessionEventFilter = Readonly<{provider?:ProviderRef|null;events?:readonly [string,...string[]]}>
 export interface SessionEvents {
@@ -42,47 +42,48 @@ export type StoryAfterProps = Readonly<{ threadId: 'main' } & (
 
 export interface SessionView {
   readonly sessionId: string
-  readonly runtimeConfig: ComponentConfig | null
-  readonly effectiveAgentId: string | null
-  readonly status: 'unknown' | 'idle' | 'generating'
-  readonly latestRunId: string | null
-  readonly threads: {
-    create(input: ThreadRef, opts?: ReadOptions): Promise<ThreadRef>
-    list(q?: PageQuery, opts?: ReadOptions): Promise<{ items: readonly ThreadRef[], nextCursor: string | null }>
-    get(id: string, opts?: ReadOptions): Promise<ThreadRef>
-    delete(id: string, opts?: ReadOptions): Promise<{ deleted: true }>
-  }
-  readonly runs: {
-    delete(target: {threadId: string, runId?: string}, opts?: ReadOptions): Promise<RunDeleted>
-    query(q?: PageQuery & ThreadTarget, opts?: ReadOptions): Promise<RunPage>
-    get(runId: string, opts?: ReadOptions & ThreadTarget): Promise<RunView>
-  }
-  readonly runData: {
-    get(k: RunDataKey, opts?: ReadOptions): Promise<RunDataRow | null>
-    set(k: RunDataKey & { value: Json, version?: number }, opts?: ReadOptions): Promise<RunDataRow>
-    delete(k: RunDataKey & { version?: number }, opts?: ReadOptions): Promise<{ deleted: boolean }>
-  }
-  readonly events: SessionEvents
-  readonly state: StateAPI
-  usage(t?: ThreadTarget, opts?: ReadOptions): Promise<ThreadUsage>
-  stop(t: ThreadTarget & { runId: string }, opts?: ReadOptions): Promise<void>
-  setDraft(text: string): Promise<SetDraftResult>
-  offerComposerPrediction(text: string): () => void
+  readonly title: string | null
+  readonly runtimeConfig: ComponentConfig
+  readonly thread: Readonly<{
+    id: string
+    status: 'unknown' | 'idle' | 'generating'
+    latestRunId: string | null
+    activeRunId: string | null
+  }>
 }
-export type AgentControls<Id extends string | null = string | null> = ReadOptions & {
+export interface ThreadAPI {
+  create(input: ThreadRef, opts?: RequestOptions): Promise<ThreadRef>
+  list(q?: PageQuery, opts?: RequestOptions): Promise<{ items: readonly ThreadRef[], nextCursor: string | null }>
+  get(id: string, opts?: RequestOptions): Promise<ThreadRef>
+  delete(id: string, opts?: RequestOptions): Promise<{ deleted: true }>
+  usage(target?: ThreadTarget, opts?: RequestOptions): Promise<ThreadUsage>
+}
+type RunTarget = ThreadTarget & {runId:string}
+export interface RunAPI {
+  query(input?: ThreadTarget & PageQuery, opts?: RequestOptions): Promise<RunPage>
+  get(target: RunTarget, opts?: RequestOptions): Promise<RunView>
+  deleteTail(target: RunTarget, opts?: RequestOptions): Promise<RunDeleted>
+  stop(target: RunTarget, opts?: RequestOptions): Promise<void>
+  getData(target: RunDataKey, opts?: RequestOptions): Promise<RunDataRow | null>
+  queryData(input: ThreadTarget & PageQuery & {key:string}, opts?: RequestOptions): Promise<RunDataPage>
+  setData(input: RunDataKey & {value:Json, version?:number}, opts?: RequestOptions): Promise<RunDataRow>
+  deleteData(input: RunDataKey & {version?:number}, opts?: RequestOptions): Promise<{deleted:boolean}>
+}
+export interface Composer {
+  setDraft(text:string): Promise<SetDraftResult>
+  offerPrediction(text:string): () => void
+}
+export type AgentControls<Id extends string | null = string | null> = RequestOptions & {
   timeoutMs?: number, onEvent?(e: AgentProgress<Id>): void
 }
 export type RunControls = AgentControls<string> & { onAccepted?(runId: string): void }
-export interface SRAgent {
+export interface AgentAPI {
   run(req: Omit<RunRequest,'timeoutMs'>, controls?: RunControls): Promise<RunResult>
   execute(req: Omit<TemporaryRequest,'timeoutMs'>, controls?: AgentControls<null>): Promise<TextResult>
   complete(req: Omit<DirectRequest,'timeoutMs'>, controls?: AgentControls): Promise<TextResult>
 }
 export type CommandText = string | { default: string, translations?: Partial<Record<Locale, string>> }
-export type CommandCall = {
-  session: SessionView, agent: SRAgent, models: SRModels, capabilities: SRCapabilities
-  rawArgs: string, signal: AbortSignal
-}
+export type CommandCall = Readonly<{rawArgs:string, signal:AbortSignal}>
 export type SRUI = {
   /** Request this source's enabled story slot by its declaration ID. No preference is saved. */
   reveal(id:string): 'accepted' | 'narrow' | 'unavailable'
@@ -96,23 +97,23 @@ import type {WorldDefinition,StateTarget,Field,StateAPI as StateAccess} from '@s
 export type {StateTarget,StateWriteTarget,Field,WriteResult,WorldDefinition} from '@sillyrealms/contracts/world';
 export type WorldView=WorldDefinition & Readonly<{openingId?:string;userCharacterId?:string}>;
 export interface StateAPI extends StateAccess {
-  query(t:StateTarget, paths?:readonly string[],opts?: ReadOptions):Promise<readonly Field[]>
+  query(t:StateTarget, paths?:readonly string[],opts?: RequestOptions):Promise<readonly Field[]>
 }
 export type ModelConnection = {
   id: string, name: string, providerId: string, modelId: string, taskTags: readonly string[]
 }
-export interface SRModels {
-  list(q?: PageQuery & ReadOptions): Promise<{
+export interface ModelConfigAPI {
+  list(q?: PageQuery & RequestOptions): Promise<{
     items: readonly ModelConnection[], hasMore: boolean, nextCursor: string | null
   }>
-  describe(q: ReadOptions & { modelConfigId: string, operation: 'tts' }): Promise<TtsDescription>
+  describe(q: RequestOptions & { modelConfigId: string, operation: 'tts' }): Promise<TtsDescription>
 }
-export interface SRCapabilities {
+export interface CapabilityAPI {
   generateImages(input: ImageInput, controls?: ImageControls): Promise<ImageResult>
   tts(input: TtsInput, controls?: TtsControls): Promise<TtsResult>
 }
 
-export interface SRAssets {
+export interface AssetAPI {
   get(): Promise<AssetSources>
   get(query: (ProviderRef|{providerId?:never;providerType?:never}) & {uri:string;cursor?:never}): Promise<Asset | null>
   get(query: ProviderRef & {cursor?:string;uri?:never}): Promise<AssetPage>

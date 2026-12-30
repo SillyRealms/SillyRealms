@@ -7,47 +7,50 @@ import {imageConfig} from '../fixtures/model-credentials.js';
 
 const component=`
 import {useEffect,useState} from 'react'
-import {useSRSession,useSRStateAPI,useSRAgent,useSRCommand,useSRPlugin,useSRAssets,useSRModels,useSRCapabilities} from '@sillyrealms/sdk'
+import {useSRSession,useSRThreadAPI,useSRRunAPI,useSRComposer,useSRSessionEvents,useSRStateAPI,useSRAgentAPI,useSRCommand,useSRPlugin,useSRAssetAPI,useSRModelConfigAPI,useSRCapabilityAPI} from '@sillyrealms/sdk'
 export default function Panel(){
- const session=useSRSession(),agent=useSRAgent(),state=useSRStateAPI(),assets=useSRAssets()
- const {pluginData}=useSRPlugin(),models=useSRModels(),caps=useSRCapabilities()
+ const threads=useSRThreadAPI(),runs=useSRRunAPI(),composer=useSRComposer(),events=useSRSessionEvents()
+ const session=useSRSession(),agent=useSRAgentAPI(),state=useSRStateAPI(),assets=useSRAssetAPI()
+ const {pluginData}=useSRPlugin(),models=useSRModelConfigAPI(),caps=useSRCapabilityAPI()
  const [result,set]=useState(''),[asset,update]=useState(null)
  const url=asset?.url
  const [media,recordMedia]=useState([])
- useEffect(()=>session.events.subscribe({provider:{providerType:'plugin',providerId:'demo/test'},events:['tts.completed','image.completed']},e=>{
+ useEffect(()=>events.subscribe({provider:{providerType:'plugin',providerId:'demo/test'},events:['tts.completed','image.completed']},e=>{
    if(e.provider.providerId==='demo/test'&&e.data.result)recordMedia(prev=>[...prev,e.event])
- }),[session.events])
+ }),[events])
  const check=v=>{if(!v)throw Error('assertion failed')}
  const key={scope:'test',scopeId:'',key:'v'}
  async function inspect(){
-   const {threads,runs,runData}=session,threadId='private/a'
+   const threadId='private/a'
    await threads.create({id:threadId})
    check((await threads.get(threadId)).id===threadId&&(await threads.list()).items.length===2)
-   const row=await agent.run({agentId:session.effectiveAgentId,threadId,input:'secret'})
-   check((await runs.get(row.runId,{threadId})).messages.length===2)
+   const row=await agent.run({agentId:session.runtimeConfig.agentId,threadId,input:'secret'})
+   check((await runs.get({runId:row.runId,threadId})).messages.length===2)
    check((await runs.query({threadId})).items.length===1)
-   check((await session.usage({threadId})).totalTokens>0)
+   check((await threads.usage({threadId})).totalTokens>0)
    const field={threadId,runId:row.runId,key:'v'}
-   await runData.set({...field,value:33,version:0})
-   check((await runData.get(field)).value===33)
-   check((await runData.delete(field)).deleted)
+   await runs.setData({...field,value:33,version:0})
+   check((await runs.getData(field)).value===33)
+   check((await runs.queryData({threadId,key:field.key})).items[0].runId===row.runId)
+   check(!(await runs.queryData({key:field.key})).items.length)
+   check((await runs.deleteData(field)).deleted)
    for(const target of [{},{threadId,runId:'missing'},{threadId,runId:''},{threadId,runId:null}]){
      let refused=false
-     try{await runs.delete(target)}catch{refused=true}
+     try{await runs.deleteTail(target)}catch{refused=true}
      check(refused)
    }
-   const next=await agent.run({agentId:session.effectiveAgentId,threadId,input:'second'})
+   const next=await agent.run({agentId:session.runtimeConfig.agentId,threadId,input:'second'})
    let conflict=false
-   try{await runs.delete({threadId,runId:row.runId})}catch{conflict=true}
+   try{await runs.deleteTail({threadId,runId:row.runId})}catch{conflict=true}
    check(conflict)
-   const receipt=await runs.delete({threadId,runId:next.runId})
+   const receipt=await runs.deleteTail({threadId,runId:next.runId})
    check(receipt.latestRunId===row.runId&&receipt.deletedRunId===next.runId&&receipt.timestamp>0&&receipt.sessionId)
-   const deleted=await runs.delete({threadId})
+   const deleted=await runs.deleteTail({threadId,runId:row.runId})
    check(deleted.deletedRunId===row.runId&&deleted.latestRunId===null&&deleted.tipEntryId===null)
    check((await runs.query({threadId})).items.length===0)
-   await threads.delete({id:threadId}.id)
+   await threads.delete(threadId)
    let failed=false
-   try{await agent.run({agentId:session.effectiveAgentId,threadId,input:'bad'})}catch{failed=true}
+   try{await agent.run({agentId:session.runtimeConfig.agentId,threadId,input:'bad'})}catch{failed=true}
    check(failed)
    const local={scope:'session'}
    await state.update(local,[{path:'hp',value:6}])
@@ -69,12 +72,12 @@ export default function Panel(){
    update(await assets.write('assets/demo.png',new Blob([png])))
    check((await agent.complete({messages:[{role:'user',content:'direct'}]})).text==='Okay')
    check((await agent.execute({input:'temp',agentId:'narrative'})).text==='Okay')
-   await agent.run({agentId:session.effectiveAgentId,input:'main'})
+   await agent.run({agentId:session.runtimeConfig.agentId,input:'main'})
    set('done')
  }
- useSRCommand({id:'echo',title:'echo',async execute({session,agent,rawArgs}){
-   const t=await agent.run({agentId:session.effectiveAgentId,threadId:'main',input:rawArgs})
-   await session.setDraft('命令完成 '+t.text)
+ useSRCommand({id:'echo',title:'echo',async execute({rawArgs}){
+   const t=await agent.run({agentId:session.runtimeConfig.agentId,threadId:'main',input:rawArgs})
+   await composer.setDraft('命令完成 '+t.text)
  }})
  return <div><button onClick={()=>inspect().catch(e=>{console.error(e);set(e.message)})}>inspect</button>
  <output>{result}</output><span>{media.join('/')}</span>{url&&<img src={url} alt="result"/>}</div>
@@ -121,12 +124,12 @@ it('delivers both compaction identifiers to real component and command calls',as
   const copy=await call(path+'/copy','POST',{definition:{...preset.definition,useWorld:false,plugins:[]}});
   await call('/sessions/'+sessionId,'PATCH',{agentId:copy.definition.id,expectedAgentId:'narrative'});
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':`
-    import {useSRAgent,useSRCommand} from '@sillyrealms/sdk';
+    import {useSRAgentAPI,useSRCommand} from '@sillyrealms/sdk';
     import {useState} from 'react';
     export default function Root(){
-      const agent=useSRAgent(),[out,set]=useState('');
+      const agent=useSRAgentAPI(),[out,set]=useState('');
       function onEvent(e){if(e.event==='run.summarized')set(v=>v+(e.data.entryId===null?'temporary':'saved'))}
-      useSRCommand({id:'test',title:'test',async execute({agent}){await agent.run({agentId:'${copy.definition.id}',input:'b'.repeat(1700)},{onEvent});}});
+      useSRCommand({id:'test',title:'test',async execute(){await agent.run({agentId:'${copy.definition.id}',input:'b'.repeat(1700)},{onEvent});}});
       return <div><button onClick={()=>agent.execute({threadId:'main',agentId:'${copy.definition.id}',input:'b'.repeat(1700)},{onEvent})}>temp</button>
         <output>{out}</output></div>
     }`}));
@@ -164,9 +167,9 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
   const other=(await call('/world-sessions','POST',choice)).sessionId;
   const panel=`
     import {useEffect,useState} from 'react'
-    import {useSRSession} from '@sillyrealms/sdk'
+    import {useSRSession,useSRSessionEvents} from '@sillyrealms/sdk'
     export default function Panel(){
-      const {events,status,sessionId}=useSRSession()
+      const events=useSRSessionEvents(),{thread:{status},sessionId}=useSRSession()
       const [log,set]=useState({})
       useEffect(()=>{
         const count=key=>e=>set(prev=>({...prev,[key]:(prev[key]||0)+1}))
@@ -267,7 +270,7 @@ it('isolates plugin state.changed and private data from World run fields',async(
   await call('/api-model-configs','POST',textConfig);
   await call('/worlds/import','POST',runCard());
   const {sessionId}=await call('/world-sessions','POST',choice);
-  const view="import {useSRState,useSRSession} from '@sillyrealms/sdk';export default function Widget(){const s=useSRSession(),f=useSRState('hp',{scope:'session'});return <button onClick={()=>s.runData.set({runId:s.latestRunId,key:'state',value:{values:{hp:0}}})}>hp {f.value}</button>}";
+  const view="import {useSRState,useSRSession,useSRRunAPI} from '@sillyrealms/sdk';export default function Widget(){const s=useSRSession(),runs=useSRRunAPI(),f=useSRState('hp',{scope:'session'});return <button onClick={()=>runs.setData({runId:s.thread.latestRunId,key:'state',value:{values:{hp:0}}})}>hp {f.value}</button>}";
   const code=script.replace('runSettled(input,ctx){','async runSettled(input,ctx){await ctx.events.emit({event:"state.changed",data:{scope:"run",version:20}});');
   await installZip(call,await pack(manifest,code,{'components/Widget.tsx':view}));
   await enter(sessionId);

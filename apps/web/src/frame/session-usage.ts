@@ -37,7 +37,7 @@ export function useSessionUsage(runtime:Runtime,open:boolean){
     if(!open)return;
     const controller=new AbortController();
     fail(false);
-    void runtime.invoke<ThreadUsage>('platform','usage',{threadId:'main'},{signal:controller.signal}).then(
+    void runtime.invoke<ThreadUsage>('platform','threads.usage',{threadId:'main'},{signal:controller.signal}).then(
       value=>{if(!controller.signal.aborted)show(value);},
       ()=>{if(!controller.signal.aborted)fail(true);});
     return ()=>controller.abort();

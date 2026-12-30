@@ -2,6 +2,8 @@
 
 先写 `manifest.json`，再绑定声明的处理函数。SDK 从清单推导变量名、工具参数、Hook 输入和可用的上下文接口。只提供 UI、预设或技能的包可以直接做静态检查和构建。完整字段与生命周期见[插件安装与调用](runtime/plugins.md)。
 
+组件和设置页采用[前端 SDK 0.4.0](authoring.md#前端-sdk-040) 和 Frame 13。设置页通过 [RunAPI 指定存档](runtime/plugins.md)读取本插件的轮次数据。插件清单协议仍为 0.3。
+
 ## 准备开发环境
 
 在平台仓库根目录使用 [package.json](../package.json) 指定的 Node.js 和 pnpm 版本。首次使用或升级平台后先构建本地 SDK 和宿主。

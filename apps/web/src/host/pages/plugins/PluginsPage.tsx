@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {PluginUninstall} from './PluginUninstall.js';
 import {PluginInstall} from './PluginInstall.js';
 import {watchPlugins} from '../../client/plugins.js';
@@ -32,11 +32,11 @@ function PluginStatus({ plugin }: { plugin: PluginItem }) {
   </Badge>;
 }
 
-function PluginDetailSections({plugin,children}:{plugin:PluginItem;children:ReactNode}) {
+function PluginDetailSections({plugin,refresh,children}:{plugin:PluginItem;refresh:()=>void;children:ReactNode}) {
   const { t } = useTranslation('common');
   const [active, setActive] = useState<'settings'|'management'>('management');
   const surface=useSurface();
-  const hasSettings = plugin.enabled && !!plugin.manifest?.settings && !plugin.error;
+  const hasSettings = !!plugin.instanceId && plugin.enabled && !!plugin.manifest?.settings && !plugin.error;
   const showSettings = hasSettings && active === 'settings';
   const tabs=useTabIndicator(showSettings?'settings':'management');
 
@@ -50,7 +50,7 @@ function PluginDetailSections({plugin,children}:{plugin:PluginItem;children:Reac
       </Button>}
     </nav>
     {showSettings && <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginSettings')}>
-      <PackageView {...surface} id={plugin.id}/>
+      <PackageView key={plugin.instanceId} {...surface} id={plugin.id} instanceId={plugin.instanceId!} onStale={refresh}/>
     </section>}
     <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginManagement')} hidden={showSettings}>
       {children}
@@ -62,9 +62,20 @@ function usePluginCatalog(){
   const catalog=useResource<{items:PluginItem[]}>('/plugins');
   const {replace}=catalog;
   const notify=useNotify();
+  const pending=useRef<AbortController|null>(null);
+  const refresh=useCallback(async()=>{
+    pending.current?.abort();
+    const controller=pending.current=new AbortController();
+    const {signal}=controller;
+    try{
+      const rows=await api<{items:PluginItem[]}>('/plugins',{signal});
+      if(!signal.aborted)replace(rows);
+    }catch(error){if(!signal.aborted)notify({error});}
+    finally{if(pending.current===controller)pending.current=null;}
+  },[replace,notify]);
   useEffect(()=>{
     const controller=new AbortController();
-    let retry:number|undefined,connected=false,refresh:AbortController|undefined;
+    let retry:number|undefined,connected=false;
     const subscribe=()=>{
       void watchPlugins(controller.signal,({id,count})=>{
         if(controller.signal.aborted)return;
@@ -72,20 +83,15 @@ function usePluginCatalog(){
         connected=true;
         if(!changed)return;
         // Refresh in place so a notification keeps the current tab and any open dialog.
-        refresh?.abort();
-        refresh=new AbortController();
-        const {signal}=refresh;
-        void api<{items:PluginItem[]}>('/plugins',{signal}).then(rows=>{
-          if(!signal.aborted)replace(rows);
-        }).catch(error=>{if(!signal.aborted)notify({error});});
+        void refresh();
       }).catch(()=>{}).finally(()=>{
         if(!controller.signal.aborted)retry=window.setTimeout(subscribe,5000);
       });
     };
     subscribe();
-    return ()=>{controller.abort();refresh?.abort();clearTimeout(retry);};
-  },[replace,notify]);
-  return catalog;
+    return ()=>{controller.abort();pending.current?.abort();clearTimeout(retry);};
+  },[refresh]);
+  return {...catalog,refresh};
 }
 
 export function PluginsPage() {
@@ -115,7 +121,7 @@ export function PluginsPage() {
       await api('/plugins/' + selected.id + '/' + path, {
         method, ...body&&{body:JSON.stringify(body)},
       });
-      catalog.replace(await api<{ items: PluginItem[] }>('/plugins'));
+      await catalog.refresh();
     } catch (error) {
       notify({ error });
     } finally {
@@ -165,7 +171,7 @@ export function PluginsPage() {
             </Button>}
             <PluginStatus plugin={selected}/>
           </header>
-          <PluginDetailSections plugin={selected}>
+          <PluginDetailSections plugin={selected} refresh={catalog.refresh}>
             <dl className={styles.facts}>
               <dt>{t('pluginPublisher')}</dt>
               <dd className={styles.identifier}><code>{selected.id}</code>{typeof navigator.clipboard?.writeText === 'function' && <IconButton size="compact" aria-label={t('pluginCopyId')} onClick={() => void copyId(selected.id)}><Copy size={14}/></IconButton>}</dd>

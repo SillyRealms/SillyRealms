@@ -38,19 +38,19 @@ export const phone=`({
   }}
 })`;
 export const status=`import {useEffect,useState} from 'react'
-import {useSRAgent,useSRSession,useSRStateAPI} from '@sillyrealms/sdk'
+import {useSRAgentAPI,useSRSessionEvents,useSRRunAPI,useSRStateAPI} from '@sillyrealms/sdk'
 export default function Update(){
- const {events,runData}=useSRSession(),agent=useSRAgent(),state=useSRStateAPI()
+ const events=useSRSessionEvents(),runs=useSRRunAPI(),agent=useSRAgentAPI(),state=useSRStateAPI()
  const [text,show]=useState('waiting')
  useEffect(()=>events.subscribe(['run.completed'],async ({data})=>{
   if(data.threadId!=='main')return
   const key={runId:data.runId,key:'hp'}
-  if(await runData.get(key))return
+  if(await runs.getData(key))return
   const result=await agent.execute({agentId:'narrative',input:'analyze'})
   if(result.text!=='Okay')return
   await state.update({scope:'session'},[{path:'hp',value:7}])
-  await runData.set({...key,value:7,version:0})
-  show('hp '+(await runData.get(key)).value)
- }),[events,agent,runData,state])
+  await runs.setData({...key,value:7,version:0})
+  show('hp '+(await runs.getData(key)).value)
+ }),[events,agent,runs,state])
  return <output>{text}</output>
 }`;

@@ -1,5 +1,5 @@
 import React from 'react';
-import {useSRWorld,useSRSession,useSRStateAPI,useSRCapabilities,useSRAgent,useSRModels} from '@sillyrealms/sdk';
+import {useSRWorld,useSRSession,useSRSessionEvents,useSRRunAPI,useSRStateAPI,useSRCapabilityAPI,useSRAgentAPI,useSRModelConfigAPI} from '@sillyrealms/sdk';
 import VoiceSettings from './VoiceSettings';
 import SpeechPlayer from './SpeechPlayer';
 import PersonalityPicker from './PersonalityPicker';
@@ -16,8 +16,9 @@ function PreviousCard({card,age,label}){
 const target = {scope:'session'};
 const copy = value => JSON.parse(JSON.stringify(value));
 export default function DrivingStage() {
-  const {runtimeConfig,effectiveAgentId,runs,events,status,latestRunId}=useSRSession(),api=useSRStateAPI(),caps=useSRCapabilities();
-  const agent=useSRAgent(),models=useSRModels();
+  const {runtimeConfig,thread:{status,latestRunId}}=useSRSession();
+  const effectiveAgentId=runtimeConfig.agentId,runs=useSRRunAPI(),events=useSRSessionEvents(),api=useSRStateAPI(),caps=useSRCapabilityAPI();
+  const agent=useSRAgentAPI(),models=useSRModelConfigAPI();
   const openingId=useSRWorld().openingId;
   const missing=runtimeConfig && (!effectiveAgentId?'请先选择可用的会话预设，再继续练车。':
     !runtimeConfig.apiModelConfigId?'请先选择文本模型，再继续练车。':'');
@@ -237,7 +238,7 @@ export default function DrivingStage() {
     async function reconcile(id,stamp,previous=null){
       if(!id)return;
       try{
-        const run=await runs.get(id,{threadId:'main',signal:abort.signal});
+        const run=await runs.get({runId:id},{signal:abort.signal});
         const latest=live.current.latestRunId;
         if(closed || stamp!==revision || (latest && latest!==id && latest!==previous))return;
         const user=run.messages.find(m=>m.role==='user');

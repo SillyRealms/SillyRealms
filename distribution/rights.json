@@ -1,8 +1,8 @@
 {
   "preinstall/worlds/driving": {
     "status": "pending",
-    "evidence": "驾驶世界 1.2.3 的当前摘要待确认。上版记录为「项目维护者确认《教妹妹开车》由 SR 官方制作，world.json 署名 SR 世界创作组。保留 assets 中 THREE 与 CANNON 的许可及其他第三方声明。维护者确认随 SR 社区版发行。」",
-    "sha256": "454ba63a9daa70d3d7c6a3c0715e1398dca7187fd1caadfda36c65af7453954c"
+    "evidence": "驾驶世界 1.2.4 的当前摘要待确认。上版记录为「项目维护者确认《教妹妹开车》由 SR 官方制作，world.json 署名 SR 世界创作组。保留 assets 中 THREE 与 CANNON 的许可及其他第三方声明。维护者确认随 SR 社区版发行。」",
+    "sha256": "c647ae5a3e144e88c6717232bd4eee2585bb432f48e606e7e388bed15686f89e"
   },
   "builtin/themes/neutral-gray": {
     "status": "cleared",
@@ -26,7 +26,7 @@
   },
   "preinstall/plugins/sillyrealms--action-suggestions.zip": {
     "status": "pending",
-    "evidence": "SillyRealms/action-suggestions 0.0.6，提交 edc420df9fc998fcc0bdfc2e15b5ffd7e5118adb 的当前摘要待确认。上版记录为「项目维护者确认行动建议为 SR 官方插件。SillyRealms/action-suggestions 0.0.3，提交 66ebfeef15a86dd4676c36fce32c864072e6c9c8。保留 ZIP 内编辑器和图标声明。维护者确认随 SR 社区版发行。」",
-    "sha256": "c2f884a7aff6cc937c08b2391cd688846d2a4740bb09e4ac1b7f905dd56f16d3"
+    "evidence": "SillyRealms/action-suggestions 0.0.7，提交 8ea8cc47ac8385fbc8a4026943b96079f8600d6c 的当前摘要待确认。上版记录为「项目维护者确认行动建议为 SR 官方插件。SillyRealms/action-suggestions 0.0.3，提交 66ebfeef15a86dd4676c36fce32c864072e6c9c8。保留 ZIP 内编辑器和图标声明。维护者确认随 SR 社区版发行。」",
+    "sha256": "8517865185875b3384c75f10c0c75fe041617ccf100ea71c72738f0e5fa44f44"
   }
 }

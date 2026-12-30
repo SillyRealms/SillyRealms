@@ -63,7 +63,7 @@ it('rehearses 0.1.0 to 0.1.1 through the management API, verified download, snap
   await request();
   expect(transport.mock.calls.filter(([url])=>url.includes('?per_page='))).toHaveLength(1);
   expect(await request('/upgrade',{candidate:'old',requestId:randomUUID()})).toBe('UPDATE_CONFLICT');
-  expect(await request('/check',{}, {'x-sr-binding':'stage'})).toBe('SESSION_FORBIDDEN');
+  expect(await request('/check',{}, {'x-sr-binding':'stage'})).toBe('INVALID_BINDING');
   expect(await request('/check',{}, {origin:'https://other.test'})).toBe('ORIGIN_DENIED');
   await writeFile(join(data,'player.txt'),'original');
   const body={candidate:initial.candidate.id,requestId:randomUUID()};

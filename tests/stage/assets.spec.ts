@@ -6,10 +6,10 @@ import {card,choice} from '../fixtures/world.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 const scene=`
-import {useSRAssets} from '@sillyrealms/sdk'
+import {useSRAssetAPI} from '@sillyrealms/sdk'
 import {useState} from 'react'
 export default function Scene(){
-  const assets=useSRAssets(),[result,set]=useState('')
+  const assets=useSRAssetAPI(),[result,set]=useState('')
   async function run(){
     const uri='assets/config.json',source={providerType:'plugin',providerId:'demo/test'}
     const sources=await assets.get()

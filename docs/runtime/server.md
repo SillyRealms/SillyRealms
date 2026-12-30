@@ -42,13 +42,13 @@
 | GET sessions/:id、PATCH sessions/:id、GET /events | 仅管理端获取完整详情或修改配置。详情含 runtimeConfig、effectiveAgentId 和世界展示。PATCH 一次修改一项。SSE 独立订阅，组件绑定仅接收会话业务事件 |
 | GET sessions/:id/ui | 管理端只读目录 ui 及 uiErrors。按来源返回 providerType、providerId、name、version、components、slots、messageRules 和可选样式 |
 | POST sessions/:id/ui/components | 管理端按 providerType、providerId、version 和 components 批量取源码，每项传 id 与 path，返回文件、版本及 Host 专用的 binding，含 providerType、providerId、token |
-| POST sessions/:id/world/state/query、/update | World 直接处理 target 与 paths 或 updates，支持 global、session。全局变更仅发给同世界的存档观察者 |
+| POST sessions/:id/world/state/query、/update | World 直接处理 target 与 paths 或 updates，支持 global、session、run。全局变更仅发给同世界的存档观察者 |
 | GET / POST sessions/:id/threads、GET / DELETE 同路径 /:threadId | Threads 主线和附加对话。创建传 id |
 | GET / POST 上述单条 Thread 下的 runs、GET runs/:runId、POST runs/:runId/stop、GET usage | 正式提交显式传 agentId、展示历史、停止、用量。查询不返回模型上下文 |
 | GET sessions/:id/threads/:threadId/contexts | 管理查询当前有效注入，返回 threadId、throughEntryId、items 和 providerNames。providerNames 只包含本次列表涉及的 ProviderRef 及展示名。每条含 entryId、runId、timestamp、provider、key、title |
 | GET sessions/:id/threads/:threadId/contexts/:entryId | 重新检查当前有效范围，返回 entryId、title、content 和可选 detail。两项查询均拒绝查询参数和组件绑定 |
 | POST sessions/:id/threads/:threadId/runs/:runId/tool-details | 平台阅读器查询一次已提交的调用。传 `{assistantEntryId,resultEntryId,toolCallId}`，返回 `{toolCallId,arguments,content}`。content 只含当时提交的文本块。拒绝组件绑定，记录归属或配对不符返回 404 |
-| DELETE sessions/:id/threads/:threadId/runs/tail | 仅允许可选的单个非空 `?runId=<id>`，禁止首尾空白和非空请求体。返回完整 [RunDeleted](session-runtime.md#删除尾轮)。目标与实际尾轮不符时返回 409 RUN_CONFLICT，忙碌时返回 409 THREAD_BUSY 或 UPDATE_BUSY |
+| DELETE sessions/:id/threads/:threadId/runs/tail | 会话绑定必须传单个非空 `?runId=<id>`，受信任的本机调用可以省略，禁止首尾空白和非空请求体。返回完整 [RunDeleted](session-runtime.md#删除尾轮)。目标与实际尾轮不符时返回 409 RUN_CONFLICT，忙碌时返回 409 THREAD_BUSY 或 UPDATE_BUSY |
 | POST runs/:runId/data/get、/set、/delete | RunData 按来源绑定，传 key、value、version |
 | POST agent/execute、agent/complete | 请求体可带 sessionId。临时执行显式传 agentId，只读历史。直连只处理调用方的 messages |
 | POST plugins/{完整 ID}/uninstall | 管理端确认后传 `{installationRevision,deleteData}`。前者来自插件列表或安装结果，后者必须是布尔值。返回空对象。安装被替换返回 `PLUGIN_UNINSTALL_CONFLICT`，删除私有数据时仍有任务占用返回 `PLUGIN_IN_USE`，两种冲突均为 HTTP 409 |
@@ -57,7 +57,7 @@
 | POST plugins/install、DELETE plugins/inspect/:installId | 发布只接收 `{installId}`，拒绝直接提交 ZIP。取消释放未领取凭证。凭证仅限本次服务，10 分钟内有效 |
 | GitHub 预检进度 | 上述两个预检入口传 JSON 并指定 `Accept: text/event-stream` 时，`progress` 事件中的 `phase` 依次为 `checking`、`downloading`、`verifying`。下载中可带累计接收的 `bytes`。以 `result` 返回预检结果，或以 `error` 返回错误。取消流会中止在途请求。默认 JSON 响应及本地 ZIP 流程保持不变 |
 | GET plugins/updates、GET plugins/{完整 ID}/update | 前者是管理端 SSE，事件 `updates` 包含 count 和可选变更 ID，首帧返回本地数量。后者读取本地缓存详情或 null。均不触发在线检查 |
-| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /setting、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表返回 `installationRevision`，仅对本进程内本次安装有效。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
+| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /setting、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表返回 `installationRevision` 和 `instanceId`，分别标识本进程的安装与当前加载实例。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
 | POST sessions/:id/assets/get、sessions/:id/assets/read | 校验会话访问权和组件绑定。查询返回来源、文件页或单个文件，读取返回二进制响应，整读上限 100,000,000 字节 |
 | GET / HEAD assets/resolved/:ticket | 单文件只读凭证，复核会话、调用者、目标实例和打开的文件身份，支持 Range 和 ETag。文件覆盖、来源换版或重启后重新查询 |
 | POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。上传只接受绑定所有者，返回文件描述和 created。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |
@@ -69,7 +69,14 @@
 
 PATCH 的 ui 接受 slot.enabled 或 messageRule.enabled 配合 target 和 enabled，或 messageRules.order 配合 order 数组。身份是 {providerType,providerId,id}，目标 id 使用挂载项或规则 ID。非空顺序必须完整排列当前目录，空数组重置。也可单独提交一个布尔偏好 observationEnabled、storyAfterExpanded、storyRunAsideExpanded。响应含 sessionId、title、runtimeConfig、effectiveAgentId。详见[会话](session-runtime.md)。
 
-组件请求由 Host 绑定 X-SR-Binding。凭证仅用于当前进程与目标，插件重载后失效。Frame 只直接读取资源，通过 Host 调用其他能力。管理端和无 Origin 的嵌入调用方属于受信任的本机部署。
+Host 保管 X-SR-Binding，凭据不进入 Frame、作者组件或日志。当前进程按 HTTP 方法和已注册路由校验签名、用途、来源、实例与目标。带头请求未获授权时直接拒绝。绑定不开放管理接口。无头受信任调用保持原有范围。
+
+- session 绑定 providerType、providerId、instance、sessionId 和 componentId。插件使用当前运行实例，世界使用安装修订。只访问绑定存档。会话组件删尾须带 runId，服务端在删除时核对目标。单轮附属数据通过 `POST sessions/:id/threads/:threadId/runs/:runId/data/{get,set,delete}` 访问，跨轮查询用 `POST sessions/:id/threads/:threadId/runs/data/query`。
+- 管理端加载 `GET plugins/:publisher/:name/setting`，同时获取源码、instanceId 和 settings 绑定。该绑定只包含 kind、providerType（plugin）、providerId 和 instance。插件重载、停用或卸载后旧绑定失效。Host 订阅目录通知，按实例重挂设置页。
+- settings 绑定仅允许本插件的 `POST plugins/:publisher/:name/data/{get,list,set,delete}` 以及 `POST plugins/:publisher/:name/run-data/{get,query}`。前者不传 sessionId。后者在 JSON 中显式传 sessionId、key 和可选 threadId（默认 main）。get 还要传 runId，query 可传 limit、cursor。每页复核存档访问权，服务端按真实来源派生 namespace。禁止跨档写删、读取正文、世界状态或执行推理。设置页原有的公开模型配置和自身 URI 查询不使用此绑定。
+- [分页契约](plugins.md) 使用 runs.seq 倒序，签名游标绑定存档、线程、来源、键、首屏上界和已返回末轮。无需修改表结构，服务端脚本的历史窗口仍独立。
+
+Frame 只直接读取资源，通过 Host 调用其他能力。管理端和无 Origin 的嵌入调用方属于受信任的本机部署。
 
 会话订阅的公开通知统一使用 [session.event](session-runtime.md#会话事件)，与单次执行进度和 Host 控制消息分开传递。
 

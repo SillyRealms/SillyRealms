@@ -17,7 +17,7 @@ export function npmSpecifier(name: string): string | undefined {
   return specifier;
 }
 
-export function inspectModule(source:string, ids:ReadonlySet<string>=new Set(), npm?:Set<string>):string[] {
+export function inspectModule(source:string, ids:ReadonlySet<string>=new Set(), npm?:Set<string>,sdk?:object):string[] {
   const ast=parse(source,{sourceType:'module',plugins:['typescript','jsx']});
   const dependencies:string[]=[];
   let hasDefault=false;
@@ -28,8 +28,12 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set(), 
       const name=node.source.value;
       if(name==='@sillyrealms/sdk') {
         for(const specifier of node.specifiers) {
+          if(sdk&&node.importKind!=='type'&&specifier.type==='ImportSpecifier'&&specifier.importKind!=='type'){
+            const key=specifier.imported.type==='Identifier'?specifier.imported.name:specifier.imported.value;
+            if(!Object.hasOwn(sdk,key))throw Error('UNKNOWN_SDK_EXPORT '+key);
+          }
           if(specifier.type==='ImportSpecifier'&&specifier.imported.type==='Identifier'&&specifier.imported.name==='useSRAssetUrl')
-            throw Error('useSRAssetUrl 已移除，请使用 useSRAssets().get()');
+            throw Error('useSRAssetUrl 已移除，请使用 useSRAssetAPI().get()');
           if(specifier.type==='ImportSpecifier' && specifier.imported.type==='Identifier' &&
             ['useSRMessageRules','useSRStagePreference','useSRSlot','WorldStory','useSRJumpToLatest','useSRComposerButtons','usePluginState','usePluginKV'].includes(specifier.imported.name))
             throw Error(specifier.imported.name+' 已移除，请改用舞台扩展或SR.StoryView');
@@ -58,10 +62,10 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set(), 
   return dependencies;
 }
 
-export function moduleGraph(sources:ComponentSource[], npm?:Set<string>) {
+export function moduleGraph(sources:ComponentSource[], npm?:Set<string>,sdk?:object) {
   const ids=new Set(sources.map(item=>item.id));
   if(ids.size!==sources.length)throw Error('组件 ID 重复');
-  const graph=new Map(sources.map(item=>[item.id,inspectModule(item.component,ids,npm)]));
+  const graph=new Map(sources.map(item=>[item.id,inspectModule(item.component,ids,npm,sdk)]));
   const complete=new Set<string>(),active=new Set<string>();
   function visit(id:string){
     if(active.has(id))throw Error('组件循环依赖：'+id);

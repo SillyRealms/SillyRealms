@@ -88,7 +88,7 @@ export function mount(frame:HTMLIFrameElement,deployment:Deployment,client:Clien
           await dispatch(client,sid,caller,method,input,task.signal,progress,callbacks.observing?.());
         if(!task.signal.aborted)send({type:'success',id,data});
       }catch(e){
-        const uncertain=(method==='agent.run'||method==='runs.delete')&&!(e instanceof ServerError);
+        const uncertain=(method==='agent.run'||method==='runs.deleteTail')&&!(e instanceof ServerError);
         if(!task.signal.aborted)send({type:'failure',id,message:(e as Error).message||'CALL_FAILED',uncertain});
       }
       finally{scopes.delete(id);active.delete(id);task.abort();}

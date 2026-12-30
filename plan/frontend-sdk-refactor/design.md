@@ -1,18 +1,18 @@
 # 前端组件 SDK 重构方案
 
-**评审结论**　采纳按领域组织的 17 个公开 Hook。组件 SDK 从 0.3.0 升至 0.4.0，Frame 从 12 升至 13。本稿为实施目标，尚未修改 SDK。对应 [实施与验收清单](tasks.md)。
+**评审结论**　采纳按领域组织的 17 个公开 Hook。组件 SDK 从 0.3.0 升至 0.4.0，Frame 从 12 升至 13。已完成主仓入口切换和发行输入迁移。对应 [实施与验收清单](tasks.md)。
 
 ## 1. 本轮评审决策
 
-当前 [SessionView](../../packages/sr-sdk/src/types.ts) 同时暴露快照和多个服务。[services](../../packages/sr-sdk/src/services.ts) 会集中创建服务，[useSRState](../../packages/sr-sdk/src/hooks.ts) 只需要状态和事件，却跟随整个会话刷新。命令回调又传入了部分服务。重构后，作者在组件顶层按需获取能力，命令通过闭包使用同一组对象。新增领域能力无需再修改 SessionView 或 CommandCall。
+[SessionView](../../packages/sr-sdk/src/types.ts) 仅公开深度只读快照，[useSRState](../../packages/sr-sdk/src/state.ts) 独立使用状态与事件。作者在组件顶层按需获取能力，命令通过闭包使用同一组对象。新增领域能力无需再修改 SessionView 或 CommandCall。
 
 | 关键取舍 | 采用方案与依据 |
 | --- | --- |
 | RunData 是否独立公开 | 归入 RunAPI。轮次与附属数据共享目标和删除生命周期。内部数据读写、分页、版本和授权仍独立。Settings 仅能拿到两个读取方法 |
 | Agent、Capability 和插件命名 | AgentAPI 延续现有三种文本调用。CapabilityAPI 保留图像、语音和结果类型。插件继续通过 useSRPlugin 获取 pluginData |
-| 预设选择 | 组件需要可直接执行的预设 ID。投影服务端 effectiveAgentId，预设缺失时组件得到 null。原始选择留在服务端和 Host |
+| 预设选择 | `runtimeConfig.agentId` 表示存档选择且当前仍存在的预设，缺失为 null。模型、插件依赖及其他执行条件留到调用时校验 |
 | 命令与输入框 | 命令由组件声明、注册和释放。Composer 管理草稿、预测及命令展示，作者用独立 Hook 注册命令 |
-| 跨档权限 | Settings 只读本插件 RunData，复用现有请求头并区分绑定用途。跨档写删留待后续独立评估 |
+| 跨档权限 | Settings 用同一个 SettingsBinding 读写本插件 PluginData、跨存档读取本插件 RunData。服务端仅允许六项操作 |
 
 | 维度 | 判断 | 影响 |
 | --- | --- | --- |
@@ -20,7 +20,7 @@
 | 架构 | 涉及 | 分开快照、事件、主动调用与声明式注册，服务按领域独立创建 |
 | 接口 | 涉及 | 组件 SDK 导出、会话形状、命令参数、Frame 方法和 RunData 分页 |
 | 依赖 | 不涉及 | 复用 React、Contracts、HTTP、绑定和 Threads，不引入第三方库 |
-| 安全 | 涉及 | 同一 X-SR-Binding 请求头区分会话与 Settings，每次核验实例和目标访问权 |
+| 安全 | 涉及 | 按 kind 区分两种 X-SR-Binding，集中校验来源、实例、操作和目标，Settings 未列出的操作默认拒绝 |
 | 兼容策略 | 涉及 | 破坏性切换，无旧别名、旧参数适配或双协议。世界卡协议维持 1.0，不增加作者包版本门槛 |
 
 保留服务端 `ctx.*`、EJS、Agent 执行流程和世界状态数据语义。范围不含世界卡或存档枚举、资料、上下文、管理权限、草稿条件写入和插件专用逻辑。[早期 Settings 需求记录](../world-evolution/sdk-review.md) 中的接口与加列候选以本文决策为准。
@@ -31,7 +31,7 @@
 
 | 序号 | 目标 Hook | 当前入口 | 目标职责 |
 | --- | --- | --- | --- |
-| 01 | `useSRSession()` | 同名 | 只读 SessionView，存档、有效运行配置、当前线程 |
+| 01 | `useSRSession()` | 同名 | 深度只读 SessionView，存档、运行配置、当前线程 |
 | 02 | `useSRWorld()` | 同名 | 完整世界定义与绑定，保留 optional 重载 |
 | 03 | `useSRState(path, target)` | 同名 | 字段值、exists、loading、error、refresh，可写目标另有 set |
 | 04 | `useSRSessionEvents()` | `session.events` | subscribe，保留来源过滤、事件名与取消函数 |
@@ -62,31 +62,38 @@
 
 ## 3. 会话、线程与轮次
 
-### 3.1 只读会话视图
+### 3.1 深度只读会话视图
 
 ```ts
-type SessionView = Readonly<{
+type DeepReadonly<T> = T extends object
+  ? {readonly [K in keyof T]: DeepReadonly<T[K]>}
+  : T
+
+type SessionView = DeepReadonly<{
   sessionId: string
   title: string | null
-  runtimeConfig: Readonly<{
+  runtimeConfig: {
     agentId: string | null
     apiModelConfigId: string | null
     thinkingLevel: ThinkingLevel | null
     fontSize: number
     ui: Selection
-  }>
-  thread: Readonly<{
+  }
+  thread: {
     id: string
     status: 'unknown' | 'idle' | 'generating'
     latestRunId: string | null
     activeRunId: string | null
-  }>
+  }
 }>
 ```
 
-[服务端会话详情](../../apps/server/src/platform/session-runtime/index.ts) 已将缺失预设的 effectiveAgentId 置为 null。[当前契约](../../packages/contracts/src/session.ts) 中持久化的 agentId 为非空字符串。将仅用于组件的 ComponentConfig 改成上面的白名单投影类型，保留 AgentConfig、RuntimeConfig、FrameConfig、StageView 与数据库的原始选择。SDK 只读 `view.effectiveAgentId` 作为 `runtimeConfig.agentId`，严禁回填已失效的选择。原预设恢复后随新视图恢复 ID。
+**预设存在性。** `runtimeConfig.agentId` 表示当前存档选择且仍存在的预设 ID。[会话详情](../../apps/server/src/platform/session-runtime/index.ts) 调用 [requireAvailable](../../apps/server/src/platform/agent-definitions/index.ts) 检查预设记录是否存在，仅在 PRESET_MISSING 时将 effectiveAgentId 置为 null。组件直接投影 `view.effectiveAgentId`，不回填原始选择。预设恢复后随下一份会话视图恢复 ID。即使没有模型或缺少依赖插件，只要所选预设仍存在，就保留该 ID。模型、插件依赖和其他执行条件在实际调用时校验。非空 ID 不保证推理成功。
 
-- 顶层只保留上述四个字段。`runtimeConfig.ui` 取玩家的 Selection，不传舞台目录、观测开关、展开偏好、原始预设 ID 或身份凭据。无会话抛 SESSION_REQUIRED。
+**类型与运行时。** [当前契约](../../packages/contracts/src/session.ts) 的 Selection 包含可变数组，浅层 Readonly 无法约束数组方法和元素属性。上面的映射类型仅用于公开快照，递归作用于普通数据、数组与元素。组件侧 ComponentConfig 采用相同的深度只读投影，agentId 可为 null。持久化的 AgentConfig、RuntimeConfig、FrameConfig、StageView 和 Host 原始选择不变，避免把可空 ID 或只读限制传给配置编辑流程。
+
+- Frame 构造公开快照时按白名单取值，在发布前递归冻结每个新对象，包括 runtimeConfig.ui、slots、messageRules、messageRuleOrder 及其元素。可以复用已深度冻结的分支。若引用可变的内部对象，先复制对应分支，避免冻结宿主编辑状态。仅冻结根对象或仅将类型断言为只读都不满足要求。
+- 顶层只保留 sessionId、title、runtimeConfig 和 thread。ui 取玩家的 Selection，不传舞台目录、观测开关、展开偏好、原始预设 ID 或身份凭据。无会话抛 SESSION_REQUIRED。
 - [Frame 状态](../../apps/web/src/frame/state.ts) 取 view.threadId 为 thread.id，当前历史页的 activeRunId 对应已受理的活跃轮次。等待受理时可以为 generating 且 activeRunId 为空。断线为 unknown，不能据旧快照判断仍在生成。
 - latestRunId 指当前线程最新轮次，可能正在运行或已经停止。其他线程的事件可订阅，不更新当前线程快照。删除尾轮按响应恢复 latestRunId，保留通知去重和迟到消息处理。
 - Session 与 World 分别缓存不可变快照。会话只比较上述公开值，Selection 内容相同时复用引用。World 以 worldId、revision、openingId、userCharacterId 和有无绑定判定变化。同一修订按现有世界版本语义复用定义。重新接收等值视图、修改内部偏好或追加正文均不重新通知无关读者。首次加载、解绑和真正变更时才替换对应快照。
@@ -153,7 +160,7 @@ type CommandCall = Readonly<{rawArgs: string, signal: AbortSignal}>
 - 仅已提交的渲染可替换回调。函数引用变化不注销命令，元数据变化才替换注册。来源和命令 ID 共同去重。注销取消隶属该注册的调用，单次命令结束不终止其他调用。保留按来源选择、参数原文、系统命令、本地分派后按 revision 清草稿和失败提示。
 - 回调取得最近一次已提交渲染的快照。执行起点固定目标 ID，跨 await 不自动追随最新轮次。依赖即时历史时主动 query。将 signal 传入可取消请求，在写入前再次检查任务是否有效。已经提交的写入不能靠取消撤回。
 
-示例使用当前有效预设临时分析输入。缺少有效预设或参数时提示玩家，执行时固定线程，不产生新轮次。
+示例使用存档选择的预设临时分析输入。预设缺失或参数为空时提示玩家，执行时固定线程，不产生新轮次。
 
 ```tsx
 import {useState} from 'react'
@@ -168,7 +175,7 @@ export default function Analyze() {
     title: '分析',
     async execute({rawArgs, signal}) {
       const agentId = session.runtimeConfig.agentId
-      if (!agentId) return show('请先选择可用的预设')
+      if (!agentId) return show('请重新选择预设')
       if (!rawArgs.trim()) return show('请输入分析内容')
       const result = await agent.execute({
         agentId, input: rawArgs, threadId: session.thread.id
@@ -181,9 +188,9 @@ export default function Analyze() {
 }
 ```
 
-## 5. Settings 跨存档读取与 RunData
+## 5. Settings 身份、授权与跨存档读取
 
-### 5.1 两种调用方式
+### 5.1 RunAPI 两种调用方式
 
 ```ts
 // 会话组件顶层
@@ -225,18 +232,74 @@ Settings 重载在类型上只返回两个方法，运行时也只构造这两�
 
 UIState 和 Locale 维持本地语义。reveal 只定位可用的本来源面板。可选 World 在无世界时返回 null。Settings 的只读限制仅针对 RunData，原有 PluginData 仍可读写。没有新增存档列表、世界状态或历史正文权限。
 
-### 5.2 同一请求头，两种绑定
+### 5.2 Binding 契约与签发
 
-[当前绑定](../../apps/server/src/api/binding.ts) 必含 sessionId。[access.check](../../apps/server/src/api/access.ts) 遇到 X-SR-Binding 会自动校验会话身份。[插件路由](../../apps/server/src/api/routes/plugins.ts) 也把带头的 PluginData 请求视为会话请求。直接让 Settings 共用现有会话 token 的发送逻辑会误拒绝请求，放宽所有路由则会扩大权限。
+[Binding](../../apps/server/src/api/binding.ts) 使用以下服务端内部联合类型。用途通过 kind 显式判别，禁止根据 sessionId 是否存在、路径参数或来源类型猜测用途。两种绑定都必须有非空 instance。
 
-1. 将绑定定义为按用途区分的联合类型。会话绑定保留 sessionId、来源、组件及实例校验。Settings 绑定仅用于加载设置页的插件，含插件 ID 与当前启用实例标识，不绑定存档。两者使用同一 `X-SR-Binding` 传输和既有签发校验设施。会话读取函数只接受会话用途，管理入口继续拒绝携带绑定的调用。
-2. Host 通过管理入口 `GET /plugins/:publisher/:name/setting` 获取组件与同一插件实例的 Settings 绑定。[PackageView](../../apps/web/src/host/stage/PackageView.tsx) 仅把组件文件与随机 scope 放入 Boot，凭据留在 Host 的 Caller 记录。禁止将带 token 的对象展开到 Frame、作者代码或日志。
-3. [Host 分发](../../apps/web/src/host/client/sdk.ts) 先根据真实入口、scope 和方法选择允许的调用。Settings 只对两个 RunData 读取请求附加此绑定，复用现有 HTTP 层的 token 选项。PluginData、模型配置及自身 URI 查询保持原调用路径，不默认携带 Settings token。会话来源继续绑定当前存档。其他方法保留现有入口限制。
-4. 会话单条操作复用 `/sessions/:id/threads/:threadId/runs/:runId/data/{get,set,delete}`。增加 `POST /sessions/:id/threads/:threadId/runs/data/query`。Settings 仅增加 `POST /plugins/:publisher/:name/run-data/{get,query}`，请求体明确 sessionId、threadId 及相应定位或分页字段。路径里的插件 ID 由 Host 生成。两个入口复用 Threads 的目标与查询实现。
-5. 服务端为 Settings 开设只读校验入口，核验绑定用途、路径插件 ID 和启用实例，复用 access.check 内部的目标存档访问策略及取消检查，异步校验后再次核实实例。保留普通 access.check 的会话限制。既不能要求目标存档正在打开，也不能将 Settings 绑定用于普通会话路由。禁止会话绑定访问 Settings 专属路由。禁用、重装、实例替换使旧绑定失效。关闭页面由 Host 清理调用者并中止在途请求。
-6. 验证存档、线程和单条轮次归属后，由真实来源派生 namespace。Settings 只查 `plugin/<id>`，不返回其他插件、世界内部数据或正文。目标不存在报错，合法轮次缺键返回 null，合法线程无匹配项返回空页。会话写删保留版本条件，0 表示预期缺失，正数须匹配现存版本，冲突返回 VERSION_CONFLICT。首版不定义 Settings 写删路由。
+```ts
+type SessionBinding = Readonly<{
+  kind: 'session'
+  providerType: 'plugin' | 'world'
+  providerId: string
+  instance: string
+  sessionId: string
+  componentId: string
+}>
 
-### 5.3 跨请求分页与成本
+type SettingsBinding = Readonly<{
+  kind: 'settings'
+  providerType: 'plugin'
+  providerId: string
+  instance: string
+}>
+
+type Binding = SessionBinding | SettingsBinding
+```
+
+- kind 表示绑定用途。providerType 与 providerId 共同标识插件或世界安装。instance 对应本次插件启用的 instanceId，世界来源沿用世界修订标识。sessionId 与 componentId 仅存在于会话组件绑定，分别定位存档和组件。
+- 会话组件通过现有加载入口取得 SessionBinding。Settings 由 Host 调用管理入口 `GET /plugins/:publisher/:name/setting`，服务端确认当前插件已启用并有设置入口，为返回的源码和同一运行实例签发 SettingsBinding。响应为 `{entry, items, instanceId, binding: {token}}`。若加载期间实例发生变化，拒绝交付混合结果。携带任一种绑定的请求都不能自行签发新绑定。
+- 复用现有签名、token 和 `X-SR-Binding`。客户端只有 Host 的 Caller 记录持有 token。[PackageView](../../apps/web/src/host/stage/PackageView.tsx) 只把组件文件、公开来源和随机 scope 送入 Boot。凭据不进入 Frame、组件 props、消息载荷、资源 URL、诊断或日志。作者不能提交绑定字段来指定身份。
+- [插件目录](../../apps/server/src/platform/plugins/index.ts) 已返回 `instanceId: string | null`。[Host 类型](../../apps/web/src/host/client/plugins.ts) 补齐此字段。[插件详情页](../../apps/web/src/host/pages/plugins/PluginsPage.tsx) 保留安装修订号用于安装管理，以插件 ID 和 instanceId 作为 Settings 子树的挂载标识。实例为空、停用、加载失败、卸载或替换时，释放旧页面、端口、Caller 和在途请求。同 ID、同版本、同安装修订的重新启用也必须释放旧页面。仅目录文案或其他插件变化不重挂。
+- 沿用目录更新通知与重新读取机制。比较设置页响应的 instanceId 与发起加载时的预期实例，忽略已取消或过期响应。实例不一致时重新核对目录，不把新 token 塞给旧页面。目录通知延迟期间，旧实例请求仍由服务端拒绝。关闭页面由 Host 丢弃凭据和取消请求，不要求为每个页面建立服务端会话。
+
+### 5.3 Host 分发与数据目标
+
+[Host 分发](../../apps/web/src/host/client/sdk.ts) 按调用用途选择凭据，[插件路由](../../apps/server/src/api/routes/plugins.ts) 按已验证的 kind 判断目标。
+
+| Settings 操作 | Host 发出的请求 | 身份与目标 |
+| --- | --- | --- |
+| pluginData.get、list、set、delete | `POST /plugins/:publisher/:name/data/{get,list,set,delete}` | 同一 SettingsBinding，按本插件定位。无会话路由参数，保留 PluginData 原有 scope、scopeId 和版本条件 |
+| runs.getData、queryData | `POST /plugins/:publisher/:name/run-data/{get,query}` | 同一 SettingsBinding，显式传目标 sessionId，threadId 缺省 main。单条再传 runId 与 key，分页传 key 及分页条件 |
+| 已有的模型配置查询、自身 URI 查询 | 现有受限 Host 调用 | 不携带 SettingsBinding，不藉此增加任何查询范围 |
+
+- Host 从真实入口、scope 和调用方法决定可用能力，以已绑定的插件 ID 构造路径。只有表中前两行共六项数据操作携带 Settings token。缺失、无效或过期时直接失败，禁止去掉请求头重试、借用会话身份或改投另一个实例。
+- 会话插件的 PluginData 沿用绑定的会话。会话单条 RunData 复用 `/sessions/:id/threads/:threadId/runs/:runId/data/{get,set,delete}`，增加 `POST /sessions/:id/threads/:threadId/runs/data/query`。两个入口共用 Threads 的数据访问实现。Settings 首版无写删 RunData 的路由。
+- SettingsBinding 本身不含 sessionId。选择和切换存档只改变 RunData 请求目标，无需重新签发绑定。PluginData 的业务分组可记录存档 ID，但 scopeId 和目录条目都不能代替存档授权。
+
+### 5.4 服务端统一授权
+
+**SettingsBinding 仅允许六项操作。** 新增业务接口默认拒绝 SettingsBinding。即使调用者绕过 SDK 类型检查和 Host 方法限制，服务端仍独立执行相同的权限边界。
+
+| 能力 | SessionBinding | SettingsBinding |
+| --- | --- | --- |
+| PluginData get、list、set、delete | 仅插件来源、本插件，核对绑定存档 | 本插件，无存档绑定 |
+| RunData get、query | 当前存档自身来源 | 显式目标存档本插件 |
+| RunData set、delete | 当前存档自身来源 | 禁止 |
+| 会话历史、线程、轮次操作 | 绑定存档内按现有权限 | 禁止 |
+| 世界状态 | 按现有授权 | 禁止 |
+| Agent、Capability | 按现有会话授权 | 禁止 |
+| 会话资源与资源票据 | 按现有来源授权 | 禁止 |
+| 管理接口、签发绑定 | 禁止 | 禁止 |
+| 其他及新增业务操作 | 受原有会话权限约束 | 默认禁止 |
+
+1. **识别身份。** 在 [API 组合根](../../apps/server/src/main/compose.ts) 注册业务路由前接入统一的绑定校验。请求携带 X-SR-Binding 时，集中验签、严格解析 kind 和对应字段、核实当前实例，将结果保存在本次请求上下文。空头、无效签名、未知用途、缺字段、用途与字段不符、失效实例均直接拒绝。禁止当作未携带绑定处理。
+2. **限制用途。** 由服务端按实际 HTTP 方法和已注册的路由操作判定权限。Settings 显式列出 PluginData 四项、RunData 两项，拒绝其他所有操作。白名单与路由注册共用操作定义，不按路径前缀放行，不接受请求体声明的权限。将检查放在业务处理之前，保证未声明权限的新路由也会被拒绝。SessionBinding 不能使用 Settings 专属 RunData 路由。资源票据、Agent 和其他会话专属入口只接收已收窄的 SessionBinding。
+3. **核实来源与实例。** 路径插件 ID 必须等于已验证的 providerId。插件来源复用 `requireActive(providerId, instance)`，世界来源复核存档绑定和修订标识。PluginData 继续使用 `plugins.data(providerId, instance)`，保留实际读写前的实例复查。世界组件不能借 PluginData 路由操作插件数据。
+4. **校验目标。** [access.check](../../apps/server/src/api/access.ts) 与 Settings 共用存档访问策略和取消检查。SessionBinding 限定绑定的 sessionId，Settings 的 RunData 每次请求及每一页都按显式 sessionId 校验访问权限，无需目标舞台打开。Settings 的 PluginData 不调用会话校验。等待异步授权或解析请求后，在实际访问数据前复核实例及取消状态。请求失效不撤销已提交的写入。
+5. **访问数据。** 校验线程与轮次归属。namespace 从已验证来源派生，Settings 仅查 `plugin/<id>`。目标无效报错，合法轮次缺键返回 null，合法线程无匹配项返回空页。会话写删保留版本条件，0 表示预期缺失，正数须匹配现存版本，冲突返回 VERSION_CONFLICT。
+6. **区分未绑定调用。** [现有受信任本机调用](../../docs/runtime/server.md) 的无绑定入口沿用原有授权，不赋予 Settings 能力。受限的跨档 RunData 路由必须有 SettingsBinding。SDK 的 Settings 数据请求始终要求绑定，不能通过漏传或删除凭据退回本机调用路径。
+
+### 5.5 跨请求分页与成本
 
 - 每次按一个来源、存档、线程和 key 查询，按 runs.seq 倒序。默认 32，范围 1 到 100。[现有 SQL](../../apps/server/src/platform/threads/store/run-data.ts) 取 limit + 1 条匹配行，截去探测行。每项只含 runId、key、value、version，末页 nextCursor 为 null。禁止逐轮请求或读取正文。
 - [脚本历史窗口](../../apps/server/src/platform/threads/history/window.ts) 每次生成随机前缀，其游标只在该窗口有效。HTTP 另用受校验游标，绑定来源、存档、线程、key、首屏上界轮次 ID 与序号、上一页末轮 ID 与序号。每页重新授权并检查边界。下一页从末序号减一开始。篡改、串用、边界轮删除或替换返回 INVALID_CURSOR，调用方从首屏重查。
@@ -251,7 +314,7 @@ UIState 和 Locale 维持本地语义。reveal 只定位可用的本来源面板
 | 每 100 轮一条 | 33 | 0.794 ms |
 | 键不存在 | 0 | 2.444 ms |
 
-这组结果只反映本机内存首屏查询，不含磁盘、HTTP、授权、真实大值或组件渲染。实施时需记录真实分页链路及扫描成本，不将这些数字作为性能承诺。
+这组结果只反映本机内存首屏查询，不含磁盘、HTTP、授权、真实大值或组件渲染。真实分页链路与扫描成本见[实施记录](tasks.md)。
 
 ## 6. 组件、Frame 与宿主落点
 
@@ -264,11 +327,14 @@ flowchart TB
     L --> F
     A --> I[按 Runtime 和 Owner 绑定的调用函数]
     I --> H[Host 按 scope 查真实来源与入口]
-    H --> S[会话绑定]
-    H --> P[Settings 插件绑定]
-    H --> W[世界介绍绑定]
+    H -->|X-SR-Binding| B[服务端统一校验用途与来源]
+    B --> S[SessionBinding]
+    B --> P[SettingsBinding]
+    H --> W[世界介绍等原有受限调用]
     S --> D[Threads]
-    P -->|仅读本插件 RunData| D
+    P -->|本插件 RunData 只读| D
+    P -->|本插件四项操作| G[PluginData]
+    S -->|仅插件来源| G
     S --> E[世界状态和其他已有服务]
     W --> E
 ```
@@ -292,7 +358,7 @@ flowchart TB
 
 ## 7. 交付、影响与恢复
 
-- 这是前端 SDK 断代。当前发行输入中，教妹妹开车使用旧 session.runs、events、推理、模型、媒体和资源入口。行动建议预装包 0.0.6 使用旧 RunData、草稿和预测入口。它们会受影响。当前发行输入要在切换前对齐，历史安装包、外部作品和存档中的作者代码不改写。没有自动降级。独立插件由各自仓库发布，主仓只接受正式发行原件，不要求相邻源码参与构建。没有合适发行包时记录发行阻塞，不能把旧包装成新版。
+- 这是前端 SDK 断代。发行输入已对齐教妹妹开车 1.2.4 和行动建议 0.0.7，历史安装包、外部作品和存档中的作者代码不改写。没有自动降级。独立插件由各自仓库发布，主仓只接受正式发行原件，不要求相邻源码参与构建。没有合适发行包时记录发行阻塞，不能把旧包装成新版。
 - 验证走公共 SDK、Frame、Host 和服务端。以命令调用临时 Agent、私有线程推理和停止、跨档分页、世界介绍读取全局状态四条链路为主。测试只验证通用能力，独立插件的产品行为归作者仓库。具体断言见 [任务清单](tasks.md)。
 - 以同一次构建交付 Host、Frame、SDK、服务端及匹配的发行输入。失败时整体恢复上一个配套版本并刷新页面。关闭旧端口和在途任务，旧游标失效后重查。不降级或清空数据库，不自动撤销已成功保存的用户内容。验收使用独立临时数据根并演练备份恢复。
 - SDK 0.4.0、Frame 13、17 个 Hook、Settings 只读 RunData 与不改表为本版验收边界。实施可自行决定内部文件合并、私有辅助函数、测试夹具组织与文案，不自行扩大授权。删除能力时只需移除对应领域导出、传输方法和授权入口，其他领域无须同步修改 SessionView 或 CommandCall。
@@ -305,7 +371,7 @@ flowchart TB
 SillyRealms/
 ├── packages/contracts/src/
 │   ├── frame.ts                                  修改，协议、操作名与严格目标解析
-│   ├── session.ts                                修改，ComponentConfig 有效预设投影类型
+│   ├── session.ts                                修改，ComponentConfig 预设存在性与深度只读投影
 │   └── session-events.ts                         修改，复用 RunData 行并声明分页结果
 ├── packages/sr-sdk/
 │   ├── package.json                              修改，组件 SDK 版本
@@ -320,25 +386,29 @@ SillyRealms/
 │       └── composer.ts、command.ts、ui.ts          新增，本地交互、命令、UI 和语言
 ├── packages/sr-ui-compiler/src/allowed.ts         修改，清理过时的导入诊断
 ├── apps/web/src/
-│   ├── frame/{state,commands,session-usage}.ts    修改，状态同步、注册、线程用量
+│   ├── frame/{state,session-usage}.ts    修改，状态同步、注册、线程用量
 │   ├── frame/composer.tsx、frame/submission.ts   修改，停止、尾轮删除与重试
 │   ├── frame/*.test.ts                           修改，命令、删除、用量与恢复断言
 │   ├── frame/loader.ts                           修改，校验实际 SDK 运行时导出
-│   ├── host/stage/{PackageView.tsx,channel.ts}    修改，Settings 来源与释放
+│   ├── host/client/plugins.ts                    修改，目录 instanceId 类型
+│   ├── host/pages/plugins/PluginsPage.tsx        修改，按实例挂载和释放 Settings
+│   ├── host/stage/{PackageView.tsx,channel.ts}    修改，分离凭据与 Boot、校验实例及取消请求
 │   └── host/client/sdk.ts                        修改，按调用用途选取绑定、校验目标和分发
 ├── apps/server/src/
-│   ├── api/{binding,access}.ts                    修改，区分会话与 Settings 用途
-│   ├── api/routes/{plugins,threads}.ts            修改，受限跨档入口及会话分页
-│   ├── main/compose.ts                           修改，接线复用插件启用实例验证
+│   ├── api/{app,binding,access}.ts                    修改，绑定联合类型、统一用途和目标校验
+│   ├── api/asset-ticket.ts、api/routes/assets.ts  修改，资源票据限会话身份
+│   ├── platform/plugins/index.ts                 修改，替换实例时通知目录
+│   ├── api/routes/{plugins,threads}.ts            修改，设置页签发、私有数据授权与分页
+│   ├── main/compose.ts                           修改，在业务路由前接入绑定校验
 │   ├── platform/threads/index.ts                 修改，统一轮次目标及分页入口
 │   └── platform/threads/run-data-page.ts          新增，分页边界与跨请求游标
 ├── distribution/preinstall/worlds/driving/        修改，当前发行组件与作品版本
 ├── distribution/{manifest,rights}.json            修改，按正式输入核验版本、来源和摘要
 ├── distribution/preinstall/plugins/              修改，仅在取得适配后的正式原件时更新
 ├── tests/{fixtures,stage,product,release}/        修改，切换调用方并验证真实运行
-├── tests/{sdk-surface,settings-run-data}.test.ts  新增，公开契约与权限负例
+├── tests/settings-run-data.test.ts             新增，权限、分页与实例失效
 ├── tests/stage/sdk-lifecycle.spec.ts              新增，订阅、命令、切换和取消
 ├── docs/{authoring,plugin-development}.md         修改，作者示例和断代说明
-├── docs/runtime/{stage,plugins,world}.md          修改，能力矩阵与生命周期
+├── docs/runtime/{stage,plugins,world,server}.md          修改，能力矩阵与生命周期
 └── AGENTS.md、apps/{web,server}/AGENTS.md         修改，维护长期职责与来源边界
 ```

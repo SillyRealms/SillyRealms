@@ -19,13 +19,14 @@
 
 - 阅读器的轮次展示和按需详情分开维护。详情查询由平台发起，组件和命令不能借用平台身份读取调用参数与结果。
 - 共享视觉令牌、样式、国际化、无业务控件归 ui。管理页和舞台复用这些公开入口，样式导入和内联 CSS 也遵守模块边界。编辑器以纯文本为数据源，语法着色只用于显示。
+- SDK 0.4.0 的 SessionView 只公开深度冻结的 sessionId、title、runtimeConfig、thread。配置 agentId 投影自 effectiveAgentId。Session 和 World 独立订阅，服务 Hook 不订阅快照，同目标时保持引用。命令只向已提交回调传 rawArgs、signal。Host 按 instanceId 重挂插件设置页，设置绑定仅随 PluginData 四项与 RunData 两项读取请求传递，不进入 Frame。
 - Host 维护会话配置、导航和模型选择，Frame 维护舞台、输入框与组件交互。组件定位由 Host 发送目标标识，Frame 在本地测量、高亮并反馈状态，定位不拦截舞台点击。页面、舞台与 SDK 不得跨文档直接读取对方 DOM 或引入其他应用的实现。
 - 调整界面时验证桌面与窄屏、浅色与深色以及有内容的交互状态。截图对照方法见 [Web 界面](../../docs/web-ui.md)。
 - 打开或关闭浮层、切换视图、排序、重置和保存时不主动聚焦操作控件或恢复触发器焦点。显式聚焦限于用户发起的输入和键盘导航。保留模态隔离、Tab 循环、Esc 退出和键盘焦点提示，业务选中状态独立于焦点。不要用全局隐藏轮廓或强制失焦修补交互。
 
 会话观测的开关、变更通知和查询只由 Host 管理，不进入 Frame 或插件 SDK。Host 在初始化舞台前从会话配置恢复开关，按当前窗口的开关为新请求启用采集。隐藏时停止刷新，执行详情和大正文按需读取。
 
-会话中的资源查询、读取和写入必须使用组件绑定。Host 组装可展示 URL，无会话入口仅可精确查询自身文件。SDK 只通过 useSRAssets 提供文件访问。
+会话中的资源查询、读取和写入必须使用组件绑定。Host 组装可展示 URL，无会话入口仅可精确查询自身文件。SDK 只通过 useSRAssetAPI 提供文件访问。
 
 有效上下文弹窗由 Frame 持有。Host 仅允许平台身份在 platform 作用域调用 contexts.list 与 contexts.detail。来源规则留在 Provider，界面只展示纯文本，不向组件 SDK 开放管理查询。
 
@@ -34,4 +35,4 @@
 
 Host 先订阅再并行读取详情、UI 目录和目标 Thread 首屏。GET 不写入配置，补模型仅限进入且模型为空的条件 PATCH。玩家偏好只存关闭项及手动排序。Host 通过 contracts/stage 的 resolveUI 计算一份有效目录。Frame 不读取观测开关，SDK 组件不接收展开偏好。世界绑定来自详情 world，组件、命令、资源和局部状态使用 providerType 与 providerId 共同定位。
 
-Frame 12 的世界定义保留作者数据。组件使用 world.worldId 定位安装，world.id 仅指作品。run 订阅区分最新和指定轮次，写入必须指定 runId，删轮和重新生成后按绑定重新读取。
+Frame 13 的世界定义保留作者数据。组件使用 world.worldId 定位安装，world.id 仅指作品。run 订阅区分最新和指定轮次，写入必须指定 runId，删轮和重新生成后按绑定重新读取。

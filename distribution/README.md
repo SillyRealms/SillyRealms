@@ -6,8 +6,8 @@
 | --- | --- | --- |
 | `builtin/themes/` | 中性灰、暖白、奶油。主题可带阅读样式 | 每次启动补缺、修复和整包同步，保留用户选择 |
 | `builtin/templates/` | 只读的 `narrative-template.json` | 供新建、补齐系统预设和主动恢复使用。已有预设保留修改 |
-| `preinstall/worlds/driving/` | 《教妹妹开车》1.2.3 及素材许可 | 新工作区安装一次，之后由用户管理 |
-| `preinstall/plugins/` | 行动建议 0.0.6 GitHub 快照 ZIP | 首装离线安装，默认关闭。玩家可启用、停用、卸载或手动更新 |
+| `preinstall/worlds/driving/` | 《教妹妹开车》1.2.4 及素材许可 | 新工作区安装一次，之后由用户管理 |
+| `preinstall/plugins/` | 行动建议 0.0.7 GitHub 快照 ZIP | 首装离线安装，默认关闭。玩家可启用、停用、卸载或手动更新 |
 
 资源使用 `version` 表示版本。世界卡使用 `specVersion: "1.0"`，Agent Definition 使用 `specVersion: "1.1"`，插件使用 `specVersion: "0.3"`。标准叙事模板版本为 `1.2.0`，默认 `useWorld: true`、`plugins: []`。世界卡版本取自作品的 `publication.release.version`。打包去除代码文件的 `.txt` 后缀。只处理清单选中的原件。小饭馆仅用于外部专项验收，详见[测试样本](../tests/scenarios.md)。
 
@@ -15,7 +15,7 @@
 
 World 由平台直接提供。构建后的 bootstrap 索引使用 `schemaVersion: 2`，只包含版本字段、`template`、`themes`、`worlds` 和 `preinstalledPlugins`。首次初始化的 `initialization.json` 仍使用 `schemaVersion: 1`，其中 `pending.plugins` 和 `pending.worlds` 只记录待完成项。
 
-[行动建议](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.6)由独立仓库交付，`preinstall.plugins` 锁定仓库身份、版本、提交、原始归档和摘要。安装来源为 GitHub。预装只决定首次安装时机，平台升级不会覆盖已有安装或恢复已卸载插件。用户启用后，组件按包内 ID 调用 `sillyrealms/action-suggestions#suggestions`。这份定义使用 `useWorld: false`、`plugins: []`，不写入用户库，也不改变叙事预设的依赖。
+[行动建议](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.7)由独立仓库交付，`preinstall.plugins` 锁定仓库身份、版本、提交、原始归档和摘要。安装来源为 GitHub。预装只决定首次安装时机，平台升级不会覆盖已有安装或恢复已卸载插件。用户启用后，组件按包内 ID 调用 `sillyrealms/action-suggestions#suggestions`。这份定义使用 `useWorld: false`、`plugins: []`，不写入用户库，也不改变叙事预设的依赖。
 
 ### 维护快照
 

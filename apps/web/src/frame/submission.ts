@@ -47,7 +47,7 @@ export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:
     }});
   }
   const current=(turn:RunView)=>turn.finishedAt!==null&&r.read().status==='idle'&&r.read().latestRunId===turn.id;
-  const remove=(turn:RunView)=>r.invoke('platform','runs.delete',{threadId:turn.threadId,runId:turn.id});
+  const remove=(turn:RunView)=>r.invoke('platform','runs.deleteTail',{threadId:turn.threadId,runId:turn.id});
   function deleteTurn(turn:RunView){
     if(!current(turn)||!turn.messages.some(m=>m.role==='user'))return;
     return exclusive(async()=>{

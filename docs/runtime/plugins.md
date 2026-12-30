@@ -106,7 +106,31 @@ export function registerWeather(plugin: Plugin) {
 
 变量、动态上下文和工具收到 `scope` 与 `ctx`。前者含 `providerType: 'plugin'`、完整 `providerId`、执行与目标信息、输入、模型及定义的 id 和 name。后者的 `runtimeConfig` 只投影会话的 agentId、apiModelConfigId、thinkingLevel。实际执行的定义以 `scope.definition.id` 为准。`ctx.world` 为绑定的 `{worldId,userCharacterId,openingId}` 或 null，可读取这三个 ID 与是否使用世界推理能力无关。脚本拿不到宿主凭据和未投影的世界原文。
 
-React 组件和设置页通过 Hook `useSRPlugin().pluginData` 使用 get、list、set、delete。会话组件通过另一个 Hook `useSRSession().runData` 使用 get、set、delete 访问本来源指定轮次的数据。设置页没有会话。
+React 组件和设置页通过 Hook `useSRPlugin().pluginData` 使用 get、list、set、delete。会话组件通过 `useSRRunAPI()` 的 getData、queryData、setData、deleteData 访问本来源数据。单条读写指定 runId 和 key，version 为 0 表示预期不存在，正数须匹配现有版本。删轮级联删除附属数据。
+
+设置页没有当前会话。插件可自行在 PluginData 维护已记录的存档目录，选中目标后挂载读取组件。设置页仅提供本插件跨档只读查询，无世界或存档枚举、轮次正文及跨档写删能力。平台处理绑定和授权，作者不接触凭据。
+
+```tsx
+import {useSRRunAPI} from '@sillyrealms/sdk'
+import {useEffect, useState} from 'react'
+
+export default function SceneCount({sessionId}: {sessionId: string}) {
+  const runs = useSRRunAPI({sessionId})
+  const [label, set] = useState('')
+  useEffect(() => {
+    const request = new AbortController()
+    const {signal} = request
+    set('')
+    runs.queryData({key:'scene', limit:20}, {signal}).then(page => {
+      if (!signal.aborted) set('本页记录 ' + page.items.length)
+    }).catch(() => { if (!signal.aborted) set('读取失败') })
+    return () => request.abort()
+  }, [runs])
+  return <span>{label}</span>
+}
+```
+
+`getData({runId,key})` 在轮次存在但缺键时返回 null。`queryData({threadId,key,limit,cursor})` 按轮次从新到旧返回 items 和 nextCursor，默认 main，每页默认 32 条、最多 100 条。下一页传回非空 nextCursor。新增轮次需从首屏刷新，边界轮删除、目标变化或服务重启导致 INVALID_CURSOR 时也要重查首屏。存档切换后旧读取对象仍指向原存档。
 
 变量、动态上下文和临时工具可用 `ctx.pluginData.get/list`，正式工具另有 set 和 delete。所有插件 Hook 都可读写 pluginData，正式执行中的 Hook 还可读写绑定的 RunData。临时执行的步骤 Hook 只可查询历史轮次的 RunData。PluginData 由插件 ID、scope、scopeId、key 定位，与存档生命周期独立。更新和删除可传 ifMatch 的字符串行 ID 和数字版本。已提交操作不会因后续工具失败回滚。
 
@@ -156,10 +180,10 @@ const hooks: LifecycleHooks = {
 
 ## 订阅会话事件
 
-`useSRSession().events.subscribe` 返回取消函数，组件卸载时也会释放。对象里的两个条件可以独立省略，同时提供时必须都匹配。来源精确匹配，事件名数组非空，重复名称只触发一次。数组简写只订阅平台事件，继续按名称推导业务字段。
+`useSRSessionEvents().subscribe` 返回取消函数，组件卸载时也会释放。对象里的两个条件可以独立省略，同时提供时必须都匹配。来源精确匹配，事件名数组非空，重复名称只触发一次。数组简写只订阅平台事件，继续按名称推导业务字段。
 
 ```ts
-const {events} = useSRSession()
+const events = useSRSessionEvents()
 useEffect(() => events.subscribe(
   {provider: {providerType:'plugin',providerId:'demo/quest'}, events: ['quest.checked']},
   ({data}) => {
@@ -190,7 +214,7 @@ useEffect(() => events.subscribe(
 
 ## 上下文中的 RunData
 
-`variables(scope, ctx)` 和 `dynamicContext(scope, ctx)` 的 `ctx.runData` 绑定本次会话、Thread 和插件 ID。它与同插件会话组件的 `session.runData` 共用数据。脚本不能传入 namespace、sessionId 或 threadId。工具没有这个入口。变量和上下文的 `ctx.pluginData` 仍为只读。无会话的执行没有 RunData。
+`variables(scope, ctx)` 和 `dynamicContext(scope, ctx)` 的 `ctx.runData` 绑定本次会话、Thread 和插件 ID。它与同插件会话组件的 `useSRRunAPI()` 共用数据。脚本不能传入 namespace、sessionId 或 threadId。工具没有这个入口。变量和上下文的 `ctx.pluginData` 仍为只读。无会话的执行没有 RunData。
 
 | 操作 | 正式 `ctx.mode === 'run'` | 临时 `ctx.mode === 'execute'` |
 |---|---|---|
@@ -380,7 +404,7 @@ async function runSettled(input, ctx) {
 
 ## 组件文件访问
 
-[useSRAssets](../authoring.md#访问随包文件与上传文件) 可浏览当前世界与已启用且加载成功的插件包。插件无需挂载 UI 或提供模型上下文。显式来源只访问该包 `assets/` 下的普通文件，排除平台保留产物。该目录可被其他组件发现，请勿放入私有数据。上传和生成文件只通过自身省略来源的 URI 查询或读取，写入也始终归调用方。
+[useSRAssetAPI](../authoring.md#访问随包文件与上传文件) 可浏览当前世界与已启用且加载成功的插件包。插件无需挂载 UI 或提供模型上下文。显式来源只访问该包 `assets/` 下的普通文件，排除平台保留产物。该目录可被其他组件发现，请勿放入私有数据。上传和生成文件只通过自身省略来源的 URI 查询或读取，写入也始终归调用方。
 
 ## 世界定义与状态
 

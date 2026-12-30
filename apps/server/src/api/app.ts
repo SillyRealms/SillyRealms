@@ -1,4 +1,4 @@
-import {Hono} from 'hono';
+import {Hono,type MiddlewareHandler} from 'hono';
 import type {Deployment} from '@sillyrealms/contracts/deployment';
 import {ok,reject} from './response.js';
 import {origin} from './access.js';
@@ -22,9 +22,13 @@ export function app(web:string,stage:string){
     if(!resource)c.header('Cache-Control','no-store');
     if(c.req.method==='OPTIONS')return c.body(null,204);
   });
-  server.get('/health',()=>ok({ok:true}));
-  const deployment:Deployment={stageOrigin:stage,stageEntry:'/frame.html',debug:false};
-  server.get('/api/v1/deployment',()=>ok(deployment));
   const api=new Hono({strict:false});
-  return {api,build:()=>server.route('/api/v1',api)};
+  function build(guard:MiddlewareHandler){
+    server.use('*',guard);
+    server.get('/health',()=>ok({ok:true}));
+    const deployment:Deployment={stageOrigin:stage,stageEntry:'/frame.html',debug:false};
+    server.get('/api/v1/deployment',()=>ok(deployment));
+    return server.route('/api/v1',api);
+  }
+  return {api,build};
 }

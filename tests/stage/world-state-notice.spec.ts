@@ -11,9 +11,9 @@ it('delivers committed state changes to the SDK without adding a world notificat
   const {sessionId}=await call('/world-sessions','POST',choice);
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':`
     import {useLayoutEffect,useState} from 'react';
-    import {useSRSession} from '@sillyrealms/sdk';
+    import {useSRSessionEvents} from '@sillyrealms/sdk';
     export default function Observer(){
-      const {events}=useSRSession();
+      const events=useSRSessionEvents();
       const [scopes,setScopes]=useState([]);
       useLayoutEffect(()=>events.subscribe({events:['state.changed']},({provider,data})=>{
         const scope=provider===null?data.scope:data.payload.scope;

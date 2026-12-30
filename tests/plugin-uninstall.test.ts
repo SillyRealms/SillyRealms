@@ -39,7 +39,8 @@ it('uninstalls without sweeping sessions, retains sparse preferences on read and
   const installed=await get(call);
   expect(installed).not.toHaveProperty('capabilities');
   const change={installationRevision,kind:'variables',enabled:false};
-  for(const auth of [headers,{}])expect((await request(path+'/capabilities','PATCH',change,auth)).status).toBe(404);
+  expect((await request(path+'/capabilities','PATCH',change,headers)).status).toBe(403);
+  expect((await request(path+'/capabilities','PATCH',change)).status).toBe(404);
   await expect(call(path+'/enabled','PATCH',change)).rejects.toThrow('INVALID_REQUEST');
   expect(await get(call)).toEqual(installed);
   await call(path+'/data/set','POST',{...key,value:'private theme'});

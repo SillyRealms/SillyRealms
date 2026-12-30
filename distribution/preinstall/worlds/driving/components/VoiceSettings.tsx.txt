@@ -1,6 +1,6 @@
 import React from 'react';
 import LessonSelect from './LessonSelect';
-import {useSRModels} from '@sillyrealms/sdk';
+import {useSRModelConfigAPI} from '@sillyrealms/sdk';
 
 const defaults={enabled:false,modelConfigId:'',voiceId:''};
 
@@ -43,7 +43,7 @@ function clean(draft,fields){
 }
 
 export default function VoiceSettings({initial,disabled,onReady,preview=false}){
-  const models=useSRModels();
+  const models=useSRModelConfigAPI();
   const hint=React.useId();
   const [draft,setDraft]=React.useState(()=>({...defaults,...initial}));
   const [items,setItems]=React.useState(null),[listError,setListError]=React.useState('');

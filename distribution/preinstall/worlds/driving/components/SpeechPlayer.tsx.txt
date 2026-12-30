@@ -1,9 +1,9 @@
 import useFileUrl from './useFileUrl';
 import React from 'react';
-import {useSRCapabilities} from '@sillyrealms/sdk';
+import {useSRCapabilityAPI} from '@sillyrealms/sdk';
 
 export default function SpeechPlayer({settings,text,mouth,manual,onFinish,audioPath}){
-  const caps=useSRCapabilities();
+  const caps=useSRCapabilityAPI();
   const [attempt,retry]=React.useReducer(n=>n+1,0);
   const [path,setPath]=React.useState(null),[status,setStatus]=React.useState('loading');
   const src=useFileUrl(audioPath || path,attempt),audio=React.useRef(null);

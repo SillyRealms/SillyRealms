@@ -21,7 +21,10 @@ export const runtimeConfig=agentConfig.extend({ui:selection,fontSize:z.int().min
   observationEnabled:z.boolean(),...storyExpansion.shape});
 export type AgentConfig=Readonly<z.infer<typeof agentConfig>>;
 export type RuntimeConfig=Readonly<z.infer<typeof runtimeConfig>>;
-export type ComponentConfig=Omit<RuntimeConfig,'observationEnabled'|keyof StoryExpansion>;
+type DeepReadonly<T>=T extends object?{readonly [K in keyof T]:DeepReadonly<T[K]>}:T;
+export type ComponentConfig=DeepReadonly<Pick<RuntimeConfig,'apiModelConfigId'|'thinkingLevel'|'fontSize'|'ui'> & {
+  agentId:string|null
+}>;
 export type FrameConfig=Omit<RuntimeConfig,'observationEnabled'>;
 export type Session=Readonly<{id:string;title:string|null;runtimeConfig:RuntimeConfig;createdAt:number;updatedAt:number}>;
 export type Target=Readonly<{sessionId:string;runtimeConfig:AgentConfig}>;

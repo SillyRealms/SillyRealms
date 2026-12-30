@@ -1,3 +1,4 @@
+import type {SessionView,WorldView} from '@sillyrealms/sdk';
 import {indexDirectory} from '@sillyrealms/contracts/stage';
 import type {Runtime,Live} from '@sillyrealms/sdk/runtime';
 import {methods,type Boot,type StageUpdate,type Method,type Controls} from '@sillyrealms/contracts/frame';
@@ -31,6 +32,9 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   const pending=new Map<string,Promise<void>>();
   const registry=commands(()=>composer.emit());
   let page:RunPage=boot.kind==='session'?boot.history:{items:[],hasMore:false,nextCursor:null,tipEntryId:null,activeRunId:null};
+  const sessions=bus(),worlds=bus();
+  let session:SessionView|null=null;
+  let world:WorldView|null=boot.kind==='introduction'?immutable(boot.world):null;
   let data:Live={view:null,status:'unknown',latestRunId:null};
   let surface=boot.kind==='session'?boot.stage:null;
   const threadId=surface?.view.threadId??'main';
@@ -44,6 +48,25 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     const view=surface?.view??null;
     data=immutable({view,status:!online||!view?'unknown':page.activeRunId||waiting?'generating':'idle',
       latestRunId:latest});
+    if(view){
+      const next=view.world;
+      if(next?.worldId!==world?.worldId||next?.revision!==world?.revision||
+        next?.openingId!==world?.openingId||next?.userCharacterId!==world?.userCharacterId){
+        world=next;worlds.emit();
+      }
+      const {apiModelConfigId,thinkingLevel,fontSize,ui}=view.runtimeConfig;
+      const old=session?.runtimeConfig,thread=session?.thread;
+      const config=old&&old.agentId===view.effectiveAgentId&&old.apiModelConfigId===apiModelConfigId&&
+        old.thinkingLevel===thinkingLevel&&old.fontSize===fontSize&&
+        (old.ui===ui||JSON.stringify(old.ui)===JSON.stringify(ui))?old:
+        immutable({agentId:view.effectiveAgentId,apiModelConfigId,thinkingLevel,fontSize,ui});
+      if(!session||session.sessionId!==view.sessionId||session.title!==view.title||config!==old||
+        thread?.id!==view.threadId||thread.status!==data.status||thread.latestRunId!==latest||thread.activeRunId!==page.activeRunId){
+        session=immutable({sessionId:view.sessionId,title:view.title,runtimeConfig:config,
+          thread:{id:view.threadId,status:data.status,latestRunId:latest,activeRunId:page.activeRunId}});
+        sessions.emit();
+      }
+    }
     live.emit();
   };
   function refresh(id:string){
@@ -114,21 +137,22 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   }
   const runtime:Runtime={
     async invoke<T>(scope:string,method:Method,input:unknown,options?:Controls<AbortSignal>):Promise<T>{
-      if(method!=='runs.delete')return channel.invoke<T>(scope,method,input,options);
-      const target=methods[method].parse(input);
+      if(method!=='runs.deleteTail')return channel.invoke<T>(scope,method,input,options);
+      const {threadId='main',runId}=methods[method].parse(input);
+      const target={threadId,runId};
       const result=await channel.invoke(scope,method,target,options);
       try{
         if(!surface)throw Error('EVENT_TARGET');
         const event=immutable(readPlatformEvent('run.deleted',result,surface.view.sessionId));
         if(event.event!=='run.deleted'||event.data.threadId!==target.threadId||
-          target.runId!==undefined&&event.data.deletedRunId!==target.runId)throw Error('EVENT_TARGET');
+          event.data.deletedRunId!==target.runId)throw Error('EVENT_TARGET');
         applyPlatform(event,true);
         return event.data as T;
       }catch{
         throw Object.assign(Error('INVALID_DELETE_RECEIPT'),{uncertain:true});
       }
     },
-    ...boot.kind==='introduction'&&{introduction:immutable(boot.world)},
+    session:()=>session,watchSession:sessions.subscribe,world:()=>world,watchWorld:worlds.subscribe,
     api:boot.api,locale:boot.locale,read:()=>data,watch:live.subscribe,subscribe:events.subscribe,
     register:registry.register,report,uiWatch:ui.subscribe,
     getUI(source,key,initial){

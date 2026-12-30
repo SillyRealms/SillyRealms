@@ -6,10 +6,10 @@ import {segment,type PageProps} from '../client/index.js';
 import {pluginPath} from '../client/plugins.js';
 import {mount} from './channel.js';
 type Props=Pick<PageProps,'client'|'deployment'|'surface'>&{id:string}&(
-  {component:string;world:WorldPresentation;catalog?:readonly {id:string;path:string}[]}
-  |{component?:never;world?:never;catalog?:never}
+  {instanceId?:never;onStale?:never;component:string;world:WorldPresentation;catalog?:readonly {id:string;path:string}[]}
+  |{instanceId:string;onStale:()=>void;component?:never;world?:never;catalog?:never}
 );
-export function PackageView({id,component,world,catalog,client,deployment,surface}:Props){
+export function PackageView({id,instanceId,onStale,component,world,catalog,client,deployment,surface}:Props){
   const frame=useRef<HTMLIFrameElement>(null);
   const [height,size]=useState(1);
   const [error,fail]=useState('');
@@ -27,15 +27,18 @@ export function PackageView({id,component,world,catalog,client,deployment,surfac
         bridge.init({...surface,kind:'introduction',world,entry:component,files:[{...binding,...first}],
           catalog:catalog?.map(c=>({id:c.id,path:c.path.replace('sr-asset://','')}))??[first]},[binding]);
       }else{
-        const {entry,items}=await client.call<{entry:string;items:{id:string;component:string}[]}>(pluginPath(id)+'/setting','GET',undefined,{signal});
+        const {entry,items,instanceId:loaded,binding:credential}=await client.call<{instanceId:string;binding:{token:string};entry:string;items:{id:string;component:string}[]}>(pluginPath(id)+'/setting','GET',undefined,{signal});
+        if(signal.aborted)return;
+        if(loaded!==instanceId){onStale?.();throw Error('STALE_BINDING');}
+        if(!credential?.token)throw Error('INVALID_BINDING');
         const binding={scope,providerType:'plugin' as const,providerId:id};
         const files=Object.fromEntries(items.map(item=>[item.id,item.component]));
-        bridge.init({...surface,kind:'settings',entry,files:[{...binding,id:entry,path:entry,files,flat:true}]},[binding]);
+        bridge.init({...surface,kind:'settings',entry,files:[{...binding,id:entry,path:entry,files,flat:true}]},[{...binding,settingsToken:credential.token}]);
       }
     }
     void load().catch(e=>{if(!signal.aborted)fail(e.message);});
     return ()=>life.abort();
-  },[id,component,world,catalog,client,deployment,surface]);
+  },[id,instanceId,onStale,component,world,catalog,client,deployment,surface]);
   return <>{error&&<ErrorNotice message={error}/>}<iframe ref={frame} key={id+component} className="package-view" style={{height}} sandbox="allow-same-origin allow-scripts"
     title={component?'作品介绍':'插件设置'} referrerPolicy="origin"/></>;
 }

@@ -42,7 +42,7 @@ export function loader(){
     if(!build){
       const module=await import('@sillyrealms/ui-compiler/compiler');
       signal?.throwIfAborted();
-      build??=module.compiler();
+      build??=module.compiler(SDK);
     }
     const {code,bundle,npm}=await build.prepare(source,source.providerType,catalog);
     signal?.throwIfAborted();

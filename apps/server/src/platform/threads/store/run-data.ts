@@ -33,6 +33,13 @@ export function runData(sql:SQL,verify:()=>void,runId:string,namespace:string) {
 
 export function dataRows(sql:SQL,target:ThreadRef) {
   return {
+    latest(){
+      return sql.get<{id:string;seq:number}>('SELECT id,seq FROM runs WHERE session_id=? AND thread_id=? ORDER BY seq DESC LIMIT 1',
+        target.sessionId,target.threadId);
+    },
+    contains({id,seq}:{id:string;seq:number}){
+      return !!sql.get('SELECT 1 FROM runs WHERE seq=? AND session_id=? AND thread_id=? AND id=?',seq,target.sessionId,target.threadId,id);
+    },
     at(namespace:string,key:string,runId:string){
       return sql.get<{runId:string;value:string;version:number}>(
         'SELECT d.run_id AS runId,d.value,d.version FROM run_data d JOIN runs r ON r.id=d.run_id '+

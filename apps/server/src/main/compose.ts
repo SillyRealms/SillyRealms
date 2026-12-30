@@ -97,11 +97,9 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
     await plugins.start();
     await workspace.install(plugins.preinstall,library);
 
-    const identity=bindings((sid,provider)=>{
-      const {providerType,providerId}=provider;
-      if(providerType==='plugin')return {providerType,providerId,instance:plugins.requireActive(providerId)};
+    const identity=bindings(plugins.requireActive,(sid,providerId)=>{
       if(read.binding(sid)?.worldId!==providerId)throw Error('INVALID_BINDING');
-      return {providerType,providerId,instance:String(read.revision(providerId))};
+      return String(read.revision(providerId));
     });
     const scope=access(options.canAccessSession,identity);
     const resources=assets(root,async(owner,path)=>owner.providerType==='world'?library.asset(owner.providerId,path):plugins.asset(owner.providerId,path));
@@ -122,7 +120,7 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
     });
     traceRoutes(api,scope,trace,sessions.get);
     agentRoutes(api,scope,runtime,threads,hub,life.track,identity,id=>plugins.identity(id));
-    pluginRoutes(api,scope,identity,plugins,life.track);
+    pluginRoutes(api,scope,identity,plugins,life.track,threads);
     appearanceRoutes(api,styles);
     assetRoutes(api,scope,identity,assetService(resources,sid=>{
       const id=read.binding(sid)?.worldId;
@@ -140,7 +138,7 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
       updateRoutes(api,updates,webOrigin);
       life.own(updates.close);
     }
-    const server=build();
+    const server=build(identity.guard);
     return {ready:()=>{plugins.ready(life.signal);updates?.ready();},async fetch(request){
       if(life.signal.aborted)return reject(Error('SHUTDOWN'));
       const signal=AbortSignal.any([life.signal,request.signal]);

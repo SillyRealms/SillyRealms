@@ -4,7 +4,7 @@ import {assetGetRequest,assetReadRequest} from '@sillyrealms/contracts/assets';
 import type {AssetService} from '../../platform/assets/index.js';
 import {parseAssetRequestPath} from '../../infra/files/package-path.js';
 import {fileResponse} from '../../infra/files/response.js';
-import type {Binding,Bindings} from '../binding.js';
+import type {SessionBinding,Bindings} from '../binding.js';
 import type {Access} from '../access.js';
 import {assetTickets,resolved} from '../asset-ticket.js';
 import {id,json} from '../request.js';
@@ -15,7 +15,7 @@ function resource(path:string){
 }
 export function assetRoutes(api:Hono,access:Access,bindings:Bindings,assets:AssetService){
   const tickets=assetTickets();
-  const check=(caller:Binding)=>bindings.verify(caller);
+  const check=(caller:SessionBinding)=>bindings.verify(caller);
   api.post('/sessions/:id/assets/get',async c=>{
     const caller=bindings.read(c,await access.check(c));
     const result=await assets.get(caller,assetGetRequest.parse(await json(c)),tickets.issue(caller),c.req.raw.signal);

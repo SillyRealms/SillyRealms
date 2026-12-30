@@ -3,7 +3,7 @@ import {segment} from './index.js';
 import {api,ApiError,client,json} from './request.js';
 import type {PluginSource,PluginTranslations,PluginManifest,ToolDeclaration} from '@sillyrealms/contracts/plugin';
 export type InstalledPlugin={
-  id:string;source:PluginSource;installationRevision:string;enabled:boolean;name?:string;
+  id:string;source:PluginSource;installationRevision:string;instanceId:string|null;enabled:boolean;name?:string;
   error?:string;translations?:PluginTranslations;
   agents:{id:string;agentId:string;name:string;install:boolean}[];
   manifest?:PluginManifest|null;variables:string[];dynamicContext:boolean;

@@ -15,7 +15,7 @@ function checkTarget<T extends {sessionId:string}>(result:T,id:string){
 }
 export const readView=(data:unknown,id:string)=>checkTarget(sessionDetail.parse(data),id);
 export const readInfo=(data:unknown,id:string)=>checkTarget(sessionInfo.parse(data),id);
-export const protocol=12;
+export const protocol=13;
 export type Locale='zh-CN'|'en'|'ja';
 export type Theme={id:string;mode:string;colors:Record<string,string>;frame:string;host:string;reading?:string};
 export type SourceFile=ComponentSource & ProviderRef & {flat?:boolean;scope:string};
@@ -65,10 +65,11 @@ export const methods={
   'component.release':z.strictObject({instance:z.uuid()}),
   'agent.run':formal,'agent.execute':temporary,'agent.complete':direct,
   'threads.create':z.strictObject({id}),'threads.get':z.strictObject({id}),'threads.delete':z.strictObject({id}),
-  'threads.list':z.strictObject(page),'runs.query':thread.extend(page),'runs.get':run,'runs.delete':z.strictObject({threadId:id,runId:id.optional()}),'usage':thread,'stop':run,
+  'threads.list':z.strictObject(page),'runs.query':thread.extend(page),'runs.get':run,'runs.deleteTail':run,'threads.usage':thread,'runs.stop':run,
   'contexts.list':z.strictObject({threadId:id}),'contexts.detail':z.strictObject({threadId:id,entryId:id}),
   'runs.toolDetail':toolDetailQuery.extend({threadId:id,runId:id}),
-  'runData.get':field,'runData.set':mutable.extend({value:z.json()}),'runData.delete':mutable,
+  'runData.get':field.extend({sessionId:id.optional()}),
+  'runData.query':thread.extend({...page,key:id,sessionId:id.optional()}),'runData.set':mutable.extend({value:z.json()}),'runData.delete':mutable,
   'state.query':z.strictObject({target:stateTarget,paths:z.array(z.string()).optional()}),
   'state.update':z.strictObject({target:stateWriteTarget,updates:z.array(z.strictObject({path:id,value:stateValue}))}),
   'plugin.get':addr,'plugin.list':group.extend(page),'plugin.set':change.extend({value:z.json(),sort:z.int().optional()}),'plugin.delete':change,
