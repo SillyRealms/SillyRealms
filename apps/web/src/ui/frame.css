@@ -270,12 +270,12 @@ button,textarea,input{font:inherit}
 .sr-stage-mic:hover{background:var(--surface-hover)}
 .sr-stage-mic[aria-pressed=true]{color:var(--danger)}
 
-html:is([data-surface="settings"],[data-surface="introduction"]) body{margin:0;height:auto;background:transparent;color:var(--text);font:15px/1.7 system-ui,sans-serif}
-html:is([data-surface="settings"],[data-surface="introduction"]) #root{display:flow-root;height:auto;min-width:0;overflow-wrap:anywhere}
-html:is([data-surface="settings"],[data-surface="introduction"]) :is(img,video,audio){max-width:100%}
-html:is([data-surface="settings"],[data-surface="introduction"]) a{color:var(--accent)}
-html:is([data-surface="settings"],[data-surface="introduction"]) pre{white-space:pre-wrap}
-html:is([data-surface="settings"],[data-surface="introduction"]) :is(button,input,select,textarea){font:inherit}
+html:is([data-surface="plugin"],[data-surface="world"]) body{margin:0;height:auto;background:transparent;color:var(--text);font:15px/1.7 system-ui,sans-serif}
+html:is([data-surface="plugin"],[data-surface="world"]) #root{display:flow-root;height:auto;min-width:0;overflow-wrap:anywhere}
+html:is([data-surface="plugin"],[data-surface="world"]) :is(img,video,audio){max-width:100%}
+html:is([data-surface="plugin"],[data-surface="world"]) a{color:var(--accent)}
+html:is([data-surface="plugin"],[data-surface="world"]) pre{white-space:pre-wrap}
+html:is([data-surface="plugin"],[data-surface="world"]) :is(button,input,select,textarea){font:inherit}
 
 [data-sr-stage]{height:100%;position:relative;display:flex;flex-direction:column;color:var(--sr-story-text);background:var(--sr-story-bg,Canvas)}
 [data-sr-stage] .sr-reading-pane,[data-sr-stage] .sr-story{background:transparent}
@@ -409,3 +409,4 @@ aside[data-sr-sidebar=right][data-narrow=true]:not([inert]){transform:translateX
 
 .stage-locator{position:absolute;z-index:2;pointer-events:none;border:2px solid var(--sr-story-accent);background:color-mix(in srgb,var(--sr-story-accent) 9%,transparent);border-radius:6px}
 .stage-locator span{position:absolute;background:var(--sr-story-text);color:var(--sr-story-surface);white-space:nowrap;max-width:90vw;text-overflow:ellipsis;overflow:hidden;font-size:12px;padding:2px 6px;border-radius:3px}
+html[data-surface="plugin"][data-layout="fill"] body,html[data-surface="plugin"][data-layout="fill"] #root{height:100%;overflow:auto}

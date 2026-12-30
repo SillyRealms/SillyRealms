@@ -72,7 +72,8 @@ it('keeps navigation available and discards a slow route after another selection
     await page.locator('.settings-page').waitFor();
   }finally{release();}
   await (await response).finished();
-  await page.waitForLoadState('networkidle');
+  // The global plugin SSE remains open. Wait for the delayed route's render opportunity.
+  await page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
   expect(page.url()).toBe(webOrigin+'/#/settings');
   expect(await page.locator('.settings-page').isVisible()).toBe(true);
   expect(errors).toEqual([]);

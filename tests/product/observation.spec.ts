@@ -61,7 +61,7 @@ it('shows partial failure and loads the failed plugin exception only on demand',
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   const runs='/sessions/'+sessionId+'/threads/main/runs';
   for(const [name,body] of [['Broken',"throw Error('目标不存在 token=private-hook-value')"],['Peer','return {deny:true}']] as const){
-    const meta={specVersion:"0.3",id:'test/'+name.toLowerCase(),name,version:'1.0.0',
+    const meta={specVersion:"0.4",id:'test/'+name.toLowerCase(),name,version:'1.0.0',
       runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runSettled']}};
     await installZip(call,await pack(meta,'({hooks:{async runSettled(){'+body+'}}})'));
   }
@@ -148,7 +148,7 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width:1360,height:860});
   await installZip(call,await commandPack());
-  await installZip(call,await pack({specVersion:'0.3',id:'demo/watch',version:'1.0.0',name:'Watch',
+  await installZip(call,await pack({specVersion:'0.4',id:'demo/watch',version:'1.0.0',name:'Watch',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['beforeModelRequest']}},'({hooks:{beforeModelRequest(){}}})'));
 
   await call('/api-model-configs','POST',textConfig);
@@ -238,8 +238,9 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   await rows.last().getByRole('button').first().click();
   await expect.poll(()=>panel.locator('article[data-expanded=true]').count()).toBe(1);
   await rows.first().getByRole('button').first().click();
-  await panel.getByText('上下文组装').waitFor();
-  expect(await panel.getByText('查看 Hook 输入').count()).toBe(0);
+  // The previous disclosure remains mounted during its exit transition.
+  await rows.first().getByText('上下文组装').waitFor();
+  await expect.poll(()=>panel.getByText('查看 Hook 输入').count()).toBe(0);
   await page.setViewportSize({width:390,height:800});
   await page.getByRole('dialog',{name:'会话面板'}).waitFor();
   expect(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);

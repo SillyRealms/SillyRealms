@@ -18,7 +18,7 @@
 
 三个宿主都从服务端私有的 `dist/bootstrap/` 读取索引、模板和按需打开的归档。按以下顺序启动。
 
-1. 初始化工作区。验证索引和模板，取得数据根独占权。仅空目录登记首装快照，先在 `.sr-creating/` 建库，再依次交接数据库与待办文件。已有库按[存储与身份](../release/cutover.md#存储与身份)校验 V10 身份及结构，拒绝旧库。
+1. 初始化工作区。验证索引和模板，取得数据根独占权。仅空目录登记首装快照，先在 `.sr-creating/` 建库，再依次交接数据库与待办文件。已有库按[存储与身份](../release/cutover.md#存储与身份)核对身份，V10 备份后迁移至 V11，拒绝范围外版本。
 2. 检查内置资源。按 ID 和文件摘要核对主题及配套样式，按需修复。确保系统预设和有效默认引用，再装载已启用插件。
 3. 检查预装资源。逐项核对首装待办和业务记录，已完成的归档无需打开。失败只保留对应待办。详见[恢复说明](../recovery.md)。
 4. 绑定监听后进入就绪状态。关服时取消在途执行，排空写入，关闭插件与数据库，释放锁。
@@ -56,8 +56,10 @@
 | POST plugins/{完整 ID}/inspect | GitHub 传空 JSON 对象，本地上传 ZIP。只允许已装 ID 和原来源。GitHub 还需匹配已绑定的数字仓库 ID。[仓库身份](plugins.md#公开仓库与版本)冲突返回 `PLUGIN_ORIGIN_CONFLICT`，清单与仓库全名不符返回 `GITHUB_PLUGIN_ID_MISMATCH` |
 | POST plugins/install、DELETE plugins/inspect/:installId | 发布只接收 `{installId}`，拒绝直接提交 ZIP。取消释放未领取凭证。凭证仅限本次服务，10 分钟内有效 |
 | GitHub 预检进度 | 上述两个预检入口传 JSON 并指定 `Accept: text/event-stream` 时，`progress` 事件中的 `phase` 依次为 `checking`、`downloading`、`verifying`。下载中可带累计接收的 `bytes`。以 `result` 返回预检结果，或以 `error` 返回错误。取消流会中止在途请求。默认 JSON 响应及本地 ZIP 流程保持不变 |
-| GET plugins/updates、GET plugins/{完整 ID}/update | 前者是管理端 SSE，事件 `updates` 包含 count 和可选变更 ID，首帧返回本地数量。后者读取本地缓存详情或 null。均不触发在线检查 |
-| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /setting、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表返回 `installationRevision` 和 `instanceId`，分别标识本进程的安装与当前加载实例。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
+| GET plugins/updates | 全局管理 SSE，事件 `updates` 含 count、可选 id 和 reason。首帧 snapshot，变更分 catalog、pin、upgrade。只读本地状态 |
+| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /pages、GET /pages/{home 或 settings}、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表返回 `installationRevision` 和 `instanceId`，分别标识本进程的安装与当前加载实例。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
+| GET plugins/navigation、GET plugins/{完整 ID}/icon | 有序 pinnedPlugins 与活动项 items。图标仅允许读取与 revision 匹配的当前声明文件 |
+| PATCH plugins/{完整 ID}/pinned | 提交 installationRevision 和布尔 pinned。无页面禁止新增固定。固定变更仅通知管理端 |
 | POST sessions/:id/assets/get、sessions/:id/assets/read | 校验会话访问权和组件绑定。查询返回来源、文件页或单个文件，读取返回二进制响应，整读上限 100,000,000 字节 |
 | GET / HEAD assets/resolved/:ticket | 单文件只读凭证，复核会话、调用者、目标实例和打开的文件身份，支持 Range 和 ETag。文件覆盖、来源换版或重启后重新查询 |
 | POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。上传只接受绑定所有者，返回文件描述和 created。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |
@@ -72,8 +74,8 @@ PATCH 的 ui 接受 slot.enabled 或 messageRule.enabled 配合 target 和 enabl
 Host 保管 X-SR-Binding，凭据不进入 Frame、作者组件或日志。当前进程按 HTTP 方法和已注册路由校验签名、用途、来源、实例与目标。带头请求未获授权时直接拒绝。绑定不开放管理接口。无头受信任调用保持原有范围。
 
 - session 绑定 providerType、providerId、instance、sessionId 和 componentId。插件使用当前运行实例，世界使用安装修订。只访问绑定存档。会话组件删尾须带 runId，服务端在删除时核对目标。单轮附属数据通过 `POST sessions/:id/threads/:threadId/runs/:runId/data/{get,set,delete}` 访问，跨轮查询用 `POST sessions/:id/threads/:threadId/runs/data/query`。
-- 管理端加载 `GET plugins/:publisher/:name/setting`，同时获取源码、instanceId 和 settings 绑定。该绑定只包含 kind、providerType（plugin）、providerId 和 instance。插件重载、停用或卸载后旧绑定失效。Host 订阅目录通知，按实例重挂设置页。
-- settings 绑定仅允许本插件的 `POST plugins/:publisher/:name/data/{get,list,set,delete}` 以及 `POST plugins/:publisher/:name/run-data/{get,query}`。前者不传 sessionId。后者在 JSON 中显式传 sessionId、key 和可选 threadId（默认 main）。get 还要传 runId，query 可传 limit、cursor。每页复核存档访问权，服务端按真实来源派生 namespace。禁止跨档写删、读取正文、世界状态或执行推理。设置页原有的公开模型配置和自身 URI 查询不使用此绑定。
+- 管理端加载 `GET plugins/:publisher/:name/pages/:page`，同时获取源码、instanceId 和 settings 绑定。该绑定只包含 kind、providerType（plugin）、providerId 和 instance。插件重载、停用或卸载后旧绑定失效。Host 订阅目录通知，按插件、页面和实例重挂页面。
+- settings 绑定仅允许本插件的 `POST plugins/:publisher/:name/data/{get,list,set,delete}` 以及 `POST plugins/:publisher/:name/run-data/{get,query}`。前者不传 sessionId。后者在 JSON 中显式传 sessionId、key 和可选 threadId（默认 main）。get 还要传 runId，query 可传 limit、cursor。每页复核存档访问权，服务端按真实来源派生 namespace。禁止跨档写删、读取正文、世界状态或执行推理。两种页面的公开模型配置和自身 URI 查询不使用此绑定。
 - [分页契约](plugins.md) 使用 runs.seq 倒序，签名游标绑定存档、线程、来源、键、首屏上界和已返回末轮。无需修改表结构，服务端脚本的历史窗口仍独立。
 
 Frame 只直接读取资源，通过 Host 调用其他能力。管理端和无 Origin 的嵌入调用方属于受信任的本机部署。

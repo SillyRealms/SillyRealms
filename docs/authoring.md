@@ -4,7 +4,7 @@
 
 ## 前端 SDK 0.4.0
 
-组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 13。升级时要更新组件源码，旧入口没有别名。服务端脚本仍使用各自的 ctx。
+组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 14。升级时要更新组件源码，旧入口没有别名。服务端脚本仍使用各自的 ctx。
 
 | 用途 | Hook | 能力 |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ export default function Suggest() {
 
 ## 发布插件
 
-插件清单使用 `specVersion: "0.3"`。开发源文件、生成入口和构建产物的组织方式见 [插件开发 CLI](plugin-development.md)。升级旧包时按[名称与触发资格表](runtime/plugins.md#hook-名称和触发资格)更新订阅和实现，重新构建。宿主不加载或自动改写旧协议包。
+插件清单使用 `specVersion: "0.4"`。将原顶层 settings 移至 `pages.settings`，按需声明 `pages.home`。入口为 components 下的 TSX，见[页面与固定](runtime/plugins.md#页面与固定)。开发源文件、生成入口和构建产物的组织方式见 [插件开发 CLI](plugin-development.md)。升级旧包时按[名称与触发资格表](runtime/plugins.md#hook-名称和触发资格)更新订阅和实现，重新构建。宿主不加载或自动改写旧协议包。
 
 先选定小写的 `publisher/name`。通过 GitHub 发布时，清单 ID 必须等于仓库完整名称的小写形式。例如仓库 `Alice/Memory` 的清单应填写 `alice/memory`。改名或转移后若全名变化，原插件无法继续更新。清单不能声明来源。
 
@@ -62,7 +62,7 @@ export default function Suggest() {
 
 ```json
 {
-  "specVersion": "0.3",
+  "specVersion": "0.4",
   "id": "example/scene",
   "name": "场景",
   "version": "1.0.0",
@@ -153,7 +153,7 @@ await agent.execute({
 
 ## 组件与消息规则
 
-世界卡使用 `specVersion: "1.0"`，`data.lorebook` 直接使用数组。Agent 定义使用字符串 `specVersion: "1.1"`，插件清单使用 `"0.3"`。World 和插件直接提供各自的声明。全屏游戏可放在 `floating`，复用平台输入框。纯文本替换可以省略组件目录。纯 UI 插件省略 runtime。完整声明和依赖通过校验后才发布。
+世界卡使用 `specVersion: "1.0"`，`data.lorebook` 直接使用数组。Agent 定义使用字符串 `specVersion: "1.1"`，插件清单使用 `"0.4"`。World 和插件直接提供各自的声明。全屏游戏可放在 `floating`，复用平台输入框。纯文本替换可以省略组件目录。纯 UI 插件省略 runtime。完整声明和依赖通过校验后才发布。
 
 世界卡在 `data.ui.slots` 中声明插槽，插件在 `ui.slots` 中声明插槽。两者都只接受 `id`、`name`、`slot`、`component` 四个必填字段。世界卡和插件都用 `messageRules` 声明消息规则。以下是世界卡的 `data.ui` 示例。
 
@@ -248,7 +248,7 @@ export default function SceneCommand() {
 
 使用 `<SR.Component component="Ledger" props={{compact:true}} />` 组合本包组件，`SR.Document` 自动使用当前来源。`SR.StoryView` 保留 before、after 和 renderMessage。浮层可以覆盖正文与侧栏，底部留出 `var(--sr-composer-inset)`。使用 `useSRUIState` 共享本来源临时状态。`useSRSession().runtimeConfig.ui` 可读取包括暂时缺席项在内的当前选择。组件自行决定业务行为。监听、计时器、音频等资源在卸载时释放。示例见[行动建议与预测](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)。
 
-通过 `useSRWorld({optional:true})` 获取[完整世界定义](runtime/world-capabilities.md#模板变量)，其中 worldId 为安装 ID，id 为作品 ID。该信息与推理时的 `useWorld` 相互独立。调用 `useSRAssetAPI()` 访问文件。插件组件和设置页用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRRunAPI()`。脚本权限见[插件调用](runtime/plugins.md)。
+通过 `useSRWorld({optional:true})` 获取[完整世界定义](runtime/world-capabilities.md#模板变量)，其中 worldId 为安装 ID，id 为作品 ID。该信息与推理时的 `useWorld` 相互独立。调用 `useSRAssetAPI()` 访问文件。插件组件和插件页面用 `useSRPlugin().pluginData`，会话轮次数据用 `useSRRunAPI()`。脚本权限见[插件调用](runtime/plugins.md)。
 
 ### 访问随包文件与上传文件
 
@@ -265,7 +265,7 @@ export default function SceneCommand() {
 
 单文件查询、文件页中的条目和写入结果都带 `providerType`、`providerId`、`uri`、`url`、`size`、`mimeType`。用 `asset.url` 直接展示。保存上传结果时只存 `asset.uri`，恢复时省略来源查询。保存随包文件选择时同时记录来源与 URI。来源停用、安装替换、文件覆盖或服务重启后重新查询。请勿外传或持久化带读取凭证的 URL。
 
-文件路径接受 `assets/…` 和 `sr-asset://assets/…`。外部 HTTP(S) 地址由组件直接展示。读取文本可用 `await blob.text()`，整读上限 100,000,000 字节。上传仍需通过服务端内容检查。世界介绍页与插件设置页只支持 `assets.get({ uri })` 展示自身文件。
+文件路径接受 `assets/…` 和 `sr-asset://assets/…`。外部 HTTP(S) 地址由组件直接展示。读取文本可用 `await blob.text()`，整读上限 100,000,000 字节。上传仍需通过服务端内容检查。世界介绍页与插件页面只支持 `assets.get({ uri })` 展示自身文件。
 
 ### 按角色选择世界资源
 

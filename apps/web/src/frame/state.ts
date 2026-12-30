@@ -34,7 +34,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   let page:RunPage=boot.kind==='session'?boot.history:{items:[],hasMore:false,nextCursor:null,tipEntryId:null,activeRunId:null};
   const sessions=bus(),worlds=bus();
   let session:SessionView|null=null;
-  let world:WorldView|null=boot.kind==='introduction'?immutable(boot.world):null;
+  let world:WorldView|null=boot.kind==='world'?immutable(boot.world):null;
   let data:Live={view:null,status:'unknown',latestRunId:null};
   let surface=boot.kind==='session'?boot.stage:null;
   const threadId=surface?.view.threadId??'main';
@@ -186,7 +186,13 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     if(surface)applyPlatform(immutable(readPlatformEvent(name,value,surface.view.sessionId)),true);
   },id=>deleted.has(id));
   sync();
-  return {runtime,submit,notify,details,anchor:(rect:{x:number;y:number;width:number;height:number}|null)=>channel.send({type:'composer.anchor',rect}),changes:composer.subscribe,commands:registry.read,prediction:()=>prediction?.text,
+  return {runtime,submit,notify,details,
+    setLocale(locale:Boot['locale']){
+      if(runtime.locale===locale)return;
+      runtime.locale=locale;
+      ui.emit();
+    },
+    anchor:(rect:{x:number;y:number;width:number;height:number}|null)=>channel.send({type:'composer.anchor',rect}),changes:composer.subscribe,commands:registry.read,prediction:()=>prediction?.text,
     error:errors.subscribe,disconnect(){details.clear();online=false;sync();},update(stage:StageUpdate){
       const before=indexDirectory(surface?.view.ui??[]),after=indexDirectory(stage.view.ui);
       for(const key of local.keys()){

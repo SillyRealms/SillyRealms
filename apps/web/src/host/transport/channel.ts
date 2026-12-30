@@ -18,6 +18,7 @@ export function listenForFrame({url, source, signal, onConnect, onNavigate,misma
     window.removeEventListener('message', accept);
     if (port) {
       port.onmessage = null;
+      port.onmessageerror = null;
       port.close();
     }
   }

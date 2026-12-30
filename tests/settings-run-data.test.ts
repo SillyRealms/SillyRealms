@@ -26,7 +26,7 @@ it('authorizes settings data by purpose, active instance, plugin and target on e
   const source=(await call(session+'/ui')).ui.find((item:{providerId:string})=>item.providerId==='demo/test');
   const [item]=await call(session+'/ui/components','POST',{providerType:'plugin',providerId:'demo/test',version:source.version,components:source.components});
   const component=headers(item.binding.token);
-  const setting=await call(plugin+'/setting'),settings=headers(setting.binding.token);
+  const setting=await call(plugin+'/pages/settings'),settings=headers(setting.binding.token);
   const data=plugin+'/data/',read=plugin+'/run-data/';
   await call(data+'set','POST',{...address,value:7},settings);
   expect(await call(data+'get','POST',address,settings)).toMatchObject({value:7});
@@ -62,7 +62,7 @@ it('authorizes settings data by purpose, active instance, plugin and target on e
     '/agent/complete','/capabilities/tts',plugin+'/retry','/plugins/other/test/data/get',data+'get?sessionId='+sessionId]){
     expect((await request(path,'POST',address,settings)).status,path).toBe(403);
   }
-  for(const path of ['/deployment',runs,plugin+'/setting','/plugins','/worlds','/api-model-configs',session+'/threads/main/usage']){
+  for(const path of ['/deployment',runs,plugin+'/pages/settings','/plugins','/worlds','/api-model-configs',session+'/threads/main/usage']){
     expect((await request(path,'GET',undefined,settings)).status,path).toBe(403);
   }
   for(const invalid of [{},component,headers(''),headers('invalid')]){
@@ -82,7 +82,7 @@ it('authorizes settings data by purpose, active instance, plugin and target on e
   try{await call(plugin+'/retry','POST');}finally{resume.resolve();}
   expect((await pending).status).toBe(403);
   expect((await request(data+'set','POST',{...address,value:1},settings)).status).toBe(403);
-  const replacement=await call(plugin+'/setting');
+  const replacement=await call(plugin+'/pages/settings');
   expect(replacement.instanceId).not.toBe(setting.instanceId);
   const fresh=headers(replacement.binding.token);
   expect(await call(data+'get','POST',address,fresh)).toBeNull();

@@ -13,7 +13,7 @@ async function fixture(){
   const base=JSON.parse(await readFile(path,'utf8'));
   async function snapshot(name:string,version='1.0.0'){
     const id='alice/'+name,file=name+'.zip';
-    const manifest={id,name,version,specVersion:'0.3',settings:'components/Settings.tsx'};
+    const manifest={id,name,version,specVersion:'0.4',pinned:true,pages:{settings:'components/Settings.tsx'}};
     const bytes=await archive({'snapshot/manifest.json':JSON.stringify(manifest),'snapshot/components/Settings.tsx':'export default ()=>null;'});
     await writeFile(join(dir,file),bytes);
     return {id,file,version,repository:'Alice/'+name,repositoryId:'1234',commit:'1'.repeat(40),
@@ -43,6 +43,7 @@ it.each([false,true])('seeds GitHub once per ID, respects uninstall (clear=%s) a
   const item=await snapshot('demo'),id=item.id;
   const first=await boot(item);
   expect(await first.list()).toMatchObject([{id,source:'github',enabled:false,error:null,github:{repository:item.repository,commit:item.commit}}]);
+  expect(await first.call('/navigation')).toEqual({items:[],pinnedPlugins:[id]});
   await first.call('/'+id+'/enabled',{enabled:true},'PATCH');
   await first.call('/'+id+'/data/set',{scope:'settings',scopeId:'',key:'text',value:'saved'});
   await first.call('/'+id+'/enabled',{enabled:false},'PATCH');

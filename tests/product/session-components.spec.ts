@@ -1,6 +1,6 @@
 import {installZip,pack} from '../fixtures/plugins/index.js';
 import {resolve} from 'node:path';
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
 import {bundle,browser,shippedGithub} from '../fixtures/browser.js';
 import {author} from '../fixtures/extensions/index.js';
 
@@ -14,7 +14,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
   await call('/worlds/import','POST',await bundle('inn'));
   for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:true});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
-  await installZip(call,await pack({specVersion:'0.3',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
+  await installZip(call,await pack({specVersion:'0.4',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
     ui:{components:[{id:'View',path:'components/Scene.tsx'}],
       slots:[{id:'illustrate',name:'剧情插画与生图命令',slot:'story.after',component:'View'}]}}));
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,
@@ -351,11 +351,17 @@ it('locates one visible companion tab or its toggle without changing the shared 
   await group.getByRole('button',{name:/^first/}).hover();
   await marker.getByText('first',{exact:true}).waitFor();
   expect(await second.getAttribute('aria-selected')).toBe('true');
-  await expect.poll(()=>marker.boundingBox()).toEqual(await first.boundingBox());
+  // The panel transition can move both the marker and its target between frames.
+  const aligned=(target:typeof marker)=>vi.waitFor(async()=>{
+    const [actual,expected]=await Promise.all([marker.boundingBox(),target.boundingBox()]);
+    expect(expected).not.toBeNull();
+    expect(actual).toEqual(expected);
+  });
+  await aligned(first);
   await toggle.click();
   await group.getByRole('button',{name:/^second/}).hover();
   await marker.getByText('second',{exact:true}).waitFor();
-  await expect.poll(()=>marker.boundingBox()).toEqual(await toggle.boundingBox());
+  await aligned(toggle);
   expect(await toggle.getAttribute('aria-expanded')).toBe('false');
   await page.setViewportSize({width:890,height:800});
   await group.getByRole('button',{name:/^first/}).hover();

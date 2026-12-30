@@ -510,3 +510,15 @@ test('only plugin runtime tests compose hook dispatch with plugin instance lease
   write(base+'session-runtime/index.ts',"import '../plugin-runtime/index.js'");
   rejects(run(),base+'session-runtime/index.ts','boundary',base+'plugin-runtime/index.ts',1);
 });
+
+test('shell and plugin management consume the public plugin page module only',t=>{
+  const host='apps/web/src/host/',entry=host+'plugin-pages/index.ts',internal=host+'plugin-pages/navigation.tsx';
+  const shell=host+'shell/App.tsx',management=host+'pages/plugins/PluginsPage.tsx',other=host+'pages/worlds/World.tsx';
+  const {run,write}=fixture(t,{[entry]:'',[internal]:'',[shell]:"import '../plugin-pages/index.js'",
+    [management]:"import '../../plugin-pages/index.js'"});
+  assert.deepEqual(run(),[]);
+  write(shell,"\nimport '../plugin-pages/navigation.js'");
+  write(other,"\nimport '../../plugin-pages/index.js'");
+  rejects(run(),shell,'boundary',internal);
+  rejects(run(),other,'boundary',entry);
+});

@@ -2,7 +2,7 @@ import {app, dialog, session, systemPreferences, WebContentsView, type BrowserWi
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {managementPage, webOrigin} from './config.ts';
+import {managementPage, restoreRoute, webOrigin} from './config.ts';
 import type {LaunchPhase} from '@sillyrealms/contracts/native';
 
 const files = join(app.isPackaged ? process.resourcesPath : __dirname,'splash');
@@ -10,7 +10,6 @@ export const background = readFileSync(join(files,'background.txt'),'utf8');
 const page = pathToFileURL(join(files,'index.html')).href;
 let language = '';
 let route = '';
-const allowed = /^#\/(?:settings|(?:worlds|models)(?:\/[\w.-]+)?|sessions\/[\w.-]+|plugins(?:\/[\w.-]+\/[\w.-]+)?|presets(?:\?id=[\w.-]+)?)$/;
 
 function trusted(url:string) {
   return !!url && managementPage(new URL(url));
@@ -179,9 +178,7 @@ export function bindLaunch(win:BrowserWindow, restore:boolean, reveal:()=>void) 
   main.on('did-navigate',(_event,url)=>{committed=trusted(url);});
   main.on('did-navigate-in-page',(_event,url,top)=>{
     if (!top || !trusted(url)) return;
-    const raw = new URL(url).hash;
-    const hash = raw.startsWith('#/presets?') ? raw : raw.split('?')[0]!;
-    route = hash.length<=512 && allowed.test(hash) ? hash : '';
+    route = restoreRoute(new URL(url).hash);
   });
   main.ipc.on('sr:ui-visible',(event,locale)=>{
     const frame = event.senderFrame;

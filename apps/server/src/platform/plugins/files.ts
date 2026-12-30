@@ -1,3 +1,4 @@
+import type {PluginPage} from '@sillyrealms/contracts/plugin';
 import {assetDirectory} from '../../infra/files/asset-directory.js';
 import {join} from 'node:path';
 import {readFileSync,lstatSync,createReadStream,openSync} from 'node:fs';
@@ -75,7 +76,7 @@ export function openPackage(root:string,{parse=parseManifest,measure}:{
 }
 export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
   const {view,read,source,locate,manifest}=opened;
-  if(!manifest.settings&&!manifest.runtime&&!manifest.agents&&!manifest.ui&&!skills.length)throw Error('INVALID_REQUEST');
+  if(!manifest.pages&&!manifest.runtime&&!manifest.agents&&!manifest.ui&&!skills.length)throw Error('INVALID_REQUEST');
   const runtime=manifest.runtime;
   const translations=Object.fromEntries(Object.entries(manifest.locales??{}).map(([lang,path])=>[lang,
     z.object({name:z.string().trim().min(1).optional(),description:z.string().optional(),
@@ -85,9 +86,10 @@ export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
     tools:runtime?.tools??[],skills:skills.map(({name,description,disableModelInvocation,revision})=>({name,description,disableModelInvocation,revision}))};
   if(manifest.icon)locate(manifest.icon);
   const catalog=new Map(manifest.ui?.components?.map(c=>[c.id,c.path]));
-  function setting(){
-    if(!manifest.settings)throw Error('PLUGIN_SETTINGS_MISSING');
-    return {entry:'Setting',items:pluginComponents([{id:'Setting',path:manifest.settings}],source)};
+  function page(role:PluginPage){
+    const path=manifest.pages?.[role];
+    if(!path)throw Error('PLUGIN_PAGE_MISSING');
+    return {entry:'Page',items:pluginComponents([{id:'Page',path}],source)};
   }
   function components(entries:readonly ComponentDeclaration[]){
     for(const entry of entries)if(catalog.get(entry.id)!==entry.path)throw Error('UNKNOWN_COMPONENT');
@@ -97,12 +99,12 @@ export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
       return {id,path,files};
     });
   }
-  for(const field of ['settings','ui.components'] as const){
+  for(const field of ['home','settings','ui.components'] as const){
     try{
-      if(field==='settings'&&manifest.settings)setting();
+      if(field!=='ui.components'&&manifest.pages?.[field])page(field);
       if(field==='ui.components'&&catalog.size)pluginComponents(manifest.ui!.components!,source);
     }catch{
-      throw Object.assign(Error('INVALID_REQUEST'),{packageField:manifest.id+'.manifest.json.'+field});
+      throw Object.assign(Error('INVALID_REQUEST'),{packageField:manifest.id+'.manifest.json.'+(field==='ui.components'?field:'pages.'+field)});
     }
   }
   const script=manifest.runtime?read(manifest.runtime.path):null;
@@ -119,6 +121,6 @@ export function packageAt(root:string,skills:Skill[],opened=openPackage(root)){
     if(relative!==manifest.icon)validatePackagePath(relative,'assets');
     return locate(relative);
   }
-  return {assets:opened.assets,relocate:opened.relocate,manifest,skills,view,catalogInfo,script,presets,agents,translations,setting,components,asset};
+  return {assets:opened.assets,relocate:opened.relocate,manifest,skills,view,catalogInfo,script,presets,agents,translations,page,components,asset};
 }
 export type Package=ReturnType<typeof packageAt>;

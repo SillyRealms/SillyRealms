@@ -11,7 +11,9 @@
 .brand{display:flex;align-items:center;gap:7px;min-width:0;height:var(--page-header-height)}
 .brand img{flex:none}
 .brand svg{display:block;width:125px;min-width:0;height:auto}
-.sidebar nav{display:flex;flex-direction:column;gap:var(--space-1);padding:0 10px;margin-bottom:auto}
+.sidebar nav a[data-plugin]{padding-inline-start:var(--space-8)}
+.sidebar nav a[data-plugin] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar nav{max-height:60%;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:var(--space-1);padding:0 10px;margin-bottom:auto}
 .sidebar nav a,.settings{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;column-gap:var(--space-3);min-height:var(--control-height);padding:0 10px;font-size:var(--font-14)}
 .sidebar nav a,.settings,.sessions a{border-radius:var(--radius-control);color:var(--text-secondary)}
 .sidebar a{transition:background-color var(--motion-fast),color var(--motion-fast)}

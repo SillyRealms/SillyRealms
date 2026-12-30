@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {CatalogEntry} from './files.js';
 import type {Preset,PresetImpact} from '../agent-definitions/index.js';
-import type {PluginDataAPI,PluginSource} from '@sillyrealms/contracts/plugin';
+import type {PluginDataAPI,PluginSource,PluginPage} from '@sillyrealms/contracts/plugin';
 import type {Storage} from '../../infra/sqlite/connection.js';
 import {preparePackage,type Package} from './files.js';
 import {location,stagePackage,cleanCandidates,withdraw} from './archive.js';
@@ -13,7 +13,7 @@ import {pluginId} from './manifest.js';
 import {installed} from './store.js';
 import {privateData,hasPrivateData,clearPrivateData} from './data.js';
 export {preinstalledPlugin} from './preinstall.js';
-export {schema} from './store.js';
+export {schema,addPluginPins} from './store.js';
 export {inspectScript} from './signature.js';
 export {parseManifest} from './manifest.js';
 export type {Package} from './files.js';
@@ -44,22 +44,22 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
   const closing=new AbortController();
   const candidates=installations(root,{current:id=>items.get(id),extension,preset,
     retained:id=>hasPrivateData(db,id),inUse:host.inUse},closing.signal);
-  type Notice={count:number;id?:string};
+  type Notice={count:number;id?:string;reason:'snapshot'|'upgrade'|'catalog'|'pin'};
   const listeners=new Set<(event:Notice)=>void>();
   const updates=new Set<string>();
   function observe(fn:(event:Notice)=>void){
     listeners.add(fn);
-    fn({count:updates.size});
+    fn({count:updates.size,reason:'snapshot'});
     return ()=>listeners.delete(fn);
   }
-  function notify(id:string,catalogChanged=false){
+  function notify(id:string,reason:Notice['reason']='upgrade'){
     const item=items.get(id);
     const previous=updates.has(id);
     if(item?.install.verified)updates.add(id);
     else updates.delete(id);
-    if(!catalogChanged&&previous===updates.has(id))return;
+    if(reason==='upgrade'&&previous===updates.has(id))return;
     for(const send of listeners){
-      try{send({count:updates.size,id});}catch{listeners.delete(send);}
+      try{send({count:updates.size,id,reason});}catch{listeners.delete(send);}
     }
   }
   const pendingChecks=new Map<string,AbortController>();
@@ -135,12 +135,13 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     if(write)db.transaction(()=>{
       if(installing)records.put(row.id,row.version,row.source,row.enabled,row.install.github);
       else records.enable(row.id,row.enabled);
+      if(installing&&!items.has(row.id)&&bundle?.manifest.pinned)records.pin(row.id,true);
       if(installing)bundle?.presets.forEach((def,i)=>host.installPreset(def,row.id,expected?.[i]));
     });
     retire(row.id);
     items.set(row.id,item);
     if(attach)revoke.set(row.id,attach());
-    notify(item.id,true);
+    notify(item.id,'catalog');
     if(started)announceChange();
   }
   async function load(row:Row,write=false){
@@ -193,6 +194,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       if(deleteData&&host.inUse(id))throw Error('PLUGIN_IN_USE');
       const files=withdraw(root,id,item.version,()=>db.transaction(()=>{
         records.remove(id);
+        records.pin(id,false);
         if(deleteData)clearPrivateData(db,id);
       }));
       retire(id);
@@ -201,7 +203,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       candidates.invalidate(id);
       const drains=relocateReaders(id,files.backup);
       track(Promise.allSettled(drains).then(files.cleanup));
-      notify(id,true);
+      notify(id,'catalog');
       announceChange();
     });
   }
@@ -266,7 +268,27 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     const signal=AbortSignal.any([closing.signal,...options.signal?[options.signal]:[]]);
     return publish(await stagePackage(root,bytes,signal),signal,external(options.github));
   }
-  return {requireActive,data,extension,displayOrder,ready,observe,install,
+  function navigation(){
+    const pinnedPlugins=records.pins();
+    return {pinnedPlugins,items:pinnedPlugins.flatMap(id=>{
+      const item=items.get(id),bundle=item?.bundle;
+      if(!item?.instanceId||!bundle?.manifest.pages)return [];
+      const {name,icon,pages}=bundle.manifest;
+      const translations=Object.fromEntries(Object.entries(bundle.translations).map(([locale,{name}])=>[locale,{name}]));
+      const page:PluginPage=pages.home?'home':'settings';
+      return [{id,page,name,icon,translations,installationRevision:item.install.revision}];
+    })};
+  }
+  function pin(id:string,revision:string,pinned:boolean){
+    return serial(id,async()=>{
+      const item=requireItem(id);
+      if(item.install.revision!==revision)throw Error('PLUGIN_INSTALL_CONFLICT');
+      if(pinned&&!item.bundle?.manifest.pages)throw Error('PLUGIN_PAGE_MISSING');
+      records.pin(id,pinned);
+      notify(id,'pin');
+    });
+  }
+  return {requireActive,data,navigation,pin,extension,displayOrder,ready,observe,install,
     status(id:string):'missing'|'disabled'|'failed'|'active'{
       const item=items.get(id);
       return !item?'missing':!item.enabled?'disabled':item.instanceId?'active':'failed';
@@ -321,7 +343,25 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       return bundle&&instanceId?[{id,version,revision:instanceId,...bundle.assets()}]:[];
     }),
     list:()=>[...items.keys()].sort(displayOrder).map(id=>describe(requireItem(id))),
-    setting(id:string){requireActive(id);const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.setting();},
+    icon(id:string,revision:string){
+      const {bundle,install}=requireItem(id);
+      if(install.revision!==revision||!bundle?.manifest.icon)throw Error('FILE_NOT_FOUND');
+      const instance=requireActive(id);
+      return {path:bundle.asset(bundle.manifest.icon).path,verify:()=>requireActive(id,instance)};
+    },
+    pages(id:string){
+      const item=items.get(id),bundle=item?.bundle;
+      if(!item)return null;
+      return {id,instanceId:item.instanceId??null,home:!!bundle?.manifest.pages?.home,
+        name:bundle?.manifest.name??id,translations:Object.fromEntries(
+          Object.entries(bundle?.translations??{}).map(([locale,{name}])=>[locale,{name}]))};
+    },
+    page(id:string,role:PluginPage){
+      requireActive(id);
+      const bundle=requireItem(id).bundle;
+      if(!bundle)throw Error('PLUGIN_LOAD_FAILED');
+      return bundle.page(role);
+    },
     asset(id:string,path:string){const bundle=requireItem(id).bundle;if(!bundle)throw Error('PLUGIN_LOAD_FAILED');return bundle.asset(path);},
     enabled:(id:string,enabled:boolean)=>serial(id,async()=>{
       const item=requireItem(id);

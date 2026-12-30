@@ -1,4 +1,9 @@
-// Keep the reserved disabled_capabilities column in the V9 schema only.
+const pinsSchema=`CREATE TABLE plugin_pins (
+  position INTEGER PRIMARY KEY,
+  plugin_id TEXT NOT NULL UNIQUE REFERENCES plugins(id) ON DELETE CASCADE
+) STRICT;`;
+export function addPluginPins(db:Statements):undefined{db.exec(pinsSchema);}
+
 export const schema=`CREATE TABLE plugins (
   id TEXT PRIMARY KEY NOT NULL,
   version TEXT NOT NULL,
@@ -20,10 +25,11 @@ CREATE TABLE plugin_data (
   UNIQUE(plugin_id,scope,scope_id,key)
 );
 CREATE INDEX idx_plugin_data_list ON plugin_data(plugin_id,scope,scope_id,sort,id);
+${pinsSchema}
 `;
 
 import type {PluginSource} from '@sillyrealms/contracts/plugin';
-import type {Storage} from '../../infra/sqlite/connection.js';
+import type {Statements,Storage} from '../../infra/sqlite/connection.js';
 import {origin,matchesRepository,type Origin} from './github.js';
 
 
@@ -58,5 +64,12 @@ export function installed(db:Storage){
       WHERE id=? AND deleted=0`).run(id);
     if(result.changes!==1)throw Error('PLUGIN_UNINSTALL_CONFLICT');
   }
-  return {list,exists,put,enable,remove};
+  function pins(){
+    return db.prepare('SELECT plugin_id FROM plugin_pins ORDER BY position').all().map(row=>String(row.plugin_id));
+  }
+  function pin(id:string,pinned:boolean){
+    if(pinned)db.prepare('INSERT INTO plugin_pins(plugin_id) VALUES(?) ON CONFLICT(plugin_id) DO NOTHING').run(id);
+    else db.prepare('DELETE FROM plugin_pins WHERE plugin_id=?').run(id);
+  }
+  return {list,exists,put,enable,remove,pins,pin};
 }

@@ -18,6 +18,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
+private val ROUTE = Regex("""/(?:settings|(?:worlds|models)(?:/[\w.-]+)?|sessions/[\w.-]+|plugins(?:/[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*(?:/(?:home|settings))?)?|presets(?:\?id=[\w.-]+)?)""")
+internal fun restoreRoute(rawHash: String): String {
+    val hash = if (rawHash.startsWith("/presets?")) rawHash else rawHash.substringBefore('?')
+    return if (hash.length <= 512 && ROUTE.matches(hash)) hash else ""
+}
+
 class MainActivity : Activity() {
     private lateinit var windowContent: WindowContent
     private var web: WebView? = null
@@ -213,9 +219,8 @@ class MainActivity : Activity() {
         if (!management(uri)) return
         val path = uri.encodedPath ?: return
         if (path != "/" && path != "/index.html") return
-        val rawHash = uri.encodedFragment.orEmpty()
-        val hash = if (rawHash.startsWith("/presets?")) rawHash else rawHash.substringBefore('?')
-        route = if (hash.length <= 512 && ROUTE.matches(hash)) "$WEB/#$hash" else WEB
+        val hash = restoreRoute(uri.encodedFragment.orEmpty())
+        route = if (hash.isNotEmpty()) "$WEB/#$hash" else WEB
     }
 
     private fun management(uri: Uri): Boolean {
@@ -464,6 +469,5 @@ class MainActivity : Activity() {
         var startedInProcess = false
         const val PICK_FILE = 11
         const val SAVE_FILE = 12
-        val ROUTE = Regex("""/(?:settings|(?:worlds|models)(?:/[\w.-]+)?|sessions/[\w.-]+|plugins(?:/[\w.-]+/[\w.-]+)?|presets(?:\?id=[\w.-]+)?)""")
     }
 }

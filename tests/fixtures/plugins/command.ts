@@ -49,6 +49,6 @@ export function commandPack({completed=false}={}){
     slots.push({id:'reply',name:'完成通知',slot:'floating',component:'Reply'});
     files['components/Reply.tsx']=reader;
   }
-  return pack({id:'demo/probe',name:'临时指令',specVersion:'0.3',version:'1.0.0',ui:{components,slots},
+  return pack({id:'demo/probe',name:'临时指令',specVersion:'0.4',version:'1.0.0',ui:{components,slots},
     ...completed&&{runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted']}}},completed?hook:'',files);
 }

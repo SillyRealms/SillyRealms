@@ -75,7 +75,7 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
   const data={sessionId:'s',threadId:'main',runId:'r',timestamp:1,agentId:'n',model:null,provider:null,tipEntryId:'u',messages:[message]} as const;
   const initial=reduce(page,{provider:null,event:'run.created',data},()=>{});
   const deleted={sessionId:'s',threadId:'main',deletedRunId:'r',tipEntryId:null,latestRunId:null,timestamp:3};
-  const store=state({kind:'session',api:'/',locale:'en',stage:{view:{...view,threadId:'main',ui:[],effectiveUI:{slots:[],messageRules:[]}}},layouts:[],history:initial,draft:{text:'keep',revision:0}},
+  const store=state({kind:'session',layout:'fill',api:'/',locale:'en',stage:{view:{...view,threadId:'main',ui:[],effectiveUI:{slots:[],messageRules:[]}}},layouts:[],history:initial,draft:{text:'keep',revision:0}},
     {send:()=>{},invoke:async<T>(_scope:string,method:string)=>{
       if(method==='runs.deleteTail')return deleted as T;
       await promise;

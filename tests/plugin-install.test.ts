@@ -130,9 +130,9 @@ it('checks once on readiness and exposes only in-memory upgrades, including for 
   app=await start(options);
   expect(requests).toHaveLength(0);
   const notices=stream(await app.fetch(new Request(options.webOrigin+'/api/v1/plugins/updates')));
-  expect(await notices.until('updates')).toEqual({count:0});
+  expect(await notices.until('updates')).toEqual({count:0,reason:'snapshot'});
   app.ready();app.ready();
-  expect(await notices.until('updates')).toEqual({id:state.id,count:1});
+  expect(await notices.until('updates')).toEqual({id:state.id,count:1,reason:'upgrade'});
   await notices.cancel();
   const next={notes:state.notes,version:state.version};
   await expect.poll(async()=>(await target()).upgrade).toEqual(next);

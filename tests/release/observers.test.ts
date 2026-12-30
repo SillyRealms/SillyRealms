@@ -7,7 +7,7 @@ it('publishes an observer without a provider and never delivers further calls af
   const {runtime,plugins,open,definition,requests}=await mounted();
   Object.assign(definition,{plugins:[],instructions:[]});
   const id='test/observer';
-  const meta={specVersion:"0.3",id,name:'Observe',version:'1.0.0',
+  const meta={specVersion:"0.4",id,name:'Observe',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runSettled']}};
   const stop=`({hooks:{runSettled(input,ctx){
     if(input.status==='completed'&&ctx.sessionId===input.sessionId&&!ctx.agent&&!ctx.history&&ctx.pluginData?.set&&ctx.runData?.get)
@@ -65,7 +65,7 @@ it('keeps accepting turns while a saturated hook worker retires',async()=>{
   const {runtime,plugins,open,definition,requests}=await mounted();
   Object.assign(definition,{plugins:[],instructions:[],context:{maxContextTokens:90000,maxOutputTokens:500}});
   const id='test/backlog';
-  const info={specVersion:"0.3",id,name:'Observer',version:'1.0.0',
+  const info={specVersion:"0.4",id,name:'Observer',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['beforeModelRequest']}};
   const log=vi.spyOn(console,'error').mockImplementation(()=>{});
   try{

@@ -6,6 +6,7 @@ import {BrandWordmark} from '../../ui/index.js';
 import {trapTab} from '../../ui/components/ui/focus-navigation.js';
 import {SidebarToggle} from '../../ui/components/ui/SidebarToggle.js';
 import {useManagement} from '../controls/management/ManagementData.js';
+import {PluginNavigation} from '../plugin-pages/index.js';
 import {SidebarSessions} from './SidebarSessions.js';
 import {useDrawerGesture} from './useDrawerGesture.js';
 import styles from './AppShell.module.css';
@@ -94,7 +95,7 @@ export function AppShell(){
     {sidebarHasToggle&&<SidebarToggle controls={controls}/>}
     <strong className={styles.brand}><BrandWordmark/></strong>
    </header>
-   <nav>{navItems.map(({path,label,Icon})=><NavLink key={path} to={path} onClick={()=>setDrawer(false)}><Icon size={17}/>{t(label)}</NavLink>)}</nav>
+   <nav>{navItems.map(({path,label,Icon})=><NavLink key={path} end={path==='/plugins'} to={path} onClick={()=>setDrawer(false)}><Icon size={17}/>{t(label)}</NavLink>)}<PluginNavigation/></nav>
    {(shown||keepSessions)&&<SidebarSessions/>}
    <NavLink className={styles.settings!} aria-label={available?t('settings')+' · '+t('settings:newVersion'):undefined} to="/settings" onClick={()=>setDrawer(false)}><Settings size={17}/><span>{t('settings')}{available&&<i aria-hidden="true" className={styles.updateDot}/>}</span></NavLink>
    <div role="separator" aria-controls="sr-sidebar" aria-orientation="vertical" aria-label={t('sidebarWidth')} aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth} tabIndex={0} className={styles.handle}

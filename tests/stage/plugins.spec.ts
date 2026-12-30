@@ -203,7 +203,7 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
   for(const id of ['demo/quest','demo/peer']){
     const names=id==='demo/quest'?['run.completed','run.deleted','session.deleted','trace.changed','image.completed',
       'session.configuration.updated','run.summarizing','state.changed']:['state.changed'];
-    await installZip(call,await pack({specVersion:"0.3",id,name:id,version:'1.0.0',
+    await installZip(call,await pack({specVersion:"0.4",id,name:id,version:'1.0.0',
       runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runAccepted']}},
     `({hooks:{async runAccepted(input,ctx){
       for(const event of ${JSON.stringify(names)}){

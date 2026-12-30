@@ -21,6 +21,8 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   const original=await call(thread);
   expect(original.items).toHaveLength(2);
   expect(model.requests).toHaveLength(1);
+  const plugin=(await call('/plugins')).items[0];
+  await call('/plugins/'+plugin.id+'/pinned','PATCH',{installationRevision:plugin.installationRevision,pinned:true});
   await server.close();
   const root=options.dataRoot+'-restore';
   await cp(options.dataRoot,root,{recursive:true});
@@ -56,5 +58,6 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   expect((await get(path)).world.openingId).toBe('morning-service');
   expect((await get('/api-model-configs/'+id)).credentialStatus).toBe('missing');
   expect((await get('/plugins')).items[0].enabled).toBe(false);
+  expect(await get('/plugins/navigation')).toEqual({pinnedPlugins:[plugin.id],items:[]});
   expect(model.requests).toHaveLength(1);
 },30000);

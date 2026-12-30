@@ -29,12 +29,28 @@ function useData(){
   const refreshSessions=useCallback(()=>setSessionsRevision(n=>n+1),[]);
   const locale=settings.value?.locale;
   useLayoutEffect(()=>{if(locale)void applyLocale(locale);},[locale]);
+  const localeChannel=useRef<BroadcastChannel|null>(null);
+  useEffect(()=>{
+    if(typeof BroadcastChannel==='undefined')return;
+    const channel=localeChannel.current=new BroadcastChannel('sr:locale');
+    channel.onmessage=()=>{
+      // Re-read the confirmed locale. Never accept preferences from the broadcast payload.
+      const next=settingsWrite.current.then(async()=>{
+        const data=await api<AppSettings>('/app-settings');
+        if(localeChannel.current===channel)settings.replace(data);
+      });
+      settingsWrite.current=next.catch(()=>{});
+    };
+    return ()=>{localeChannel.current=null;channel.close();};
+  },[settings.replace]);
   const saveSettings=useCallback((patch:Partial<AppSettings>)=>{
     // Keep full settings responses in write order while controls save independent fields.
     const request=settingsWrite.current.then(async()=>{
       const result=await api<AppSettings>('/app-settings',{method:'PATCH',body:json(patch)});
       await applyLocale(result.locale);
-      settings.replace(result);return result;
+      settings.replace(result);
+      if(patch.locale)localeChannel.current?.postMessage('changed');
+      return result;
     });
     settingsWrite.current=request.then(()=>undefined,()=>undefined);
     return request;

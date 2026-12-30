@@ -7,7 +7,7 @@ async function setup(){
   Object.assign(env.definition,{plugins:[],instructions:[]});
   return env;
 }
-const bundle=(id:string,body:string,extra=false,version='1.0.0')=>pack({id,name:id,specVersion:'0.3',version,
+const bundle=(id:string,body:string,extra=false,version='1.0.0')=>pack({id,name:id,specVersion:'0.4',version,
   runtime:{entry:'quickjs',path:'runtime/main.js',hooks:extra?['runSettled','runDeleted']:['runDeleted']}},
   '({hooks:{'+(extra?'runSettled(){},':'')+'async "runDeleted"(input,ctx){'+body+'}}})');
 const record=`
@@ -19,7 +19,7 @@ const record=`
 `;
 it('delivers globally to enabled instances with private data and read-only state, independently of preset selection and thread',async()=>{
   const {plugins,runtime,open,requests,events,services}=await setup();
-  await expect(plugins.install(await pack({id:quest,name:quest,specVersion:'0.3',version:'1.0.0',
+  await expect(plugins.install(await pack({id:quest,name:quest,specVersion:'0.4',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runDeleted']}},'({hooks:{runSettled(){}}})'))).rejects.toThrow();
   await installAndEnable(plugins,await bundle(quest,record));
   await installAndEnable(plugins,await bundle(peer,'throw Error("private")',true));
@@ -132,7 +132,7 @@ it('prevents late completion writes from reviving deleted run data or a conditio
       return model.request(req);
     }};
   };
-  await installAndEnable(plugins,await pack({id:quest,name:quest,specVersion:'0.3',version:'1.0.0',
+  await installAndEnable(plugins,await pack({id:quest,name:quest,specVersion:'0.4',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted','runDeleted']}},
     `({hooks:{
       async 'runCompleted'(input,ctx){

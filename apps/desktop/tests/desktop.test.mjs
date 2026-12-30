@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { desktopDataRoot, webOrigin, managementPage, sidebarMaterial, stagePage } from '../src/config.ts';
+import { desktopDataRoot, restoreRoute, webOrigin, managementPage, sidebarMaterial, stagePage } from '../src/config.ts';
 import {stageOrigin} from '@sillyrealms/contracts/native';
 import {windowsVault} from '../src/credentials.ts';
 import {remoteVault} from '@sillyrealms/server';
@@ -59,4 +59,13 @@ test('credential bridge preserves missing, update, failure and delete outcomes',
   assert.equal(await bridge.store.get(ref), 'another');
   await bridge.store.delete(ref);
   assert.equal(await bridge.store.has(ref), false);
+});
+
+test('restores only valid plugin routes with complete IDs and known pages',()=>{
+  for (const suffix of ['', '/demo/memory', '/demo/memory/home', '/demo/memory/settings']) {
+    const hash='#/plugins'+suffix;
+    assert.equal(restoreRoute(hash+'?discard=true'),hash);
+  }
+  for (const suffix of ['/demo', '/demo/memory/extra', '/demo/memory/home/more', '/demo/../home', '/demo/%2F/home'])
+    assert.equal(restoreRoute('#/plugins'+suffix),'');
 });

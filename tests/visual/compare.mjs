@@ -87,7 +87,7 @@ async function compare(origin,name,profile){
    if(key==='plugins'){
      if(!old){
        const {data}=await (await page.request.get(origin+'/api/v1/plugins')).json();
-       const plugin=data.items.find(item=>item.enabled&&!item.error&&item.manifest?.settings);
+       const plugin=data.items.find(item=>item.enabled&&!item.error&&item.manifest?.pages?.settings);
        if(!plugin)throw Error('Install the reference settings plugin before comparing pages');
        await click('[data-plugin-list] a[href="#/plugins/'+plugin.id+'"]');
      }else if(mobile)await click('[data-plugin-list] a');

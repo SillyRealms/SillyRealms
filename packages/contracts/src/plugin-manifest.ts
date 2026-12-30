@@ -32,6 +32,8 @@ export function createPluginManifestSchema(validatePath?:(value:string)=>string)
       try{return validatePath(value)===value;}catch{return false;}
     });
   const component=path.regex(/^components\/.*\.tsx$/);
+  const pages=z.strictObject({home:component.optional(),settings:component.optional()})
+    .refine(value=>!!(value.home||value.settings),'EMPTY_PLUGIN_PAGES').meta({minProperties:1});
   const runtime=z.strictObject({
     entry:z.literal('quickjs'),path:path.regex(/^runtime\/.*\.js$/),
     hooks:z.array(z.enum(hookNames)).nonempty().refine(unique).meta({uniqueItems:true}).optional(),
@@ -54,13 +56,15 @@ export function createPluginManifestSchema(validatePath?:(value:string)=>string)
     specVersion:z.literal(pluginSpec),name:text,description:z.string().optional(),author:text.optional(),
     license:text.optional(),icon:path.optional(),minHostVersion:version.optional(),homepage:z.url().optional(),
     locales:z.partialRecord(z.enum(['zh-CN','en','ja']),path).optional(),
-    ui:ui.optional(),settings:component.optional(),runtime:runtime.optional(),
+    ui:ui.optional(),pages:pages.optional(),pinned:z.boolean().optional(),runtime:runtime.optional(),
     agents:z.array(agent).nonempty().refine(rows=>unique(rows.map(a=>a.id))).optional(),
-  });
+  }).refine(value=>!value.pinned||!!value.pages,{path:['pinned'],message:'PLUGIN_PAGES_REQUIRED'})
+    .meta({if:{required:['pinned'],properties:{pinned:{const:true}}},then:{required:['pages']}});
 }
 
 export const pluginManifestSchema=createPluginManifestSchema();
 export type PluginManifest=z.output<typeof pluginManifestSchema>;
+export type PluginPages=NonNullable<PluginManifest['pages']>;
 export type ToolDeclaration=z.output<typeof tool>;
 export function pluginManifestJsonSchema(){
   return z.toJSONSchema(pluginManifestSchema,{io:'input',target:'draft-2020-12'});

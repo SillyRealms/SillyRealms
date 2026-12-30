@@ -5,6 +5,7 @@ import {management,type Access} from '../access.js';
 import {pluginPath as path,dataOps,settingsRunOps,type Bindings} from '../binding.js';
 import {id,json,upload,dataKey,dataPage,dataQuery} from '../request.js';
 import {events,requestFlow,type Track} from '../stream.js';
+import {fileResponse} from '../../infra/files/response.js';
 import {ok} from '../response.js';
 import type {Threads} from '../../platform/threads/index.js';
 const target=z.strictObject({sessionId:z.string().min(1),threadId:z.string().min(1).default('main')});
@@ -12,7 +13,7 @@ const getData=target.extend({...dataKey.shape,runId:z.string().min(1)});
 const queryData=target.extend(dataPage.shape);
 const key=(c:Context)=>id(c,'publisher')+'/'+id(c,'name');
 export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pick<ReturnType<typeof createPlugins>,
-  'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'list'|'data'|'enabled'|'retry'|'setting'>,track:Track,threads:Pick<Threads,'queryRunData'|'runData'>){
+  'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'list'|'data'|'enabled'|'retry'|'page'|'navigation'|'pin'|'icon'|'pages'>,track:Track,threads:Pick<Threads,'queryRunData'|'runData'>){
   api.get('/plugins',()=>ok({items:plugins.list()}));
   api.get('/plugins/updates',c=>events(c.req.raw.signal,send=>plugins.observe(info=>send('updates',info))));
   async function inspect(c:Context,target?:string){
@@ -46,10 +47,29 @@ export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pi
     await plugins.uninstall(key(c),input.installationRevision,input.deleteData);
     return ok({});
   });
-  api.get(path+'/setting',c=>{
+  api.get('/plugins/navigation',c=>{
+    management(c);
+    return ok(plugins.navigation());
+  });
+  api.get(path+'/icon',c=>{
+    management(c);
+    const file=plugins.icon(key(c),z.uuid().parse(c.req.query('revision')));
+    return fileResponse(c.req.raw,file.path,undefined,file.verify);
+  });
+  api.patch(path+'/pinned',async c=>{
+    management(c);
+    const input=z.strictObject({installationRevision:z.uuid(),pinned:z.boolean()}).parse(await json(c,4096));
+    await plugins.pin(key(c),input.installationRevision,input.pinned);
+    return ok({});
+  });
+  api.get(path+'/pages',c=>{
+    management(c);
+    return ok({item:plugins.pages(key(c))});
+  });
+  api.get(path+'/pages/:page',c=>{
     management(c);
     const plugin=key(c);
-    return ok({...plugins.setting(plugin),...bindings.settings(plugin)});
+    return ok({...plugins.page(plugin,z.enum(['home','settings']).parse(id(c,'page'))),...bindings.settings(plugin)});
   });
   for(const op of settingsRunOps)api.post(path+'/run-data/'+op,async c=>{
     const plugin=key(c);

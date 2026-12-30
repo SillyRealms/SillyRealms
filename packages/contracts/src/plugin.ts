@@ -1,7 +1,8 @@
 import {z} from 'zod';
 import type {Json} from './stage.js';
 export {hookNames,stepHookNames,type HookName} from './hooks.js';
-export const pluginSpec='0.3';
+export const pluginSpec='0.4';
+export type PluginPage=keyof import('./plugin-manifest.js').PluginPages;
 export type PluginSource='github'|'local';
 export type PluginTranslations=Partial<Record<'zh-CN'|'en'|'ja',{
   name?:string|undefined;
@@ -39,7 +40,7 @@ export function isUsedTool(v:unknown):v is UsedTool{
 }
 export function providerKey(ref:ProviderRef){return JSON.stringify([ref.providerType,ref.providerId]);}
 export function sameProvider(a:ProviderRef,b:ProviderRef){return a.providerType===b.providerType&&a.providerId===b.providerId;}
-export type {PluginManifest,ToolDeclaration} from './plugin-manifest.js';
+export type {PluginManifest,PluginPages,ToolDeclaration} from './plugin-manifest.js';
 export type Group={scope:string;scopeId:string};
 export type Address=Group & {key:string};
 export type Match={id:string;version:number};

@@ -10,7 +10,18 @@ function load():{id?:string;style?:string}{
 }
 export const selection=load();
 export const selectedStyle=()=>selection.style||'default';
-export function subscribeSelection(cb:()=>void){listeners.add(cb);return ()=>{listeners.delete(cb);};}
+export function subscribeSelection(cb:()=>void){
+  function receive(event:StorageEvent){
+    if(event.key!==storage)return;
+    delete selection.id;
+    delete selection.style;
+    Object.assign(selection,load());
+    cb();
+  }
+  window.addEventListener('storage',receive);
+  listeners.add(cb);
+  return ()=>{listeners.delete(cb);window.removeEventListener('storage',receive);};
+}
 export function updateSelection(patch:Partial<typeof selection>){
   Object.assign(selection,patch);
   localStorage.setItem(storage,JSON.stringify(selection));

@@ -27,7 +27,8 @@ export const modules = [
   ]),
   {path:'apps/desktop/tests',name:'desktop-tests',imports:{main:['index'],desktop:['config','credentials','speech'],contracts:['native']}},
   ...Object.keys(controls).map(name=>({path:web+'host/'+name,name,imports:product})),
-  ...Object.keys(pages).map(name=>({path:web+'host/'+name,name,imports:{...product,...controls,stage:['index']}})),
+  ...Object.keys(pages).map(name=>({path:web+'host/'+name,name,imports:{...product,...controls,stage:['index'],...name==='pages/plugins'&&{'plugin-pages':['index']}}})),
+  {path:web+'host/plugin-pages',imports:{...product,...controls,stage:['index']}},
   {path:'distribution',name:'distribution',imports:{},testImports:{tests:['fixtures/browser','fixtures/model-credentials','fixtures/plugins/index']}},
   {path:'packages/sr-sdk/src',name:'sdk',imports:{contracts:['type:world','type:frame','type:stage','type:session','type:agent-ui','plugin','session-events','type:stream','type:media','type:assets']}},
   {path:'apps/web/vite.config.ts',imports:{}},
@@ -36,7 +37,7 @@ export const modules = [
   {path:web+'host/transport',imports:{contracts:['frame','native']}},
   {path:web+'host/client',imports:{...webTypes,contracts:[...webTypes.contracts,'type:trace','type:plugin','type:assets'],transport:['http','sse']}},
   {path:web+'host/stage',imports:{...product,...controls,contracts:[...webTypes.contracts,'type:trace','type:observation'],transport:['channel','http'],client:[...product.client,'session','agent','sdk','trace']}},
-  {path:web+'host/shell',imports:{...product,...pages,...controls,transport:['http']}},
+  {path:web+'host/shell',imports:{...product,...pages,...controls,'plugin-pages':['index'],transport:['http']}},
   {path:server+'infra/bootstrap-assets',name:'infra/bootstrap-assets',imports:{}},
   {path:server+'platform/app-update',imports:{contracts:['app-update']}},
   {path:server+'api',imports:{'app-update':['type:index'],assets:['type:index'],contracts:['assets','stage','plugin','type:session-events','type:deployment','type:http','type:observation'],trace:['type:index'],threads:['type:index'],'session-runtime':['type:index'],
@@ -101,7 +102,7 @@ export const ignored = ['node_modules','dist','coverage','.git','.pnpm-store','.
 
 export const tables = {
   [server+'platform/trace']:['trace_executions','trace_nodes','trace_payloads','trace_payload_chunks'],
-  [server+'platform/plugins']:['plugins','plugin_data'],
+  [server+'platform/plugins']:['plugins','plugin_data','plugin_pins'],
   [server+'world/store']:['worlds','world_sessions','tags','world_tags'],
   [server+'platform/sessions']:['sessions'],
   [server+'platform/models']:['api_model_configs'],

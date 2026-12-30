@@ -66,8 +66,8 @@ export async function runPlugin(args){
   try{
     if(command==='inspect'){
       const {manifest,skills}=await inspectPlugin(root,signal);
-      const {id,version,name,specVersion,minHostVersion,runtime,settings,agents,ui}=manifest;
-      console.log(json({id,version,name,specVersion,minHostVersion,runtime,settings,agents,ui,skills}).trimEnd());
+      const {id,version,name,specVersion,minHostVersion,runtime,pages,pinned,agents,ui}=manifest;
+      console.log(json({id,version,name,specVersion,minHostVersion,runtime,pages,pinned,agents,ui,skills}).trimEnd());
       return;
     }
     const measure=createMeter();

@@ -15,9 +15,10 @@ function checkTarget<T extends {sessionId:string}>(result:T,id:string){
 }
 export const readView=(data:unknown,id:string)=>checkTarget(sessionDetail.parse(data),id);
 export const readInfo=(data:unknown,id:string)=>checkTarget(sessionInfo.parse(data),id);
-export const protocol=13;
+export const protocol=14;
 export type Locale='zh-CN'|'en'|'ja';
-export type Theme={id:string;mode:string;colors:Record<string,string>;frame:string;host:string;reading?:string};
+const theme=z.object({id:z.string(),mode:z.string(),colors:z.record(z.string(),z.string()),frame:z.string(),host:z.string(),reading:z.string().optional()});
+export type Theme=z.infer<typeof theme>;
 export type SourceFile=ComponentSource & ProviderRef & {flat?:boolean;scope:string};
 export type Draft={text:string;revision:number};
 export type Recovery={id:string;text:string};
@@ -43,9 +44,11 @@ const feedback=z.discriminatedUnion('type',[
 ]);
 export type UIControl=z.infer<typeof control>;
 export type Feedback=z.infer<typeof feedback>;
-export type Boot=Surface&({kind:'session';layouts:SidebarLayout[];storyAfterSelection?:string;storyRunAsideSelection?:string;draft:Draft;recoveries?:Recovery[];history:RunPage;stage:StageUpdate}
-  |{kind:'settings';entry:string;files:SourceFile[];catalog?:never}
-  |{kind:'introduction';world:WorldPresentation;entry:string;files:SourceFile[];catalog:readonly {id:string;path:string}[]});
+export type FrameKind=Boot['kind'];
+export type FrameLayout=Boot['layout'];
+export type Boot=Surface&({kind:'session';layout:'fill';layouts:SidebarLayout[];storyAfterSelection?:string;storyRunAsideSelection?:string;draft:Draft;recoveries?:Recovery[];history:RunPage;stage:StageUpdate}
+  |{kind:'plugin';layout:'fill'|'autoHeight';entry:string;files:SourceFile[];catalog?:never}
+  |{kind:'world';layout:'autoHeight';world:WorldPresentation;entry:string;files:SourceFile[];catalog:readonly {id:string;path:string}[]});
 export type Identity={scope:string}&(ProviderRef|{providerType:'platform';providerId:''});
 export type Controls<S>={signal?:S;progress?:(event:string,value:unknown)=>void};
 export type Invoke<S>=<T>(scope:string,method:Method,input:unknown,controls?:Controls<S>)=>Promise<T>;
@@ -89,12 +92,18 @@ export const outgoing=z.discriminatedUnion('type',[
   z.strictObject({type:z.literal('draft'),text:z.string(),revision:z.int().nonnegative()}),
   ...feedback.options,
   z.strictObject({type:z.literal('connected')}),
+  z.strictObject({type:z.literal('component.error'),phase:z.enum(['compile','render']),detail:z.string().max(4096)}),
   z.strictObject({type:z.literal('content.height'),height:z.number().nonnegative()}),
   z.strictObject({type:z.literal('stage.escape')}),
   z.strictObject({type:z.literal('composer.anchor'),rect:z.strictObject({
     x:z.number().nonnegative(),y:z.number().nonnegative(),width:z.number().nonnegative(),height:z.number().nonnegative()
   }).nullable()}),
   z.strictObject({type:z.literal('frame-leaving')}),
+]);
+const bootLayout=z.discriminatedUnion('kind',[
+  z.object({kind:z.literal('session'),layout:z.literal('fill')}),
+  z.object({kind:z.literal('world'),layout:z.literal('autoHeight')}),
+  z.object({kind:z.literal('plugin'),layout:z.enum(['fill','autoHeight'])}),
 ]);
 export const incoming=z.discriminatedUnion('type',[
   ...control.options,
@@ -103,7 +112,8 @@ export const incoming=z.discriminatedUnion('type',[
   z.strictObject({type:z.literal('progress'),id,event:id,data:z.unknown()}),
   eventEnvelope.extend({type:z.literal('notification')}),
   z.strictObject({type:z.literal('stage'),data:z.strictObject({view})}),
-  z.strictObject({type:z.literal('init'),data:z.unknown()}),
+  z.strictObject({type:z.literal('init'),data:z.unknown().refine(value=>bootLayout.safeParse(value).success)}),
+  z.strictObject({type:z.literal('surface'),locale:z.enum(['zh-CN','en','ja']),theme:theme.optional()}),
   z.strictObject({type:z.literal('disconnected')}),
 ]);
 export type FrameRequest=z.infer<typeof outgoing>;

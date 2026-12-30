@@ -14,6 +14,15 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class RuntimeRecoveryTest {
+    @Test fun restoresOnlyValidPluginPagePaths() {
+        for (suffix in listOf("", "/demo/memory", "/demo/memory/home", "/demo/memory/settings")) {
+            val hash = "/plugins$suffix"
+            assertEquals(hash, restoreRoute("$hash?discard=true"))
+        }
+        for (suffix in listOf("/demo", "/demo/memory/extra", "/demo/memory/home/more", "/demo/../home", "/demo/%2F/home"))
+            assertEquals("", restoreRoute("/plugins$suffix"))
+    }
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private lateinit var activity: MainActivity

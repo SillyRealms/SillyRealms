@@ -52,7 +52,7 @@ it('uninstalls without sweeping sessions, retains sparse preferences on read and
   expect(await get(call)).toBeUndefined();
   expect(await call(session)).toEqual(before);
   await expect(call(path+'/data/get','POST',key,headers)).rejects.toThrow();
-  await expect(call(path+'/setting')).rejects.toThrow('PLUGIN_NOT_FOUND');
+  await expect(call(path+'/pages/settings')).rejects.toThrow('PLUGIN_NOT_FOUND');
   const prepared=await call(session+'/ui');
   expect(prepared.ui.some((item:{providerId:string})=>item.providerId===id)).toBe(false);
   expect(prepared).not.toHaveProperty('runtimeConfig');
@@ -147,7 +147,7 @@ it('removes GitHub update eligibility and warns before a local package can read 
   const streamReader=stream(await next.request('/plugins/updates'));
   expect(await streamReader.until('updates')).toMatchObject({count:1});
   await remove(next.call,(await get(next.call,state.id)).installationRevision,false,state.id);
-  expect(await streamReader.until('updates')).toEqual({id:state.id,count:0});
+  expect(await streamReader.until('updates')).toEqual({id:state.id,count:0,reason:'catalog'});
   await streamReader.cancel();
   await next.server.close();
   requests.length=0;
@@ -174,7 +174,7 @@ it('cancels an in-flight check without allowing stale data or notifications to r
   const next=await service(undefined,undefined,undefined,options);
   await expect.poll(()=>started).toBe(true);
   const updates=stream(await next.request('/plugins/updates'));
-  expect(await updates.until('updates')).toEqual({count:0});
+  expect(await updates.until('updates')).toEqual({count:0,reason:'snapshot'});
   await remove(next.call,(await get(next.call,state.id)).installationRevision,false,state.id);
   expect(aborted).toBe(true);
   await installZip(next.call,await pack({...manifest,id:state.id}));

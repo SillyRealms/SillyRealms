@@ -114,6 +114,10 @@
     "type",
     "updated_at"
   ],
+  "plugin_pins": [
+    "plugin_id",
+    "position"
+  ],
   "plugin_data": [
     "created_at",
     "id",

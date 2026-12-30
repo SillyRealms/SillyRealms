@@ -31,7 +31,7 @@ class SkillRuntimeTest {
                 zip.write(text.toByteArray())
                 zip.closeEntry()
             }
-            add("manifest.json", """{"specVersion":"0.1","id":"test/skill","version":"1.0.0","name":"Menu"}""")
+            add("manifest.json", """{"specVersion":"0.4","id":"test/skill","version":"1.0.0","name":"Menu"}""")
             add("skills/menu/SKILL.md", "---\ndescription: Calculate a quote.\n---\nUse scripts/quote.js")
             add("skills/menu/scripts/quote.js", "({run:({count})=>count*4})")
         }

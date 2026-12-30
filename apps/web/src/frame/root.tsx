@@ -11,7 +11,7 @@ import {installTooltips} from '../ui/index.js';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {RuntimeContext,OwnerContext,useLive} from '@sillyrealms/sdk/runtime';
-import type {Boot,FrameReply,StageUpdate,SidebarLayout} from '@sillyrealms/contracts/frame';
+import type {Boot,Theme,FrameReply,StageUpdate,SidebarLayout} from '@sillyrealms/contracts/frame';
 import {controls} from './controls.js';
 import {connect} from './channel.js';
 import {state,type State} from './state.js';
@@ -43,18 +43,33 @@ async function render(stage:StageUpdate,store:State){
     </OwnerContext.Provider></RuntimeContext.Provider>);
   });
 }
+let currentTheme:Theme|undefined;
+const style=document.createElement('style');
+document.head.append(style);
+function applyTheme(theme?:Theme){
+  const el=document.documentElement;
+  if(currentTheme){
+    el.classList.remove('theme-'+currentTheme.mode);
+    for(const key of Object.keys(currentTheme.colors))el.style.removeProperty('--'+key);
+  }
+  currentTheme=theme;
+  style.textContent=theme?theme.frame+'\n'+(theme.reading??''):'';
+  el.style.colorScheme=theme?.mode??'';
+  if(!theme){delete el.dataset.theme;delete el.dataset.themeId;return;}
+  el.dataset.theme=theme.mode;
+  el.dataset.themeId=theme.id;
+  el.classList.add('theme-'+theme.mode);
+  for(const [key,value] of Object.entries(theme.colors))el.style.setProperty('--'+key,value);
+}
+function componentError(phase:'compile'|'render',error:unknown){
+  const detail=error instanceof Error?error.message:typeof error==='string'?error:'COMPONENT_ERROR';
+  channel.send({type:'component.error',phase,detail:detail.slice(0,4096)});
+}
 async function start(boot:Boot){
   await applyLocale(boot.locale);
   document.documentElement.dataset.surface=boot.kind;
-  if(boot.theme){
-    const style=document.createElement('style');style.textContent=boot.theme.frame;document.head.append(style);
-    document.documentElement.style.colorScheme=boot.theme.mode;
-    document.documentElement.dataset.theme=boot.theme.mode;
-    document.documentElement.dataset.themeId=boot.theme.id;
-    document.documentElement.classList.add('theme-'+boot.theme.mode);
-    for(const [k,v] of Object.entries(boot.theme.colors))document.documentElement.style.setProperty('--'+k,v);
-    if(boot.theme.reading){const reader=document.createElement('style');reader.textContent=boot.theme.reading;document.head.append(reader);}
-  }
+  document.documentElement.dataset.layout=boot.layout;
+  applyTheme(boot.theme);
   const store=app=state(boot,channel);
   if(boot.kind==='session'){
     window.addEventListener('keydown',event=>{
@@ -66,25 +81,39 @@ async function start(boot:Boot){
     storyRunAsideSelection=boot.storyRunAsideSelection??'';
     await render(boot.stage,store);
   }else {
-    const content=document.getElementById('root')!;
-    const size=new ResizeObserver(()=>channel.send({type:'content.height',height:content.getBoundingClientRect().height}));
-    size.observe(content);
-    life.signal.addEventListener('abort',()=>size.disconnect(),{once:true});
-    const find=await load.batch(boot.files,()=>boot.catalog??boot.files);
-    const loaded=find(boot.files[0]!,boot.entry);
-    if(!loaded)throw Error('COMPONENT_NOT_FOUND');
-    root.render(<RuntimeContext.Provider value={store.runtime}><Boundary fallback={<p>组件渲染失败</p>}>
-      <Bound loaded={loaded}/></Boundary></RuntimeContext.Provider>);
+    if(boot.layout==='autoHeight'){
+      const content=document.getElementById('root')!;
+      const size=new ResizeObserver(()=>channel.send({type:'content.height',height:content.getBoundingClientRect().height}));
+      size.observe(content);
+      life.signal.addEventListener('abort',()=>size.disconnect(),{once:true});
+    }
+    const source=boot.files.find(file=>file.id===boot.entry);
+    if(!source)throw Error('COMPONENT_NOT_FOUND');
+    const loaded=await load.load(source,boot.catalog??boot.files,life.signal).finally(load.clear);
+    life.signal.throwIfAborted();
+    flushSync(()=>root.render(<RuntimeContext.Provider value={store.runtime}>
+      <Boundary failed={error=>componentError('render',error)}><Bound loaded={loaded}/></Boundary>
+    </RuntimeContext.Provider>));
   }
   channel.send({type:'connected'});
 }
 async function receive(msg:FrameReply){
   if(msg.type==='init'){
-    if(!starting)starting=start(msg.data as Boot).catch(e=>{console.error(e);root.render(<p role="alert">无法加载组件</p>);});
+    const boot=msg.data as Boot;
+    starting??=start(boot).catch(error=>{
+      if(boot.kind!=='session')componentError('compile',error);
+      else {console.error(error);root.render(<p role="alert">无法加载组件</p>);}
+    });
     return;
   }
   await starting;
   if(!app||life.signal.aborted)return;
+  if(msg.type==='surface'){
+    await applyLocale(msg.locale);
+    if(life.signal.aborted)return;
+    applyTheme(msg.theme);
+    app.setLocale(msg.locale);
+  }
   if(msg.type==='ui.locate'||msg.type==='ui.retry'||msg.type==='ui.story.restore')controls.receive(msg);
   if(msg.type==='notification')app.notify({provider:msg.provider,event:msg.event,data:msg.data});
   if(msg.type==='disconnected'){

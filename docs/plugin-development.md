@@ -2,7 +2,7 @@
 
 先写 `manifest.json`，再绑定声明的处理函数。SDK 从清单推导变量名、工具参数、Hook 输入和可用的上下文接口。只提供 UI、预设或技能的包可以直接做静态检查和构建。完整字段与生命周期见[插件安装与调用](runtime/plugins.md)。
 
-组件和设置页采用[前端 SDK 0.4.0](authoring.md#前端-sdk-040) 和 Frame 13。设置页通过 [RunAPI 指定存档](runtime/plugins.md)读取本插件的轮次数据。插件清单协议仍为 0.3。
+组件和插件页面采用[前端 SDK 0.4.0](authoring.md#前端-sdk-040) 和 Frame 14。主页与设置页通过 [RunAPI 指定存档](runtime/plugins.md)读取本插件的轮次数据。插件清单协议为 0.4，见[页面与固定](runtime/plugins.md#页面与固定)。
 
 ## 准备开发环境
 
@@ -22,7 +22,7 @@ pnpm sr plugin --help
 
 ```json
 {
-  "specVersion": "0.3",
+  "specVersion": "0.4",
   "id": "demo/weather",
   "name": "天气",
   "version": "1.0.0",
@@ -117,7 +117,7 @@ pnpm sr plugin build ../weather
 | `build` | 通过与 `validate` 相同的检查后，写入 `dist/demo--weather-1.0.0.zip` 并打印路径。失败时返回非零状态，原有 ZIP 保持不变 |
 
 - 入口优先取清单指定位置的同名 `.ts`，否则取 `.js`。模块使用默认导出，可引用 `runtime/` 内的相对 JS、TS 文件和 `@sillyrealms/plugin-sdk`。构建使用平台固定编译选项，隔离工作目录内重新生成绑定，忽略上次生成的类型、作者构建钩子和项目依赖。模块打包为一份独立 JS 表达式。纯 JS 对象表达式保留原文。
-- ZIP 包含清单、编译后的入口、声明的预设和语言文件、图标、设置页和组件依赖、技能、素材及标准许可文件。检查通过后仍应核对发行内容和第三方许可。避免把私有文件放进 `assets/` 或 `skills/` 等随包目录。输入拒绝符号链接。
+- ZIP 包含清单、编译后的入口、声明的预设和语言文件、图标、两种页面和组件依赖、技能、素材及标准许可文件。检查通过后仍应核对发行内容和第三方许可。避免把私有文件放进 `assets/` 或 `skills/` 等随包目录。输入拒绝符号链接。
 - `types` 和 `inspect` 允许查看要求更新宿主的清单。安装前检查会拒绝不满足的最低版本。宿主安装仍需先静态预检、用户确认，再在 QuickJS 中检查实际导出。CLI 通过校验不会在本机安装、启用、调用处理函数或授予任何额外权限。
 - 本地验证可直接上传构建后的 ZIP。安装后启用插件，并将它加入用于测试的预设。若通过 GitHub 发布，按[公开仓库与版本](runtime/plugins.md#公开仓库与版本)将包内运行文件放在发行提交的对应位置，特别是 `runtime/main.js`。构建不会回写源码目录，宿主读取标签指向的提交快照，单独上传附件无法提供入口。
 
@@ -125,6 +125,6 @@ pnpm sr plugin build ../weather
 
 参数错误会标出源文件、行列和相关清单字段。若收到 `PLUGIN_DECLARATION_MISMATCH`，按导出名和清单路径核对遗漏、重复、未声明或无效的绑定。各处理函数可以异步，注册必须在同步的 setup 内完成。校验通过仅说明包可加载，实际效果仍要在独立测试环境验证。
 
-旧协议包会收到 `PLUGIN_SPEC_UNSUPPORTED`。从 0.2 升级时，将清单协议改为 `0.3`，按 [13 个 Hook 对照表](runtime/plugins.md#hook-名称和触发资格)同步改订阅与实现，更新插件自身版本并重新生成、检查和打包。保留前端会话事件和已有观测记录的原名。需要回退时使用对应宿主和当时的插件发行包。升级和回退都不会替作者重写业务数据。
+旧协议包会收到 `PLUGIN_SPEC_UNSUPPORTED`。升级到 `0.4` 时将顶层 settings 改为 `pages.settings`。无页面包省略 pages，不能声明 pinned 为 true。若从 0.2 升级，还须按 [13 个 Hook 对照表](runtime/plugins.md#hook-名称和触发资格)同步改订阅与实现，更新插件自身版本并重新生成、检查和打包。保留前端会话事件和已有观测记录的原名。需要回退时使用对应宿主和当时的插件发行包。升级和回退都不会替作者重写业务数据。
 
 会话插件通过 [ctx.world 和 ctx.state](runtime/plugins.md#世界定义与状态) 访问世界定义和实际值。组件对应 [useSRWorld 和 useSRState](runtime/stage.md)。

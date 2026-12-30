@@ -78,7 +78,7 @@ it('restores the plugin and its files before unregistering if clearing private d
   db.exec(schema);
   const id='demo/rollback',version='1.2.3',addr={scope:'settings',scopeId:'',key:'keep'};
   const file=join(dir.root,'plugins',id,version);
-  const source=JSON.stringify({id,name:'Demo',version,specVersion:pluginSpec,settings:'components/Settings.tsx'});
+  const source=JSON.stringify({id,name:'Demo',version,specVersion:pluginSpec,pages:{settings:'components/Settings.tsx'}});
   let changes=0;
   const app=createPlugins(db,dir.root,{inUse:()=>false,inspect:async()=>{},prepareAttachment:()=>undefined,installPreset:()=>{}},
     {changed:()=>{changes++;}});
@@ -90,6 +90,7 @@ it('restores the plugin and its files before unregistering if clearing private d
   await app.start();
   const current=app.list()[0]!;
   expect(current.error).toBeNull();
+  await app.pin(id,current.installationRevision,true);
   const data=app.data(id);
   await data.set({...addr,value:42});
   db.exec("CREATE TEMP TRIGGER fail_delete BEFORE DELETE ON plugin_data BEGIN SELECT RAISE(ABORT,'DENIED'); END");
@@ -99,10 +100,12 @@ it('restores the plugin and its files before unregistering if clearing private d
   expect(await data.get(addr)).toMatchObject({value:42});
   expect(installed(db).list()).toHaveLength(1);
   expect(app.list()).toEqual([current]);
+  expect(app.navigation().pinnedPlugins).toEqual([id]);
   expect(changes).toBe(0);
   db.exec('DROP TRIGGER fail_delete');
   await app.uninstall(id,current.installationRevision!,true);
   expect(installed(db).list()).toEqual([]);
+  expect(app.navigation().pinnedPlugins).toEqual([]);
   expect(hasPrivateData(db,id)).toBe(false);
   expect(await privateData(db,id).get(addr)).toBeNull();
   expect(()=>data.get(addr)).toThrow('PLUGIN_NOT_FOUND');
@@ -120,7 +123,7 @@ it('isolates mismatched legacy GitHub metadata without executing, migrating or l
   const app=createPlugins(db,dir.root,{inUse:()=>false,inspect:async()=>{inspections++;},prepareAttachment:()=>undefined,installPreset:()=>{}});
   onTestFinished(async()=>{await app.close();db.close();await dir.dispose();});
   await mkdir(join(file,'components'),{recursive:true});
-  await writeFile(join(file,'manifest.json'),JSON.stringify({id,version,name:'Memory',specVersion:pluginSpec,settings:'components/Settings.tsx'}));
+  await writeFile(join(file,'manifest.json'),JSON.stringify({id,version,name:'Memory',specVersion:pluginSpec,pages:{settings:'components/Settings.tsx'}}));
   await writeFile(join(file,'components','Settings.tsx'),'export default ()=>null;');
   await app.start();
   app.ready();

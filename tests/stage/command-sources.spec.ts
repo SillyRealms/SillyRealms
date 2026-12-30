@@ -4,7 +4,7 @@ import {browser,shippedGithub} from '../fixtures/browser.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 function plugin(id:string,name:string,title:string,description:string){
-  return pack({specVersion:'0.3',id,name,version:'1.0.0',ui:{
+  return pack({specVersion:'0.4',id,name,version:'1.0.0',ui:{
     components:[{id:'Entry',path:'components/Entry.tsx'}],
     slots:[{id:'command',name:title,slot:'header',component:'Entry'}],
   }},'',{'components/Entry.tsx':`import {useState} from 'react'

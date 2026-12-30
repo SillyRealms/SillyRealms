@@ -3,7 +3,10 @@ import {useContext,useMemo,useSyncExternalStore} from 'react';
 import {RevealContext,useOwner,useRuntime} from './runtime.js';
 import type {SRUI} from './types.js';
 
-export const useSRLocale=()=>useRuntime().locale;
+export function useSRLocale(){
+  const runtime=useRuntime();
+  return useSyncExternalStore(runtime.uiWatch,()=>runtime.locale);
+}
 export function useSRUI():SRUI{
   const owner=useOwner();
   const reveal=useContext(RevealContext);

@@ -82,7 +82,7 @@ it('rejects old package versions before reporting obsolete declaration fields',(
 });
 
 it('enforces the protocol type, SemVer identifiers, host boundaries and precedence without rounding',()=>{
-  const valid={...base,settings:'components/Settings.tsx'};
+  const valid={...base,pages:{settings:'components/Settings.tsx'}};
   for(const specVersion of [8,'8',0.2,'0.1',null])expect(()=>parseManifest({...valid,specVersion})).toThrow();
   for(const value of ['v1.2.0','1.0','01.0.0','1.0.0-01','1.0.0-alpha.01+build','1.0.0+.','1.0.0-x..y','1.0.0-β']){
     expect(()=>parseManifest({...valid,version:value})).toThrow();
@@ -111,4 +111,21 @@ it('requires nonempty independent runtime capabilities and validates every packa
   for(const invalid of [{agent},{agent,agents:[agent]},{agents:[]},{agents:[agent,agent]},
     ...[{visibility:'public'},{id:'x#story'},{install:1},{path:'../a.json'},{path:'agents/../../a.json'}].map(x=>({agents:[{...agent,...x}]}))])
     expect(()=>parseManifest({...base,runtime,...invalid})).toThrow();
+});
+
+it('accepts four page combinations and only TSX under components, including subdirectories',()=>{
+  const home='components/pages/Home.tsx',settings='components/Setting.tsx';
+  expect(parseManifest({...base,ui,pinned:false}).pages).toBeUndefined();
+  for(const pages of [{home},{settings},{home,settings}]){
+    expect(parseManifest({...base,pages,pinned:true})).toMatchObject({pages,pinned:true});
+  }
+  for(const fields of [{specVersion:'0.3',settings},{settings},{pages:{}},{pages:{extra:home}},{pages:{home:[home]}},
+    {pinned:true},{pinned:'false',pages:{home}},...['pages/Home.tsx','components/../Home.tsx','components//Home.tsx',
+      'components/Home.html','components/Home.jsx','components/Home.tsx?x'].map(home=>({pages:{home}}))]){
+    expect(()=>parseManifest({...base,ui,...fields})).toThrow();
+  }
+  expect(pluginManifestJsonSchema()).toMatchObject({
+    properties:{pages:{additionalProperties:false,minProperties:1},pinned:{type:'boolean'}},
+    if:{required:['pinned'],properties:{pinned:{const:true}}},then:{required:['pages']},
+  });
 });

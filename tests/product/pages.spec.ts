@@ -149,7 +149,7 @@ it('enters the imported and built-in worlds, edits settings without a session an
   const {page,webOrigin,frame,requests,call,model,errors}=await browser([],dist);
   await call('/worlds/import','POST',await bundle('inn'));
   expect((await call('/plugins')).items).toMatchObject(await shippedGithub());
-  const settings={id:'demo/settings',name:'设置示例',version:'1.0.0',specVersion:'0.3',settings:manifest.settings};
+  const settings={id:'demo/settings',name:'设置示例',version:'1.0.0',specVersion:'0.4',pages:manifest.pages};
   await installZip(call,await pack(settings,'',{'components/Setting.tsx':'export default ()=> <button>配置示例</button>;'}));
   await page.goto(webOrigin);
   await page.getByText('教妹妹开车',{exact:true}).click();
@@ -209,7 +209,7 @@ it('enters the imported and built-in worlds, edits settings without a session an
 it('updates preset dependencies from a five-tool catalog and resets a renamed standard definition',async()=>{
   const {page,call,webOrigin,errors}=await browser([],dist);
   for(const [name,names] of [['p1',['t1','t2']],['p2',['t3']],['p3',['t4','t5']]] as const){
-    const meta={id:'demo/'+name,specVersion:"0.3",name,version:'1.0.0',runtime:{
+    const meta={id:'demo/'+name,specVersion:"0.4",name,version:'1.0.0',runtime:{
       entry:'quickjs',path:manifest.runtime.path,tools:names.map(name=>({name,title:name,description:'demo'}))}};
     const code='({tools:{'+names.map(n=>n+':()=>({text:"OK"})').join(',')+'}})';
     await installZip(call,await pack(meta,code));

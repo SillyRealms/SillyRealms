@@ -28,15 +28,15 @@ it.each([
   expect(await badges.allTextContents()).toEqual(tags);
   expect(await page.locator('dd [data-kind]:is([title],[tabindex],button,a)').count()).toBe(0);
   expect(await page.locator('dl:visible').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
-  expect(await page.getByRole('switch').count()).toBe(1);
+  expect(await page.getByRole('switch').count()).toBe(2);
   await page.getByText('demo/test#story',{exact:true}).waitFor();
   if(process.env.SR_PRESET_SHOTS)await page.screenshot({path:process.env.SR_PRESET_SHOTS+'/capabilities-'+locale+'.png'});
   await page.locator('#plugin-enabled').click();
   await expect.poll(()=>page.locator('#plugin-enabled').isChecked()).toBe(false);
   expect(await badges.allTextContents()).toEqual(tags);
-  expect(await page.getByRole('switch').count()).toBe(1);
+  expect(await page.getByRole('switch').count()).toBe(2);
   expect(requests.some(r=>r.path.endsWith('/capabilities'))).toBe(false);
-  expect(requests.some(r=>r.path.includes('/setting')||r.path.endsWith('/components')||r.path.endsWith('/extensions'))).toBe(false);
+  expect(requests.some(r=>r.path.includes('/pages/settings')||r.path.endsWith('/components')||r.path.endsWith('/extensions'))).toBe(false);
   expect(await page.locator('[data-plugin-list] a').filter({hasText:'sillyrealms/world'}).count()).toBe(0);
   expect(errors).toEqual([]);
 },25000);
@@ -44,10 +44,10 @@ it.each([
 it('shows one tag each for a skill-only and a hook-only plugin',async()=>{
   const {page,webOrigin,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await installZip(call,await completedPack('demo/events',''));
-  await installZip(call,await pack({id:'demo/skills',name:'Skills',specVersion:"0.3",version:'1.0.0'},'',{
+  await installZip(call,await pack({id:'demo/skills',name:'Skills',specVersion:"0.4",version:'1.0.0'},'',{
     'skills/sample/SKILL.md':'---\ndescription: Sample skill\n---\nSample body',
   }));
-  await installZip(call,await pack({id:'demo/manual',name:'Manual',specVersion:'0.3',version:'1.0.0'},'',{
+  await installZip(call,await pack({id:'demo/manual',name:'Manual',specVersion:'0.4',version:'1.0.0'},'',{
     'skills/manual/SKILL.md':'---\ndescription: Manual only\ndisable-model-invocation: true\n---\nSample body',
   }));
   await page.goto(webOrigin+'/#/plugins/demo/events');
@@ -75,7 +75,7 @@ it('shows one tag each for a skill-only and a hook-only plugin',async()=>{
 
 it('opens a settings-only plugin independently of its empty capability row',async()=>{
   const {page,webOrigin,call,frame,errors}=await browser([]);
-  const settings={id:'demo/settings',name:'Settings only',specVersion:'0.3',version:'1.0.0',settings:manifest.settings};
+  const settings={id:'demo/settings',name:'Settings only',specVersion:'0.4',version:'1.0.0',pages:manifest.pages};
   await installZip(call,await pack(settings,'',{'components/Setting.tsx':'export default ()=> <button>配置示例</button>;'}));
   await page.goto(webOrigin+'/#/plugins/'+settings.id);
   await page.locator('#plugin-enabled').waitFor();
@@ -98,7 +98,7 @@ it('discloses global deletion metadata before installation and in plugin details
   const dialog=page.getByRole('dialog');
   await dialog.getByRole('button',{name:'本地 ZIP'}).click();
   const id='demo/cleanup';
-  const buffer=await pack({id,name:'Cleanup',specVersion:'0.3',version:'1.0.0',
+  const buffer=await pack({id,name:'Cleanup',specVersion:'0.4',version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runDeleted']}},'({hooks:{"runDeleted"(){}}})');
   await dialog.locator('input[type=file]').setInputFiles({name:'events.zip',mimeType:'application/zip',buffer});
   await dialog.getByRole('button',{name:'下一步'}).click();

@@ -2,15 +2,37 @@
 
 插件开发工具的安装、生成、检查和打包流程见 [CLI 指南](../plugin-development.md)。本页说明最终包协议、脚本绑定和宿主行为。
 
+## 页面与固定
+
+```json
+{
+  "specVersion": "0.4",
+  "id": "example/memory",
+  "version": "1.0.0",
+  "name": "记忆管理",
+  "pinned": true,
+  "pages": {
+    "home": "components/pages/Home.tsx",
+    "settings": "components/Settings.tsx"
+  }
+}
+```
+
+`pages` 可省略，声明时至少填写一个入口。两个字段各为 components 下单个 TSX 路径，可自建子目录。移除顶层 settings。主页使用主内容区，设置页在管理详情中显示。固定入口优先进入主页，没有主页时进入设置页。两者共用前端 SDK 0.4.0 和同一份数据权限。
+
+`pinned` 是可选布尔值，默认为 false。无页面时不能设为 true。首次安装仍默认停用。启用后按用户固定顺序显示导航，取消后再次固定排到末尾。停用、失败或升级移除页面时保留偏好并隐藏入口。无页面时即使曾经固定也不显示固定开关或打开主页按钮。升级与覆盖保留用户选择，卸载清除偏好，重装重新初始化。
+
+旧清单报告 `PLUGIN_SPEC_UNSUPPORTED`，安装记录、来源和用户数据保留。可通过插件管理升级、覆盖或卸载。
+
 ## 声明和启用
 
-插件 ZIP 的根清单 `manifest.json` 使用 `specVersion: "0.3"`，`id` 为 `publisher/name`，`version` 为 SemVer。包至少提供 agents、runtime、settings、ui 之一或含有效技能。路径均相对于包根。设置页和组件使用 components 下的 TSX，包内 Agent 使用 agents 下的 JSON，QuickJS 入口使用 runtime 下的 JS。图片等素材可用 sr-asset 地址。
+插件 ZIP 的根清单 `manifest.json` 使用 `specVersion: "0.4"`，`id` 为 `publisher/name`，`version` 为 SemVer。包至少提供 agents、runtime、pages、ui 之一或含有效技能。路径均相对于包根。页面和组件使用 components 下的 TSX，包内 Agent 使用 agents 下的 JSON，QuickJS 入口使用 runtime 下的 JS。图片等素材可用 sr-asset 地址。
 
 例如一个提供天气和两份 Agent 的包可使用下面的清单。
 
 ```json
 {
-  "specVersion":"0.3","id":"alice/weather","name":"天气","version":"1.0.0",
+  "specVersion":"0.4","id":"alice/weather","name":"天气","version":"1.0.0",
   "agents":[
     {"id":"guide","path":"agents/guide.json","install":true},
     {"id":"brief","path":"agents/brief.json"}
@@ -106,9 +128,9 @@ export function registerWeather(plugin: Plugin) {
 
 变量、动态上下文和工具收到 `scope` 与 `ctx`。前者含 `providerType: 'plugin'`、完整 `providerId`、执行与目标信息、输入、模型及定义的 id 和 name。后者的 `runtimeConfig` 只投影会话的 agentId、apiModelConfigId、thinkingLevel。实际执行的定义以 `scope.definition.id` 为准。`ctx.world` 为绑定的 `{worldId,userCharacterId,openingId}` 或 null，可读取这三个 ID 与是否使用世界推理能力无关。脚本拿不到宿主凭据和未投影的世界原文。
 
-React 组件和设置页通过 Hook `useSRPlugin().pluginData` 使用 get、list、set、delete。会话组件通过 `useSRRunAPI()` 的 getData、queryData、setData、deleteData 访问本来源数据。单条读写指定 runId 和 key，version 为 0 表示预期不存在，正数须匹配现有版本。删轮级联删除附属数据。
+React 组件和插件页面通过 Hook `useSRPlugin().pluginData` 使用 get、list、set、delete。会话组件通过 `useSRRunAPI()` 的 getData、queryData、setData、deleteData 访问本来源数据。单条读写指定 runId 和 key，version 为 0 表示预期不存在，正数须匹配现有版本。删轮级联删除附属数据。
 
-设置页没有当前会话。插件可自行在 PluginData 维护已记录的存档目录，选中目标后挂载读取组件。设置页仅提供本插件跨档只读查询，无世界或存档枚举、轮次正文及跨档写删能力。平台处理绑定和授权，作者不接触凭据。
+主页和设置页没有当前会话。插件可自行在 PluginData 维护已记录的存档目录，选中目标后挂载读取组件。两种页面仅提供本插件跨档只读查询，无世界或存档枚举、轮次正文及跨档写删能力。平台处理绑定和授权，作者不接触凭据。
 
 ```tsx
 import {useSRRunAPI} from '@sillyrealms/sdk'
@@ -358,11 +380,11 @@ async function runSettled(input, ctx) {
 
 首次安装、预装、卸载后重装一律关闭。通过 `PATCH /api/v1/plugins/:publisher/:name/enabled` 提交 `{"enabled":true}` 或 `{"enabled":false}`，一次启停整个插件。启用成功后开放已声明的设置、UI、包内预设和订阅。覆盖和升级保留整包启用状态，失败时保留原安装。
 
-插件管理页从已校验的目录生成只读能力标签。模板变量、动态上下文、工具、技能、Hook、组件、消息规则和预设各显示至多一个标签。组件标签要求存在插槽挂载或使用组件的消息规则。插件设置有单独入口，仅供设置使用的组件不计入能力。查看标签不启动脚本。V10 保留 `plugins.disabled_capabilities` 原有列和约束，安装、管理与执行均不读取或更新其内容。
+插件管理页从已校验的目录生成只读能力标签。模板变量、动态上下文、工具、技能、Hook、组件、消息规则和预设各显示至多一个标签。组件标签要求存在插槽挂载或使用组件的消息规则。插件设置有单独入口，仅供设置使用的组件不计入能力。查看标签不启动脚本。V11 保留 `plugins.disabled_capabilities` 原有列和约束，安装、管理与执行均不读取或更新其内容。
 
 管理列表和舞台插件先列 GitHub 再列本地，组内按完整 ID 升序。世界卡声明在插件之前。同一来源按声明顺序。玩家可另设消息规则顺序，推理依赖顺序由预设的 `plugins` 数组控制。
 
-停用和替换使旧的会话组件身份失效，已启动的 Agent 任务及回调继续使用原绑定，详见[执行范围](session-runtime.md#调用)。启动只打开已提交版本，异常包可由玩家主动重载。管理入口读 settings 的组件图。会话只加载清单 ui 声明的组件，设置页不触发会话 UI。
+停用和替换使旧的会话组件身份失效，已启动的 Agent 任务及回调继续使用原绑定，详见[执行范围](session-runtime.md#调用)。启动只打开已提交版本，异常包可由玩家主动重载。Host 按 pages 中的入口读取各自的组件图。会话只加载清单 ui 声明的组件，插件页面不触发会话 UI。
 
 ## 公开仓库与版本
 

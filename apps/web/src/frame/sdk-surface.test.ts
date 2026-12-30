@@ -54,7 +54,7 @@ it('publishes separate immutable session and world snapshots and projects preset
       publication:{authors:[],release:{version:'1',publishedAt:'',notes:''}}},
   }};
   const host=structuredClone(stage);
-  const frame=state({kind:'session',api:'',locale:'zh-CN',layouts:[],draft:{text:'',revision:0},stage,
+  const frame=state({kind:'session',layout:'fill',api:'',locale:'zh-CN',layouts:[],draft:{text:'',revision:0},stage,
     history:{items:[],nextCursor:null,hasMore:false,tipEntryId:null,activeRunId:null}},
     {send(){},invoke:async()=>{throw Error('unexpected request');}});
   const {runtime}=frame;

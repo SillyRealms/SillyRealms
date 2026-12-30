@@ -10,7 +10,7 @@ export type InstalledPlugin={
   tools:ToolDeclaration[];hooks:string[];
   skills:{name:string;description:string;disableModelInvocation:boolean;revision:string}[];
 };
-export function pluginName(plugin:InstalledPlugin,locale:keyof PluginTranslations){
+export function pluginName(plugin:Pick<InstalledPlugin,'id'|'name'|'manifest'|'translations'>,locale:keyof PluginTranslations){
   return plugin.translations?.[locale]?.name || plugin.manifest?.name || plugin.name || plugin.id;
 }
 export type {PluginManifest,PluginSource,PluginTranslations} from '@sillyrealms/contracts/plugin';
@@ -37,7 +37,11 @@ export async function inspectGitHub<T>(id:string|undefined,url:string,signal:Abo
   return result;
 }
 
-export type UpdateNotice={count:number;id?:string};
+export type UpdateNotice={count:number;id?:string;reason:'snapshot'|'catalog'|'upgrade'|'pin'};
+export type NavigationItem={id:string;page:'home'|'settings';name:string;translations:PluginTranslations;icon?:string;installationRevision:string};
+export type PluginNavigationData={pinnedPlugins:string[];items:NavigationItem[]};
+export const setPluginPin=(id:string,installationRevision:string,pinned:boolean)=>
+  api(pluginPath(id)+'/pinned',{method:'PATCH',body:json({installationRevision,pinned})});
 export async function watchPlugins(signal:AbortSignal,receive:(data:UpdateNotice)=>void){
   const stream=await open(await client.request('/plugins/updates','GET',undefined,{signal},true));
   return stream((event,data)=>{if(event==='updates')receive(data as UpdateNotice);});

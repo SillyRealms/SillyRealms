@@ -22,7 +22,7 @@ test('public embedding initializes standard first, holds exclusive ownership, pr
   expect(model.id).toBeTruthy();
   expect(JSON.stringify(model)).not.toContain(textConfig.apiKey);
   const db=await readFile(join(options.dataRoot,'application.sqlite'));
-  expect(db.readUInt32BE(60)).toBe(10);
+  expect(db.readUInt32BE(60)).toBe(11);
   expect(db.readUInt32BE(68)).toBe(0x53525633);
   expect(db.includes(textConfig.apiKey)).toBe(false);
   await Promise.all([server.close(),server.close()]);
@@ -66,7 +66,7 @@ test('startup after corrupt distribution releases database, no credential or mod
   expect(opt.credentials).toMatchObject({reads:0,probes:0});
 });
 
-test.each([4,5,6,8,9,11])('refuses a real v%d database before writing to the isolated root',async version=>{
+test.each([4,5,6,8,9,12])('refuses a real v%d database before writing to the isolated root',async version=>{
   const options=await launch();
   const root=options.dataRoot,file='application.sqlite';
   await mkdir(root);

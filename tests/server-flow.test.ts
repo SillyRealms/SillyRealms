@@ -73,7 +73,7 @@ test('plugin UI, settings, source-bound private rows and stale instances',async(
   const {session,runs}=await setup();
   const P='/plugins/demo/test';
   await installZip(call,await pack());
-  const setting=await call(P+'/setting');
+  const setting=await call(P+'/pages/settings');
   expect(setting.entry).toBeTruthy();
   const view=await call(session+'/ui');
   const source=view.ui.find((row:{providerId:string})=>row.providerId==='demo/test');

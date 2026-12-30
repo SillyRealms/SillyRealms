@@ -9,7 +9,7 @@ import {standard} from './fixtures/model-credentials.js';
 import {installZip} from './fixtures/plugins/index.js';
 import {service,sse,stream} from './fixtures/server.js';
 
-const identity={id:'demo/weather',specVersion:'0.3',name:'Weather',version:'1.0.0'};
+const identity={id:'demo/weather',specVersion:'0.4',name:'Weather',version:'1.0.0'};
 const runtime={entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted']};
 
 async function project(manifest:object){
@@ -41,7 +41,7 @@ it('builds a typed multi-file runtime from the current manifest and calls it thr
   cli('types');
   const generated=join(root,'runtime/generated');
   const schema=JSON.parse(await readFile(join(generated,'manifest.schema.json'),'utf8'));
-  expect(schema.properties.specVersion.const).toBe('0.3');
+  expect(schema.properties.specVersion.const).toBe('0.4');
   const entry=await readFile(join(generated,'runtime.ts'),'utf8');
   expect(entry).toContain('forecast');
   expect(entry).not.toContain('Weather forecast');
@@ -131,3 +131,21 @@ it('inspects version requirements without executing runtime and bounds package r
   expect(cli('build',false)).toMatch(/PLUGIN_SIZE_LIMIT.*assets\/large/);
   expect(existsSync(join(root,'dist'))).toBe(false);
 },45000);
+
+it('packages both independent TSX page graphs and shared imports, reporting the missing page precisely',async()=>{
+  const pages={home:'components/views/Home.tsx',settings:'components/Settings.tsx'};
+  const {cli,put}=await project({...identity,pages,pinned:true});
+  await put(pages.home,"import Shared from '../Shared';export default ()=> <Shared/>;");
+  await put(pages.settings,"import Shared from './Shared';export default ()=> <Shared/>;");
+  await put('components/Shared.tsx','export default ()=> <p>shared</p>;');
+  expect(JSON.parse(cli('inspect'))).toMatchObject({pages,pinned:true});
+  const {call}=await service();
+  await installZip(call,await readFile(cli('build')));
+  for(const page of ['home','settings']){
+    const data=await call('/plugins/'+identity.id+'/pages/'+page);
+    expect(data.items).toHaveLength(2);
+    expect(JSON.stringify(data.items)).toContain('shared');
+  }
+  await put('manifest.json',JSON.stringify({...identity,pages:{...pages,home:'components/Missing.tsx'}}));
+  expect(cli('validate',false)).toContain('components/Missing.tsx');
+});

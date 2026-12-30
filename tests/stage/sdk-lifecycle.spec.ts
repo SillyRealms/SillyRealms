@@ -141,6 +141,6 @@ it('rechecks the catalog when Settings loads a new instance ahead of its notific
   await call('/plugins/demo/test/retry','POST');
   await tab.click();
   await frame.getByText('new settings').waitFor();
-  expect(requests.filter(r=>r.path==='/plugins/demo/test/setting')).toHaveLength(2);
+  expect(requests.filter(r=>r.path==='/plugins/demo/test/pages/settings')).toHaveLength(2);
   expect(errors).toEqual([]);
 },30000);

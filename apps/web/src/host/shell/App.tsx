@@ -6,6 +6,7 @@ import {ErrorNotice,Loading} from '../../ui/app/ui.js';
 import {NotificationProvider} from '../../ui/components/ui/Notifications.js';
 import {ManagementProvider} from '../controls/management/ManagementData.js';
 import {WorldLibraryPage,loadWorldDetailPage} from '../pages/worlds/index.js';
+import {loadPluginHomePage,PluginPagesProvider} from '../plugin-pages/index.js';
 import {AppShell} from './AppShell.js';
 
 let sent=false;
@@ -24,7 +25,7 @@ export function FirstFrame(){
 }
 
 function App(){
-  return <NotificationProvider><ManagementProvider ready={<FirstFrame/>}><AppShell/></ManagementProvider></NotificationProvider>;
+  return <NotificationProvider><ManagementProvider ready={<FirstFrame/>}><PluginPagesProvider><AppShell/></PluginPagesProvider></ManagementProvider></NotificationProvider>;
 }
 
 function RouteError(){
@@ -46,6 +47,8 @@ export const routes=createRoutesFromElements(
     <Route path="/providers" element={<Navigate to="/models" replace/>}/>
     <Route path="/plugins" lazy={plugins}/>
     <Route path="/plugins/:publisher/:name" lazy={plugins}/>
+    <Route path="/plugins/:publisher/:name/home" lazy={loadPluginHomePage}/>
+    <Route path="/plugins/:publisher/:name/settings" lazy={plugins}/>
     <Route path="/settings" lazy={async()=>({Component:(await import('../pages/settings/index.js')).SettingsPage})}/>
     <Route path="*" element={<Navigate to="/worlds" replace/>}/>
   </Route>

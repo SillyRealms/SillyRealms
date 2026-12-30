@@ -35,7 +35,7 @@ export function pluginComponentPaths(root:string,measure=createMeter()){
   const paths=new Set<string>();
   const source=(path:string)=>{paths.add(path);return read(path);};
   if(manifest.ui?.components)pluginComponents(manifest.ui.components,source);
-  if(manifest.settings)pluginComponents([{id:'Setting',path:manifest.settings}],source);
+  for(const path of Object.values(manifest.pages??{}))if(path)pluginComponents([{id:'Page',path}],source);
   return [...paths];
 }
 

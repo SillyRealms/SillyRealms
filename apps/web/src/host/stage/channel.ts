@@ -20,7 +20,7 @@ function voice(bind:(stop:()=>void)=>void,locale:string,signal:AbortSignal,progr
   });
 }
 export function mount(frame:HTMLIFrameElement,deployment:Deployment,client:Client,life:AbortController,callbacks:{
-  observing?:()=>boolean;escape?:()=>void;resize?:(height:number)=>void;connected?:()=>void;anchor?:(r:{x:number;y:number;width:number;height:number}|null)=>void;
+  component?:boolean;observing?:()=>boolean;escape?:()=>void;resize?:(height:number)=>void;connected?:()=>void;anchor?:(r:{x:number;y:number;width:number;height:number}|null)=>void;
   recovery?:Pick<ReturnType<typeof drafts>,'save'|'clear'>;
   fail:(e:Error)=>void;draft?:(d:Draft)=>void;feedback?:(event:Feedback)=>void;
 }){
@@ -41,22 +41,29 @@ export function mount(frame:HTMLIFrameElement,deployment:Deployment,client:Clien
     if(signal.aborted)return;
     if(port)port.postMessage(msg);else queue.push(msg);
   }
-  function fail(){if(!signal.aborted){life.abort();callbacks.fail(Error('FRAME_CLOSED'));}}
-  const timeout=setTimeout(fail,15000);
+  function fail(message='FRAME_CLOSED'){if(!signal.aborted){life.abort();callbacks.fail(Error(message));}}
+  const timeout=setTimeout(()=>fail('FRAME_TIMEOUT'),15000);
   signal.addEventListener('abort',()=>{
     clearTimeout(timeout);queue.length=0;
     for(const task of active.values())task.abort();
     callers.clear();
   },{once:true});
   const load=listenForFrame({url,mismatch:()=>{callbacks.fail(Error('FRAME_PROTOCOL'));life.abort();},source:()=>frame.contentWindow,signal,onNavigate:fail,onConnect:p=>{
-    clearTimeout(timeout);port=p;
+    if(!callbacks.component)clearTimeout(timeout);
+    port=p;
+    p.onmessageerror=()=>fail();
+    p.addEventListener('close',()=>fail(),{signal});
     p.onmessage=async e=>{
       const parsed=outgoing.safeParse(e.data);
       if(!parsed.success||signal.aborted)return;
       const msg=parsed.data;
       if(msg.type==='content.height')return callbacks.resize?.(msg.height);
       if(msg.type==='frame-leaving')return fail();
-      if(msg.type==='connected')return callbacks.connected?.();
+      if(msg.type==='connected'){clearTimeout(timeout);return callbacks.connected?.();}
+      if(msg.type==='component.error'){
+        if(callbacks.component)fail(msg.phase+' · '+msg.detail);
+        return;
+      }
       if(msg.type==='stage.escape')return callbacks.escape?.();
       if(msg.type==='composer.anchor')return callbacks.anchor?.(msg.rect);
       if(msg.type==='draft')return callbacks.draft?.(msg);

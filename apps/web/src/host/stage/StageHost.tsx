@@ -34,6 +34,9 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
   const [busy,setBusy]=useState(false),[errors,setErrors]=useState<Extract<Feedback,{type:'ui.instance.error'}>[]>([]);
   const [located,setLocated]=useState<Extract<Feedback,{type:'ui.located'}>>();
   const send=useRef<(msg:UIControl)=>void>(()=>{}),retry=useRef(()=>{});
+  const currentSurface=useRef(surface);
+  const updateSurface=useRef<(value:Surface)=>void>(()=>{});
+  useEffect(()=>{currentSurface.current=surface;updateSurface.current(surface);},[surface]);
   const escape=useRef(()=>{});
   function locate(key:string|null){
     const row=view?.effectiveUI.slots.find(r=>keyOf(r)===key);
@@ -207,7 +210,8 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
       if(!consistent(detail,dir)){setDirectoryFailed(true);fail(t('reenter'));dir={ui:[],uiErrors:[]};}
       const initial=combine(detail,dir,threadId);
       show(current=initial);label(history.activeRunId?'generating':'connected');
-      bridge.init({...surface,kind:'session',layouts:readLayouts(sessionId),storyAfterSelection:readStoryAfter(sessionId),storyRunAsideSelection:readStoryRunAside(sessionId),stage:stageView(initial),history,draft:draft.read(),recoveries:draft.recoveries()},[]);
+      bridge.init({...currentSurface.current,kind:'session',layout:'fill',layouts:readLayouts(sessionId),storyAfterSelection:readStoryAfter(sessionId),storyRunAsideSelection:readStoryRunAside(sessionId),stage:stageView(initial),history,draft:draft.read(),recoveries:draft.recoveries()},[]);
+      updateSurface.current=({locale,theme})=>bridge.send({type:'surface',locale,theme});
       for(const item of queued.splice(0)){
         if(item.provider===null&&item.event==='session.configuration.updated')bridge.send({type:'notification',...item});
         else event(item);
@@ -219,8 +223,8 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
       if(e instanceof ServerError&&['SESSION_NOT_FOUND','WORLD_SESSION_NOT_FOUND'].includes(e.message))setMissing(true);
       else fatal(e);
     });
-    return ()=>life.abort();
-  },[client,sessionId,trace,attempt,deployment,surface,refreshModels,refreshSessions]);
+    return ()=>{updateSurface.current=()=>{};life.abort();};
+  },[client,sessionId,trace,attempt,deployment,refreshModels,refreshSessions]);
   async function patch(change:object){
     fail('');
     try{await write.current(change);return true;}catch(e){fail((e as Error).message);return false;}

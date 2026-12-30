@@ -1,23 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import {PluginUninstall} from './PluginUninstall.js';
 import {PluginInstall} from './PluginInstall.js';
-import {watchPlugins} from '../../client/plugins.js';
+import {pluginPath,setPluginPin} from '../../client/plugins.js';
 import {errorMessage} from '../../../ui/i18n/errors.js';
 import { CircleArrowUp, Copy, Trash2 } from 'lucide-react';
-import { Navigate, useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useMatch, useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../../ui/components/ui/Notifications.js';
 import { useTabIndicator } from '../../../ui/components/ui/useTabIndicator.js';
 import { PageHeader } from '../../../ui/components/ui/PageHeader.js';
-import {PackageView} from '../../stage/index.js';
-import {useSurface} from '../../controls/appearance/index.js';
+import {PluginPageError,PluginPageView,usePluginPages,usePluginResource} from '../../plugin-pages/index.js';
 import { Button, IconButton } from '../../../ui/components/ui/Button.js';
 import { Badge } from '../../../ui/components/ui/Field.js';
 import { Switch } from '../../../ui/components/ui/Switch.js';
 import { useLibraryWorkspace, WorkspaceItem } from '../../../ui/components/ui/WorkspaceItem.js';
 import { ErrorNotice, Loading } from '../../../ui/app/ui.js';
 import { PluginCapabilityBadges, PluginSourceBadge } from '../../controls/management/ManagementData.js';
-import { useResource } from '../../controls/management/data.js';
 import { api } from '../../client/request.js';
 import { pluginDisplayText, type PluginItem } from './catalog.js';
 import { currentLocale } from '../../../ui/i18n/instance.js';
@@ -34,64 +32,32 @@ function PluginStatus({ plugin }: { plugin: PluginItem }) {
 
 function PluginDetailSections({plugin,refresh,children}:{plugin:PluginItem;refresh:()=>void;children:ReactNode}) {
   const { t } = useTranslation('common');
-  const [active, setActive] = useState<'settings'|'management'>('management');
-  const surface=useSurface();
-  const hasSettings = !!plugin.instanceId && plugin.enabled && !!plugin.manifest?.settings && !plugin.error;
-  const showSettings = hasSettings && active === 'settings';
+  const navigate=useNavigate();
+  const settingsRoute=useMatch('/plugins/:publisher/:name/settings');
+  const path=pluginPath(plugin.id);
+  const hasSettings=!!plugin.instanceId&&!!plugin.manifest?.pages?.settings;
+  const showSettings=hasSettings&&!!settingsRoute;
   const tabs=useTabIndicator(showSettings?'settings':'management');
-
+  if(settingsRoute&&!hasSettings)return <Navigate to={path} replace/>;
   return <>
     <nav ref={tabs} className={styles.tabs} aria-label={plugin.name || plugin.id}>
-      <Button variant="tab" aria-current={!showSettings ? 'page' : undefined} onClick={() => setActive('management')}>
+      <Button variant="tab" aria-current={!showSettings ? 'page' : undefined} onClick={() => navigate(path)}>
         {t('pluginManagement')}
       </Button>
-      {hasSettings && <Button variant="tab" aria-current={showSettings ? 'page' : undefined} onClick={() => setActive('settings')}>
+      {hasSettings && <Button variant="tab" aria-current={showSettings ? 'page' : undefined} onClick={() => navigate(path+'/settings')}>
         {t('pluginSettings')}
       </Button>}
+      {plugin.instanceId&&plugin.manifest?.pages?.home&&<Button onClick={()=>navigate(path+'/home')}>{t('pluginOpenHome')}</Button>}
     </nav>
     {showSettings && <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginSettings')}>
-      <PackageView key={plugin.instanceId} {...surface} id={plugin.id} instanceId={plugin.instanceId!} onStale={refresh}/>
+      <Suspense fallback={<Loading/>}>
+        <PluginPageView page="settings" id={plugin.id} instanceId={plugin.instanceId!} onStale={refresh}/>
+      </Suspense>
     </section>}
     <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginManagement')} hidden={showSettings}>
       {children}
     </section>
   </>;
-}
-
-function usePluginCatalog(){
-  const catalog=useResource<{items:PluginItem[]}>('/plugins');
-  const {replace}=catalog;
-  const notify=useNotify();
-  const pending=useRef<AbortController|null>(null);
-  const refresh=useCallback(async()=>{
-    pending.current?.abort();
-    const controller=pending.current=new AbortController();
-    const {signal}=controller;
-    try{
-      const rows=await api<{items:PluginItem[]}>('/plugins',{signal});
-      if(!signal.aborted)replace(rows);
-    }catch(error){if(!signal.aborted)notify({error});}
-    finally{if(pending.current===controller)pending.current=null;}
-  },[replace,notify]);
-  useEffect(()=>{
-    const controller=new AbortController();
-    let retry:number|undefined,connected=false;
-    const subscribe=()=>{
-      void watchPlugins(controller.signal,({id,count})=>{
-        if(controller.signal.aborted)return;
-        const changed=connected||!!id||count>0;
-        connected=true;
-        if(!changed)return;
-        // Refresh in place so a notification keeps the current tab and any open dialog.
-        void refresh();
-      }).catch(()=>{}).finally(()=>{
-        if(!controller.signal.aborted)retry=window.setTimeout(subscribe,5000);
-      });
-    };
-    subscribe();
-    return ()=>{controller.abort();pending.current?.abort();clearTimeout(retry);};
-  },[refresh]);
-  return {...catalog,refresh};
 }
 
 export function PluginsPage() {
@@ -101,7 +67,9 @@ export function PluginsPage() {
   const [removing,setRemoving]=useState<PluginItem>();
   const [target,setTarget]=useState<PluginItem|null>();
   const { publisher, name } = useParams();
-  const catalog = usePluginCatalog();
+  const settingsRoute=useMatch('/plugins/:publisher/:name/settings');
+  const catalog=usePluginResource<{items:PluginItem[]}>('/plugins');
+  const {navigation,refreshNavigation}=usePluginPages();
   const notify = useNotify();
   const {workspace, wide} = useLibraryWorkspace();
   const [busy, setBusy] = useState(false);
@@ -109,6 +77,10 @@ export function PluginsPage() {
   const items = (catalog.value?.items ?? []).map(plugin => ({ ...plugin, ...pluginDisplayText(plugin, locale) }));
   const selected = publisher ? items.find(p => p.id === publisher+'/'+name) : wide ? items[0] : undefined;
   if (publisher && catalog.value && !selected) return <Navigate to="/plugins" replace/>;
+  if(settingsRoute&&catalog.error)return <PluginPageError id={publisher+'/'+name} page="settings"
+    error={catalog.errorCode||catalog.error} retry={catalog.reload}/>;
+  const pages=selected?.manifest?.pages;
+  const pinned=!!selected&&!!navigation&&navigation.pinnedPlugins.includes(selected.id);
   const title = selected?.name;
   const github = selected?.github;
   const updateVersion=selected?.upgrade?.version;
@@ -127,6 +99,15 @@ export function PluginsPage() {
     } finally {
       setBusy(false);
     }
+  }
+  async function pin(value:boolean){
+    if(!selected||busy)return;
+    setBusy(true);
+    try{
+      await setPluginPin(selected.id,selected.installationRevision,value);
+      refreshNavigation();
+    }catch(error){notify({error});void catalog.refresh();}
+    finally{setBusy(false);}
   }
   async function copyId(id: string) {
     try {
@@ -185,6 +166,10 @@ export function PluginsPage() {
                 <dd>{selected.agents.map(agent=><div key={agent.id}>{agent.name} · <code>{agent.agentId}</code></div>)}</dd>
               </>}
               {selected.manifest?.runtime?.hooks?.includes('runDeleted')&&<><dt>runDeleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
+              {navigation&&(pages?.home||pages?.settings)&&<>
+                <dt><label htmlFor="plugin-pin">{t('pluginPin')}</label></dt>
+                <dd><Switch id="plugin-pin" checked={pinned} disabled={busy} label={t('pluginPin')} onChange={value=>void pin(value)}/></dd>
+              </>}
               {!selected.error && <>
                   <dt><label htmlFor="plugin-enabled">{t('pluginEnable')}</label></dt>
                   <dd><Switch id="plugin-enabled" checked={selected.enabled} disabled={busy} label={t('pluginEnable')}

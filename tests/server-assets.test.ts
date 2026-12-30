@@ -130,7 +130,7 @@ it('streams a range of a large package file but refuses to materialize it as a B
 it('lists sources independently of UI and invalidates inactive package tickets across reactivation',async()=>{
   const {get,call,read,request,target,session}=await setup();
   const id='demo/art';
-  await installZip(call,await pack({id,name:'Art',version:'1.0.0',specVersion:'0.3',settings:'components/Setting.tsx'},'',{[uri]:'"art"'}));
+  await installZip(call,await pack({id,name:'Art',version:'1.0.0',specVersion:'0.4',pages:{settings:'components/Setting.tsx'}},'',{[uri]:'"art"'}));
   expect(await get({})).toEqual(expect.arrayContaining([expect.objectContaining({providerType:'plugin',providerId:id}),
     expect.objectContaining({providerType:'world',providerId:'demo'})]));
   expect((await call(session+'/ui')).ui.map((r:{providerId:string})=>r.providerId)).toEqual([source]);

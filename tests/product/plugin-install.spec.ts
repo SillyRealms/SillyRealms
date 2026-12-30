@@ -211,7 +211,7 @@ it('offers a compatible GitHub upgrade for a 0.2 installation without rewriting 
   const fresh=await restart();
   const current=async()=>(await fresh.call('/plugins')).items[0];
   await page.goto(webOrigin+'/#'+path);
-  const warning=page.getByRole('alert').filter({hasText:'插件协议不兼容。请安装使用 0.3 协议的新版插件。'});
+  const warning=page.getByRole('alert').filter({hasText:'插件协议不兼容。请安装使用 0.4 协议的新版插件。'});
   await warning.waitFor();
   const update=page.getByRole('button',{name:'更新到 v1.1.0',exact:true});
   await update.waitFor();
@@ -239,7 +239,7 @@ it('offers a compatible GitHub upgrade for a 0.2 installation without rewriting 
   expect(await update.count()).toBe(0);
   const after=await current();
   expect(after).toMatchObject({id:state.id,source:'github',version:state.version,github:{commit:state.sha},
-    enabled:true,error:null,manifest:{specVersion:'0.3'},instanceId:expect.any(String)});
+    enabled:true,error:null,manifest:{specVersion:'0.4'},instanceId:expect.any(String)});
   expect(after.upgrade).toBeUndefined();
   expect(await fresh.call(path+'/data/get','POST',key)).toMatchObject({value:'night'});
   expect(errors).toEqual([]);
