@@ -74,13 +74,30 @@ export interface Composer {
   offerPrediction(text:string): () => void
 }
 export type AgentControls<Id extends string | null = string | null> = RequestOptions & {
-  timeoutMs?: number, onEvent?(e: AgentProgress<Id>): void
+  /** Server-side deadline in milliseconds. */
+  timeoutMs?: number
+  /** Progress for this request only. */
+  onEvent?(e: AgentProgress<Id>): void
 }
-export type RunControls = AgentControls<string> & { onAccepted?(runId: string): void }
+export type RunControls = AgentControls<string> & {
+  /** The server committed the turn. After this point use RunAPI.stop to stop generation. */
+  onAccepted?(runId: string): void
+}
 export interface AgentAPI {
+  /** Prepare the preset with the new input and persist a turn. Aborting after acceptance detaches this caller. */
   run(req: Omit<RunRequest,'timeoutMs'>, controls?: RunControls): Promise<RunResult>
+  /** Rebuild the preset context and answer a new input without saving a turn. */
   execute(req: Omit<TemporaryRequest,'timeoutMs'>, controls?: AgentControls<null>): Promise<TextResult>
-  complete(req: Omit<DirectRequest,'timeoutMs'>, controls?: AgentControls): Promise<TextResult>
+  /**
+   * Supply the full ordered message list. Only explicitly selected plugins provide tools and skills.
+   * The entire input must fit after reserving output tokens. No thread history is loaded or saved.
+   * @example
+   * await agent.complete({
+   *   messages: [{role:'system',content:'Translate to English.'},{role:'user',content:'渡口'}],
+   *   options: {maxOutputTokens:128}, tag:'translation'
+   * })
+   */
+  complete(req: Omit<DirectRequest,'timeoutMs'>, controls?: AgentControls<null>): Promise<TextResult>
 }
 export type CommandText = string | { default: string, translations?: Partial<Record<Locale, string>> }
 export type CommandCall = Readonly<{rawArgs:string, signal:AbortSignal}>

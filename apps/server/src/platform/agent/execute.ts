@@ -1,24 +1,20 @@
 import {observeWrites} from './observe.js';
-import type {Observation} from '@sillyrealms/contracts/observation';
-import {randomUUID} from 'node:crypto';
-import type {AgentDefinition} from './definition.js';
-import {notifier,type ExecutionHooks,type Steps} from './hooks.js';
-import type {BoundModel,DeltaObserver,Diagnostic,GenerationOptions,Reply} from './model.js';
-import type {HistoryWindow,Receipt,RunRecorder,Settlement,HistoryReader,AssistantSnapshot,ToolRecord,Usage} from './history.js';
-import {bind,type CapabilityProvider,type ToolCandidate,type Scope} from './capabilities.js';
+import {notifier,type Steps} from './hooks.js';
+import {textOf,type DeltaObserver,type Diagnostic,type Message,type ModelInfo,type Reply} from './model.js';
+import type {Receipt,HistoryReader,AssistantSnapshot,ToolRecord,Usage} from './history.js';
+import {bind,type Scope} from './capabilities.js';
 import {copyJson,safeCode} from './values.js';
 import {prepare} from './context/prepare.js';
-import {select} from './tools/select.js';
+import {select,type Binding} from './tools/select.js';
 import {requester} from './inference/request.js';
-import {budget,admit} from './inference/budget.js';
+import {budget,admit,type MessageSource} from './inference/budget.js';
 import {drive} from './inference/driver.js';
+import type {Direct,Formal,RunOutcome,Temporary} from './runtime.js';
 
-type Invocation={trace?:Observation;definition:AgentDefinition;model:BoundModel;input:string;providers?:readonly CapabilityProvider[];builtinTools?:readonly ToolCandidate[];
-  hooks?:ExecutionHooks;options?:GenerationOptions;signal?:AbortSignal};
-export type Formal=Invocation & {executionId:string;history:HistoryWindow;record:RunRecorder;signal:AbortSignal};
-export type Temporary=Invocation & {executionId?:string;history?:HistoryWindow;record?:never};
+type Task=Formal|Temporary|Direct;
 export type ProgressObserver={assistant?:(value:AssistantSnapshot)=>void;tool?:(value:ToolRecord)=>void;
-  usage?:(value:Usage)=>void;summarizing?:()=>void;delta?:DeltaObserver;compact?:(event:Steps['afterCompaction'])=>void};
+  usage?:(value:Usage)=>void;summarizing?:()=>void;delta?:DeltaObserver;compact?:(event:Steps['afterCompaction'])=>void;
+  finished?:(finishReason:Reply['finishReason'])=>void};
 export type RunObserver=ProgressObserver & {accepted:(receipt:Receipt)=>void};
 function observe<T>(fn:((value:T)=>void)|undefined,value:T) {
   try {if(fn) void Promise.resolve(fn(structuredClone(value))).catch(()=>{});} catch { /* observer disconnected */ }
@@ -30,85 +26,134 @@ function readOnly(reader:HistoryReader):HistoryReader {
   };
   return Object.freeze(view);
 }
-async function perform(task:Formal|Temporary,observer:ProgressObserver & Partial<RunObserver>,record?:RunRecorder) {
-  const {trace,history,input,signal=new AbortController().signal,executionId=randomUUID()}=task;
+function explicitMessages(messages:Direct['messages']):Message[] {
+  if(!messages.length) throw Error('INVALID_MESSAGES');
+  const timestamp=Date.now();
+  return messages.map(({role,content})=>{
+    if(typeof content!=='string'||!['system','user','assistant'].includes(role)) throw Error('INVALID_MESSAGES');
+    return role==='assistant'?{role,content:[{type:'text',text:content}],timestamp,stopReason:'stop'}:{role,content,timestamp};
+  });
+}
+
+const isDirect=(task:Task):task is Direct=>task.meta.mode==='complete';
+const isFormal=(task:Task):task is Formal=>task.meta.mode==='run';
+
+async function prepareTask(task:Task,model:ModelInfo,signal:AbortSignal,diagnostics:Diagnostic[]):
+Promise<{source:MessageSource;tools:Map<string,Binding>}> {
+  const {executionId}=task.meta;
+  const providers=task.providers??[];
+  if(isDirect(task)){
+    const messages=explicitMessages(task.messages);
+    const scope=Object.freeze({executionId,mode:task.meta.mode,model,signal});
+    const tools=await select(bind(scope,providers,diagnostics),task.builtinTools);
+    return {source:{messages},tools};
+  }
+  const {definition,history,input,trace}=task;
+  if(!input.trim())throw Error('EMPTY_INPUT');
+  const scope:Scope=Object.freeze({executionId,input,mode:task.meta.mode,model,signal,
+    definition:Object.freeze({id:definition.id,name:definition.name}),
+    ...(history && {target:copyJson(history.target),history:readOnly(history.reader)})});
+  const bound=bind(scope,providers,diagnostics);
+  const tools=await select(bound,task.builtinTools);
+  const effective=history?.effective()??{pages:[]};
+  const context=trace?.begin('context');
+  try {
+    context?.put('history',{target:history?.target,summary:effective.summary});
+    const prepared=await prepare(definition,bound,context);
+    admit(prepared,diagnostics,history);
+    context?.put('result',{...prepared,diagnostics});
+    context?.end();
+    return {source:{definition,prepared,history:effective},tools};
+  } catch(error) {context?.fail(error,signal.aborted);throw error;}
+}
+
+function accept(task:Formal,source:MessageSource){
+  if(!source.prepared) throw Error('INVALID_EXECUTION');
+  const {prepared}=source;
+  const record=task.trace?observeWrites(task.record,task.trace):task.record;
+  task.check?.();
+  const receipt=record.accept({executionId:task.meta.executionId,agentId:task.meta.agentId,target:task.history.target,
+    contextProviders:prepared.contextProviders,contexts:prepared.contributions.filter(c=>c.keep).map(c=>c.entry),input:prepared.input});
+  return {record,receipt};
+}
+
+function perform(task:Formal,observer:RunObserver):Promise<RunOutcome>;
+function perform(task:Temporary|Direct,observer:ProgressObserver):Promise<Reply>;
+async function perform(task:Task,observer:ProgressObserver & Partial<RunObserver>):Promise<RunOutcome|Reply> {
+  const {trace,signal=new AbortController().signal,meta:{executionId},check}=task;
   signal.throwIfAborted();
-  if(!input.trim()) throw Error('EMPTY_INPUT');
-  const definition=task.definition;
+  check?.();
   const options=copyJson(task.options??{});
   const {id,contextWindow,maxTokens,reasoning}=task.model;
   const info=Object.freeze({id,contextWindow,maxTokens,reasoning});
   const model={...info,request:task.model.request.bind(task.model)};
-  const scope:Scope=Object.freeze({executionId,input,mode:record?'run':'execute',model:info,signal,
-    definition:Object.freeze({id:definition.id,name:definition.name}),
-    ...(history && {target:copyJson(history.target),history:readOnly(history.reader)})});
   const diagnostics:Diagnostic[]=[{event:'execution',executionId}];
-  const bound=bind(scope,task.providers??[],diagnostics);
-  const tools=await select(bound,task.builtinTools);
-  const effective=history?.effective()??{pages:[]};
+  const {source,tools}=await prepareTask(task,info,signal,diagnostics);
   const hooks=notifier(task.hooks);
-  const notify:typeof hooks=(name,input)=>{
+  const notify:typeof hooks=(name,param)=>{
     if(name==='beforeCompaction') observe(observer.summarizing,undefined);
-    hooks(name,input);
+    hooks(name,param);
   };
-  const context=trace?.begin('context');
-  context?.put('history',{target:history?.target,summary:effective.summary});
-  const prepared=await prepare(definition,bound,context);
-  admit(prepared,diagnostics,history);
-  context?.put('result',{...prepared,diagnostics});
-  context?.end();
   signal.throwIfAborted();
-  const receipt=record?.accept({executionId,agentId:definition.id,target:scope.target!,
-    contextProviders:prepared.contextProviders,contexts:prepared.contributions.filter(c=>c.keep).map(c=>c.entry),input:prepared.input});
-  if(receipt) {
+  const formal=isFormal(task)?accept(task,source):undefined;
+  const {record,receipt}=formal??{};
+  if(receipt){
     observe(observer.accepted,receipt);
     notify('messageCommitted',{entryId:receipt.userEntryId,role:'user',status:'complete'});
   }
   let tip=receipt?.tipEntryId;
-  let compactionId=effective.summary?.entryId??null;
+  let compactionId=source.history?.summary?.entryId??null;
   const requests=requester(model,options,signal,notify,diagnostics,(usage,adopt,requestUsage)=>{
     trace?.update({usage});
     observe(observer.usage,usage);
-    record?.progress(usage,adopt&&tip?{compactionId,throughEntryId:tip,diagnostics:{modelId:id,latestContext:{
+    if(!record||!source.definition)return;
+    const {context}=source.definition;
+    record.progress(usage,adopt&&tip?{compactionId,throughEntryId:tip,diagnostics:{modelId:id,latestContext:{
       inputTokens:requestUsage?.inputTokens??null,
       outputTokens:requestUsage?.outputTokens??null,
       cacheReadTokens:requestUsage?.cacheReadTokens??null,
       cacheWriteTokens:requestUsage?.cacheWriteTokens??null,
       totalTokens:requestUsage?.totalTokens??null,
-      maxContextTokens:Math.min(contextWindow,definition.context.maxContextTokens),
-      maxOutputTokens:Math.min(maxTokens,definition.context.maxOutputTokens,options.maxOutputTokens??maxTokens)}}}:undefined);
-  },executionId,trace);
-  let stopReason:string|null=null;
+      maxContextTokens:Math.min(contextWindow,context.maxContextTokens),
+      maxOutputTokens:Math.min(maxTokens,context.maxOutputTokens,options.maxOutputTokens??maxTokens)}}}:undefined);
+  },executionId,trace,check);
+  let stopReason:string|null=null,reply:Reply|undefined,saved:AssistantSnapshot|undefined;
   try {
     signal.throwIfAborted();
     const selection=trace?.begin('tools');
     selection?.put('result',{tools:[...tools.values()].map(({ref,declaration})=>({ref,declaration})),diagnostics:diagnostics.filter(item=>item.event==='selection'||item.event==='provider')});
     selection?.end();
-    const plan=budget({trace,definition,model,options,prepared,history:effective,receipt,tools:[...tools.values()].map(t=>t.declaration),
+    const plan=budget({trace,source,model,options,receipt,tools:[...tools.values()].map(t=>t.declaration),
       notify,requests,diagnostics,commit:cut=>{
         const position=record?.compaction(cut);
         if(position) compactionId=position.entryId;
         return position?.entryId??null;
       },onCompact:e=>observe(observer.compact,e)});
-    const reply=await drive({trace,scope,tools,requests,plan,record,notify,diagnostics,onDelta:observer.delta,onAssistant:v=>observe(observer.assistant,v),onTool:v=>observe(observer.tool,v),advance:id=>{tip=id;}});
-    if(!record) return reply;
+    reply=await drive({trace,model:info,signal,check,tools,requests,plan,record,notify,diagnostics,onDelta:observer.delta,
+      onAssistant(snapshot){
+        if(!formal)observe(observer.assistant,snapshot);
+        // Keep only the latest saved reply. A tool batch cannot become the final answer.
+        else saved=snapshot.message.content.some(b=>b.type==='toolCall')?undefined:snapshot;
+      },
+      onTool:v=>observe(observer.tool,v),advance:id=>{tip=id;}});
+    observe(observer.finished,reply.finishReason);
+    if(!formal) return reply;
     if(reply.finishReason==='length') stopReason='length';
   } catch(error) {
-    if(!record) throw error;
+    if(!formal) throw error;
     stopReason=signal.aborted?'cancelled':safeCode(error,'EXECUTION_FAILED');
   }
   const outcome={usage:requests.usage,diagnostics};
-  const settlement=record!.settle(stopReason?{...outcome,status:'stopped',stopReason}:{...outcome,status:'completed',stopReason:null});
+  const settlement=formal.record.settle(stopReason?{...outcome,status:'stopped',stopReason}:{...outcome,status:'completed',stopReason:null});
   for(const message of settlement.committed) notify('messageCommitted',message);
-  return settlement;
+  return {...settlement,text:reply?.text??(saved?textOf(saved.message):''),...(reply&&{finishReason:reply.finishReason})};
 }
-export async function execute(task:Temporary,observer:ProgressObserver={}):Promise<Reply>{
-  const result=await perform(task,observer);
-  if(!('finishReason' in result)) throw Error('INVALID_EXECUTION');
-  return result;
+export function execute(task:Temporary,observer:ProgressObserver={}):Promise<Reply>{
+  return perform(task,observer);
 }
-export async function run(task:Formal,observer:RunObserver):Promise<Settlement>{
-  const result=await perform(task,observer,task.trace?observeWrites(task.record,task.trace):task.record);
-  if(!('throughSeq' in result)) throw Error('INVALID_SETTLEMENT');
-  return result;
+export function complete(task:Direct,observer:ProgressObserver={}):Promise<Reply>{
+  return perform(task,observer);
+}
+export function run(task:Formal,observer:RunObserver):Promise<RunOutcome>{
+  return perform(task,observer);
 }

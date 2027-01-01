@@ -3,15 +3,16 @@ import {createThreads,openDatabase} from '@sillyrealms/server/testing';
 import {start} from '@sillyrealms/server';
 import {readFile,cp,readdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
-import {shopFixture} from '../fixtures/shop.js';
+import {innBundle} from '../fixtures/shop.js';
 import {service} from '../fixtures/server.js';
+import {pack} from '../fixtures/plugins/index.js';
 import {modelServer} from '../fixtures/model-server.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 
 it('restores a closed workspace with a real save, encrypted credential boundary and original entries',async()=>{
   const model=await modelServer('ok','unchanged');
   const {call,options,server}=await service(model.url,undefined,undefined,{assetRoot:resolve('apps/server/dist/bootstrap')});
-  await call('/worlds/import','POST',process.env.SR_TEST_WORLDS?await readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.5.0.zip')):await shopFixture());
+  await call('/worlds/import','POST',await innBundle());
   const {id}=await call('/api-model-configs','POST',textConfig);
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',userCharacterId:'keeper',openingId:'morning-service'});
   const path='/sessions/'+sessionId,thread=path+'/threads/main/runs';
@@ -21,7 +22,9 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   const original=await call(thread);
   expect(original.items).toHaveLength(2);
   expect(model.requests).toHaveLength(1);
-  const plugin=(await call('/plugins')).items[0];
+  const {installId}=await call('/plugins/inspect','POST',await pack());
+  const {item:plugin}=await call('/plugins/install','POST',{installId});
+  expect(plugin.enabled).toBe(false);
   await call('/plugins/'+plugin.id+'/pinned','PATCH',{installationRevision:plugin.installationRevision,pinned:true});
   await server.close();
   const root=options.dataRoot+'-restore';
@@ -57,7 +60,9 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   expect((await get(path)).runtimeConfig.ui).toEqual(runtimeConfig.ui);
   expect((await get(path)).world.openingId).toBe('morning-service');
   expect((await get('/api-model-configs/'+id)).credentialStatus).toBe('missing');
-  expect((await get('/plugins')).items[0].enabled).toBe(false);
+  const restored=await get('/plugins');
+  expect(restored.items).toContainEqual(expect.objectContaining({id:plugin.id,enabled:false}));
+  expect(restored.items.every((item:{enabled:boolean})=>!item.enabled)).toBe(true);
   expect(await get('/plugins/navigation')).toEqual({pinnedPlugins:[plugin.id],items:[]});
   expect(model.requests).toHaveLength(1);
 },30000);

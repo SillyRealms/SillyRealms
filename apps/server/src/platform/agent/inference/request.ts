@@ -4,12 +4,13 @@ import type {BoundModel,Diagnostic,GenerationOptions,ModelRequest,ModelResponse,
 import {cancellable,safeCode} from '../values.js';
 import {emptyUsage,addUsage} from './usage.js';
 
-type Input=Pick<ModelRequest,'messages'|'tools'|'onPartial'> & {phase:Phase;maxOutputTokens:number};
+type Input=Pick<ModelRequest,'messages'|'tools'|'onPartial'|'preservePrefix'> & {phase:Phase;maxOutputTokens:number};
 export function requester(model:BoundModel,options:GenerationOptions,signal:AbortSignal,
-  notify:Notify,diagnostics:Diagnostic[],progress:(usage:Usage,adopt:boolean,requestUsage:Usage|undefined)=>void,executionId:string,trace?:Observation) {
+  notify:Notify,diagnostics:Diagnostic[],progress:(usage:Usage,adopt:boolean,requestUsage:Usage|undefined)=>void,executionId:string,trace?:Observation,check?:()=>void) {
   let index=0,usage=emptyUsage();
-  async function send({maxOutputTokens,phase,messages,tools,onPartial}:Input) {
+  async function send({maxOutputTokens,phase,messages,tools,onPartial,preservePrefix}:Input) {
     signal.throwIfAborted();
+    check?.();
     const step={phase,requestIndex:++index,modelId:model.id};
     const control=new AbortController();
     const local=AbortSignal.any([signal,control.signal]);
@@ -20,6 +21,7 @@ export function requester(model:BoundModel,options:GenerationOptions,signal:Abor
     node?.put('input',{messages,tools,options:{...options,maxOutputTokens}});
     try {
       result=await cancellable(local,()=>model.request({executionId,...node&&{observation:node},messages:structuredClone(messages),tools:structuredClone(tools),
+        ...(preservePrefix!==undefined&&{preservePrefix}),
         phase,options:{...options,maxOutputTokens},maxRetries:0,signal:local,
         onPartial:snapshot=>{
           if(local.aborted) return;

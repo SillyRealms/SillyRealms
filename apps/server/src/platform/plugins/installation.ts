@@ -98,7 +98,6 @@ export function installations(root:string,service:Service,closing:AbortSignal){
           references:impacts[i]?.referenceCount??0})),
         variables:info.variables.filter(v=>!previous?.variables.includes(v)),dynamicContext:info.dynamicContext&&!previous?.dynamicContext,
         tools:additions('tools'),skills:additions('skills'),hooks:info.hooks.filter(h=>!previous?.hooks.includes(h)),
-        completion:info.hooks.includes('runCompleted'),
         removed:{tools:removed('tools'),skills:removed('skills'),hooks:previous?.hooks.filter(h=>!info.hooks.includes(h))??[],
           variables:previous?.variables.filter(v=>!info.variables.includes(v))??[],dynamicContext:!!previous?.dynamicContext&&!info.dynamicContext}};
       const timer=setTimeout(()=>{void cancel(installId).catch(()=>console.error({code:'PLUGIN_CLEANUP_FAILED'}));},ttl);

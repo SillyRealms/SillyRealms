@@ -18,7 +18,8 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
   const lease=threads.acquire(target,'run',control.signal);
   const order:string[]=[];
   let i=0;
-  const outcome=await run({executionId:lease.runId,signal:control.signal,history:lease.history,record:lease.record,
+  const meta={executionId:lease.runId,caller:{kind:'platform'},modelConfigId:'mock',target,mode:'run',agentId:definition.id} as const;
+  const outcome=await run({meta,signal:control.signal,history:lease.history,record:lease.record,
     definition,input:'input',providers:[{provider:{providerId:'demo/p',providerType:'plugin'},variables(){order.push('variables');return {};},
       dynamicContext(){order.push('context');return [{content:'keep',key:'example',title:'Example',retention:'history'},{content:'temporary',key:'example',title:'Example',retention:'temporary'}];},
       tools(){order.push('tools');return ['A','B'].map(name=>({name,parameters:{type:'object',properties:{}},description:name,
@@ -35,7 +36,7 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
     }}},{accepted(){order.push('accept');}});
   lease.release();
   expect(order).toEqual(['tools','variables','context','accept','compaction','initial','A','continuation','B','continuation']);
-  expect(outcome).toMatchObject({status:'completed',throughSeq:9,usage:{totalTokens:48}});
+  expect(outcome).toMatchObject({status:'completed',text:'final',finishReason:'stop',throughSeq:9,usage:{totalTokens:48}});
   db.close();
   db=openDatabase(dir);
   const restored=createThreads(db);
@@ -46,7 +47,7 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
   expect(restored.getRun(target,'run').messages.map(m=>m.content)).toEqual(['input','final']);
   expect(restored.usage(target).total.totalTokens).toBe(48);
   const after=restored.acquire(target,'stop',control.signal);
-  const failed=await run({executionId:'stop',history:after.history,record:after.record,signal:control.signal,
+  const failed=await run({meta:{...meta,executionId:'stop'},history:after.history,record:after.record,signal:control.signal,
     input:'still saved',definition,model:{id:'m',contextWindow:130,maxTokens:128,reasoning:false,request:async()=>{throw Error('unexpected');}}},
     {accepted(){}});
   after.release();

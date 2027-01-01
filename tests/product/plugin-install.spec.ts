@@ -168,7 +168,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
   expect(await dialog.getByText(/SillyRealms\/VN/).count()).toBe(0);
   expect(await dialog.locator('[data-source=github]').count()).toBe(0);
   expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['模板变量','动态上下文','工具','Hook']);
-  expect(await dialog.getByText(/新增能力|移除的能力|设置页|note|runSettled/).count()).toBe(0);
+  expect(await dialog.getByText(/新增能力|移除的能力|设置页|note|agentFinished/).count()).toBe(0);
   await shot('replace');
   await dialog.getByRole('button',{name:'确认换源覆盖'}).click();
   await page.locator('header h2 + [data-source=local]').waitFor();

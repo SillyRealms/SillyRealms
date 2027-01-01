@@ -1,6 +1,14 @@
 import {buffer} from 'node:stream/consumers';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
 import {ZipFile} from '@sillyrealms/server/testing';
 import {card} from './world.js';
+
+// Keep the external acceptance sample optional and out of the application distribution.
+export function innBundle(){
+  const dir=process.env.SR_TEST_WORLDS;
+  return dir?readFile(join(dir,'小饭馆-SR-1.5.1.zip')):shopFixture();
+}
 
 // A minimal UI and persistence fixture. No external world assets or scripts.
 export async function shopFixture(){

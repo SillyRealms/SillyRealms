@@ -1,19 +1,21 @@
-import {stepHookNames} from '@sillyrealms/contracts/plugin';
+import {executionHookNames} from '@sillyrealms/contracts/plugin';
 import type {Attachment,Binding,CreateInstances,PluginInstance} from '../session-runtime/extension.js';
 
 type Instance=PluginInstance & {users:number;idle?:()=>void};
-const stepHooks=new Set<string>(stepHookNames);
 export const createPluginInstances:CreateInstances=drain=>{
   const entries=new Map<string,Instance>();
   const live=new Set<Instance>();
   const deletions=new Set<Instance>();
-  const notifications=new Set<string>(), steps=new Set<string>();
+  const notifications=new Map<string,Set<string>>();
   function index(id:string,instance?:Instance){
-    notifications.delete(id);
-    steps.delete(id);
-    const hooks=Object.keys(instance?.hooks??{});
-    if(hooks.length||instance?.source?.completion)notifications.add(id);
-    if(hooks.some(k=>stepHooks.has(k)))steps.add(id);
+    for(const [mode,names] of Object.entries(executionHookNames)){
+      const ids=notifications.get(mode);
+      ids?.delete(id);
+      if(names.some(key=>instance?.hooks?.[key])){
+        if(ids)ids.add(id);
+        else notifications.set(mode,new Set([id]));
+      }
+    }
   }
   function release(instance:Instance){
     if(--instance.users===0)instance.idle?.();
@@ -60,16 +62,15 @@ export const createPluginInstances:CreateInstances=drain=>{
   function acquire(ids:readonly string[],mode?:Binding['mode']) {
     const bound=new Map<string,PluginInstance>();
     const subscribers=new Map<string,[string,PluginInstance][]>();
-    const requested=new Set(ids);
-    const listeners=mode==='execute'?steps:notifications;
-    const candidates=mode?new Set([...listeners,...requested]):requested;
+    const listeners=mode&&notifications.get(mode);
+    const candidates=new Set(listeners?[...listeners,...ids]:ids);
     for(const id of candidates){
       const instance=entries.get(id);
       if(!instance)continue;
-      const hooks=Object.keys(instance.hooks??{}).filter(k=>mode!=='execute'||stepHooks.has(k));
-      if(!requested.has(id)&&!hooks.length&&!(mode==='run'&&instance.source?.completion))continue;
       bound.set(id,instance);
-      for(const key of hooks){
+      if(!mode||!instance.hooks)continue;
+      for(const key of executionHookNames[mode]){
+        if(!instance.hooks[key])continue;
         const list=subscribers.get(key)??[];
         list.push([id,instance]);
         subscribers.set(key,list);
@@ -86,7 +87,7 @@ export const createPluginInstances:CreateInstances=drain=>{
     for(const instance of live)instance.abort.abort();
     entries.clear();
     deletions.clear();
-    notifications.clear();steps.clear();
+    notifications.clear();
   }
   return {deletions,prepareRegistration,acquire,inUse,close,
     lookup:(id:string)=>entries.get(id),sources:()=>[...entries.values()].flatMap(e=>e.source??[])};

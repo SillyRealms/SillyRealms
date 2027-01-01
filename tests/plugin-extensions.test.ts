@@ -29,7 +29,8 @@ it('routes two equal tool names in definition order, with independent variables 
   expect(results.map(m=>m.content[0]?.text)).toEqual(['result test/b','result test/a']);
   await open().execute(input);
   expect(requests.at(-1)!.messages.filter(m=>m.role==='toolResult').map(m=>m.toolName)).toEqual(['search_test_b','search_test_a']);
-  expect(notices).toHaveLength(1);
+  await expect.poll(()=>notices.length).toBe(2);
+  expect(notices[1]!.data).not.toHaveProperty('runId');
 });
 
 it('runs a standalone definition without reaching a world or preparing plugin capabilities',async()=>{

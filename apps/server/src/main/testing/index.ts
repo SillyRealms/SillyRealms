@@ -1,12 +1,11 @@
 // Test composition only. The production compiler excludes this entry.
-export {run,execute} from '../../platform/agent/index.js';
+export {run,execute,complete} from '../../platform/agent/index.js';
 export {createThreads,schema} from '../../platform/threads/index.js';
 export {openDatabase} from '../../infra/sqlite/connection.js';
 export {createScratch} from '../../infra/files/scratch.js';
 export {createSettings,schema as settingsSchema} from '../../platform/settings/index.js';
 export {createModels,schema as modelsSchema} from '../../platform/models/index.js';
 export {createPresets,schema as presetsSchema} from '../../platform/agent-definitions/index.js';
-export {complete} from '../../platform/agent/index.js';
 export {builtinModels} from '@earendil-works/pi-ai/providers/all';
 export {createSessions,schema as sessionSchema} from '../../platform/sessions/index.js';
 import {createSessionRuntime as composeRuntime} from '../../platform/session-runtime/index.js';

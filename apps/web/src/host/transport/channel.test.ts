@@ -9,7 +9,7 @@ it('accepts exactly one port from only the right origin, window, nonce and versi
     const ctrl=new AbortController(),onConnect=vi.fn(),onNavigate=vi.fn(),mismatch=vi.fn();
     const load=listenForFrame({url,source:()=>source,signal:ctrl.signal,onConnect,onNavigate,mismatch});
     const {port1,port2}=new MessageChannel();
-    expect(protocol).toBe(14);
+    expect(protocol).toBe(15);
     const data={type:'sr-frame-ready',version:protocol,nonce:'nonce'};
     const emit=(fields:object)=>bus.dispatchEvent(Object.assign(new Event('message'),{data,origin:url.origin,source,ports:[port1],...fields}));
     for(const wrong of [{source:{}},{origin:'https://example.com'},{ports:[]},{ports:[port1,port2]},{data:{...data,version:protocol-1}},{data:{...data,nonce:'old'}}])emit(wrong);

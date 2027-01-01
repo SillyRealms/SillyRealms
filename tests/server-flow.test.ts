@@ -57,7 +57,7 @@ test('through loopback request/observation share admission, deltas and authorita
   expect((await call(runs+'/'+accepted.runId)).messages.map((m:{content:string})=>m.content)).toEqual([message,'Okay']);
   expect((await call(runs)).items[0].id).toEqual(accepted.runId);
   expect((await call('/agent/execute','POST',{sessionId,agentId:'narrative',input:'临时'})).text).toBe('Okay');
-  expect((await call('/agent/complete','POST',{sessionId,messages:[{role:'user',content:'direct'}]})).text).toBe('Okay');
+  expect((await call('/agent/complete','POST',{sessionId,options:{maxOutputTokens:128},messages:[{role:'user',content:'direct'}]})).text).toBe('Okay');
   expect((await call(runs)).items).toHaveLength(2);
   await call(session+'/threads','POST',{id:'friend'});
   await watch.until('thread.created');

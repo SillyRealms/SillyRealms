@@ -30,10 +30,10 @@
         "source": "sillyrealms--action-suggestions.zip",
         "repositoryId": "1510235143",
         "repository": "SillyRealms/action-suggestions",
-        "commit": "85d945bb34bd2f2ed465d4fd2361aec3b539ee2b",
+        "commit": "91cfe8c0dfb440504a00b013794b698c7b64ebae",
         "id": "sillyrealms/action-suggestions",
-        "version": "0.0.8",
-        "sha256": "06a6d66fe490041d9b853c50be34efa93b1fb9ec70e93fdcc5412233d9972043"
+        "version": "0.0.9",
+        "sha256": "0c542da4cc5d3ed4e905a983cd253d73989a6d66ba79b45ea0c6266b3dee3f1d"
       }
     ]
   }

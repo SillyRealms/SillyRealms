@@ -2,9 +2,9 @@
 
 世界卡把界面写进 `data.ui`。插件把界面写进 `manifest.json` 顶层 `ui`。会话中所有启用的贡献共享平台提供的阅读区和输入框。服务端脚本负责变量、上下文、工具和生命周期 Hook。纯 UI 插件只需清单和用到的组件文件。
 
-## 前端 SDK 0.4.0
+## 前端 SDK 0.5.0
 
-组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 14。升级时要更新组件源码，旧入口没有别名。服务端脚本仍使用各自的 ctx。
+组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 15。服务端脚本使用 `@sillyrealms/plugin-sdk` 0.4.0。升级时需更新源码并重新生成声明，旧入口没有别名。
 
 | 用途 | Hook | 能力 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 | 事件 | `useSRSessionEvents()` | subscribe 返回取消函数 |
 | 线程 | `useSRThreadAPI()` | create、list、get、delete、usage |
 | 轮次 | `useSRRunAPI()` | query、get、deleteTail、stop、getData、queryData、setData、deleteData |
-| 世界状态 | `useSRStateAPI()` | query、update，作用域见[状态读写](runtime/stage.md) |
+| 世界状态 | `useSRStateAPI()` | query、update，作用域见[状态读写](runtime/stage.md#世界状态与组件) |
 | 推理 | `useSRAgentAPI()`、`useSRModelConfigAPI()` | 正式 run、临时 execute、直接 complete，以及模型配置 list、describe |
 | 生成与文件 | `useSRCapabilityAPI()`、`useSRAssetAPI()` | generateImages、tts，以及文件 get、read、write |
 | 插件 | `useSRPlugin()` | 本插件 pluginData |
@@ -39,12 +39,64 @@ export default function Suggest() {
         agentId, threadId: thread.id, input: rawArgs || '给出一句行动建议'
       }, {signal})
       signal.throwIfAborted()
-      await composer.setDraft(reply.text)
+      if (reply.finishReason === 'stop') await composer.setDraft(reply.text)
     }
   })
   return null
 }
 ```
+
+### 选择 Agent 调用方式
+
+插件和世界卡通过会话组件的 `useSRAgentAPI()` 发起请求。命令可复用组件顶层取得的 API。Host 绑定会话和来源，组件无需传递身份。插件主页、设置页和服务端脚本没有 Agent 调用权限。
+
+| 方法 | 提交的内容 | 上下文与结果 |
+| --- | --- | --- |
+| `run` | `agentId`、非空 `input`，可选 `threadId` | 按预设重新构建上下文，受理后创建正式轮次，返回 `completed` 或 `stopped` |
+| `execute` | 与 `run` 相同 | 读取线程窗口并重新构建预设上下文，临时压缩只在本次有效，不写线程 |
+| `complete` | 完整有序的 `messages`，可选 `plugins` | 直接使用消息，不接受预设、线程或 `input`，不加载历史、不压缩、不写线程 |
+
+下例把正式发送和翻译封装在一个自定义 Hook 中。会话组件在顶层调用 `useStoryActions()` 取得两个函数。前面的命令示例演示了 `execute`。
+
+```ts
+import {useSRAgentAPI} from '@sillyrealms/sdk'
+
+export function useStoryActions() {
+  const agent = useSRAgentAPI()
+
+  async function send(input: string, signal: AbortSignal) {
+    const reply = await agent.run(
+      {agentId: 'narrative', input, threadId: 'main'},
+      {signal, onAccepted: runId => console.log('已受理', runId)}
+    )
+    if (reply.status === 'stopped') throw Error(reply.stopReason)
+    return reply.text
+  }
+
+  async function translate(name: string, signal: AbortSignal) {
+    const reply = await agent.complete({
+      tag: 'translate',
+      messages: [
+        {role: 'system', content: '翻译地名，只返回英文。'},
+        {role: 'user', content: '南渡口'},
+        {role: 'assistant', content: 'South Ferry Landing'},
+        {role: 'user', content: name}
+      ],
+      options: {maxOutputTokens: 128}
+    }, {signal, timeoutMs: 30000})
+    if (reply.finishReason !== 'stop') throw Error('翻译已截断')
+    return reply.text
+  }
+
+  return {send, translate}
+}
+```
+
+三种方法均可传 `modelConfigId`、`tag` 和生成参数 `options.temperature`、`options.thinkingLevel`。省略模型时使用存档选择。用途标记 `tag` 只向发起插件实例的 Hook 公开，不能用于鉴权。调用控制 `signal`、`timeoutMs`、`onEvent` 放在第二个参数。只有 `run` 接受 `onAccepted`。
+
+`complete` 默认没有工具或技能。通过 `plugins: ['studio/shop']` 可加载该插件允许模型调用的工具和技能。消息按原顺序发送，工具续调保留完整前缀。每次请求均检查输入和预留输出，超限返回 `CONTEXT_WINDOW_EXCEEDED`。如果模型的最大输出量占满整个窗口，可在 `options.maxOutputTokens` 指定较小的预留值。两个临时方法都返回 `text`、`finishReason` 和 `usage`，`length` 表示截断。
+
+卸载、断连或中断调用信号会取消临时请求和未受理的正式请求。正式受理以服务端事务提交为准，之后断开只会停止观察。要停止已受理的任务，使用准确的 `threadId`、`runId` 调用 `runs.stop`。回执丢失时先查询原线程，避免重复提交。详见[组件调用生命周期](runtime/stage.md#agent-调用与取消)。
 
 ## 发布插件
 
@@ -58,7 +110,7 @@ export default function Suggest() {
 
 ## 最小插件
 
-将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统预设时，无需在叙事预设中添加此插件。预设的插件列表控制模板变量、动态上下文、工具和技能，组件主动调用由目标预设决定使用哪些能力。
+将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统预设时，无需在叙事预设中添加此插件。预设的插件列表控制 `run` 和 `execute` 使用的模板变量、动态上下文、工具和技能。
 
 ```json
 {
@@ -87,7 +139,7 @@ export default function Scene() {
       const answer = await agent.execute({
         agentId: 'narrative', input: '用一句话描述当前场景'
       })
-      show(answer.text)
+      show(answer.finishReason === 'stop' ? answer.text : '回复已截断')
     } catch {
       show('请检查模型和预设后再试')
     }
@@ -104,7 +156,7 @@ export default function Scene() {
 {
   "entry": "quickjs",
   "path": "runtime/main.js",
-  "hooks": ["runCompleted"]
+  "hooks": ["agentFinished"]
 }
 ```
 
@@ -114,9 +166,10 @@ export default function Scene() {
 import { defineRuntime } from './generated/runtime'
 
 export default defineRuntime(plugin => {
-  plugin.hook('runCompleted', async (input, ctx) => {
-    if (input.threadId !== 'main') return
-    await ctx.events.emit({event:'scene.ready', data:{runId:input.runId}})
+  plugin.hook('agentFinished', async (param, ctx) => {
+    const {mode, threadId, runId} = ctx.execution
+    if (mode !== 'run' || threadId !== 'main' || param.status !== 'completed' || !runId) return
+    await ctx.events?.emit({event: 'scene.ready', data: {runId}})
   })
 })
 ```
@@ -363,10 +416,10 @@ async function removeLastPrivateTurn(runId: string) {
 
 ## 数据与时机
 
-- 使用组件 SDK 的 `useSRSessionEvents()` 订阅 `run.completed`，并按 threadId 判断是否处理。正式 `agent.run` 和临时 `agent.execute` 均须显式传 agentId。发送主线消息可先读取并检查 `session.runtimeConfig.agentId`。字面模型请求用 complete。订阅随组件卸载释放，页面退出后仍需处理的结果可交给[完成 Hook](runtime/plugins.md#完成事件-hook)。
+- 使用组件 SDK 的 `useSRSessionEvents()` 订阅 `run.completed`，并按 threadId 判断是否处理。发送主线消息可先读取并检查 `session.runtimeConfig.agentId`。订阅随组件卸载释放，离页后已受理的正式轮次仍可由[服务端 Hook](runtime/plugins.md#hook-名称和触发资格)处理。
 - 服务端脚本按需要在清单 `runtime` 声明 variables、dynamicContext、tools、hooks，导出同名实现。`variables` 提供结构化值，明确引用时才读取。`dynamicContext` 返回数组，每项含 key、title、content、retention，可选 detail 和 dedup。平台填写来源和消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。
-- 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。临时调用只可读历史轮次。
-- 在 `runtime.hooks` 声明 `"runCompleted"` 并绑定 `plugin.hook('runCompleted', handler)`，或直接提供 `hooks.runCompleted`。事件按已启用实例的声明订阅投递，无须加入预设的插件列表。普通 Hook 没有推理入口。完成 Hook 可按版本写原轮，或用 `await ctx.agent.complete({instruction:'判断本轮任务是否完成'})` 分析一次。每个来源都可能产生额外费用，可在原轮[观测](runtime/trace.md#完成事件与分析请求)中单独查用量。
+- 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。`execute` 有真实线程时可读取历史窗口，`complete` 没有线程窗口。
+- 在 `runtime.hooks` 声明 `"agentFinished"` 并绑定 `plugin.hook('agentFinished', handler)`。执行通知按启用实例投递，无须加入预设。回调使用 `(param, ctx)`，从 `ctx.execution` 读取身份。只有正式成功结算的终态能按版本写入原轮。临时成功的正文只交付直接调用方及发起插件实例。服务端 Hook 无法发起推理。前端主动发起的每次推理都有独立的[观测与用量](runtime/trace.md)。
 - 业务结果可用 runs.setData 存到已有轮次。世界 global、session、run 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
 - [插件清单与脚本](runtime/plugins.md) · [世界能力](runtime/world-capabilities.md) · [组件与命令](runtime/stage.md) · [作者测试包](../tests/fixtures/extensions/index.ts) · [行动建议](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)
 
@@ -376,7 +429,7 @@ async function removeLastPrivateTurn(runId: string) {
 
 ```json
 {
-  "specVersion": "1.1",
+  "specVersion": "1.0",
   "data": {
     "state": {
       "run": [
@@ -397,6 +450,6 @@ async function removeLastPrivateTurn(runId: string) {
 
 ## 工具名称
 
-清单、脚本和工具 Hook 使用原名。模型声明会消歧。`alice/memory` 的 `search` 通常为 `search_alice_memory`，`bob/wiki` 的同名工具为 `search_bob_wiki`。模型可自行决定是否调用。
+清单与脚本使用工具原名。平台先校验调用参数，工具提供方在实现内处理业务规则和结果。模型声明会消歧。`alice/memory` 的 `search` 通常为 `search_alice_memory`，`bob/wiki` 的同名工具为 `search_bob_wiki`。模型可自行决定是否调用。
 
 技能内置工具沿用 `read_skill` 和 `run_skill_script`。世界工具 `read_materials` 只在存在可读资料时提供。平台工具使用原名。有歧义或过长的插件工具使用可读前缀、`__sr_` 及结构化身份摘要，总长至多 64 个 ASCII 字符。需要在指令中点名时按模型声明核对，平台不会改写自由文本。模板用 `<%- world.user.name %>` 读取玩家名。结果按原助手消息配对，停用、更新和重启均不改历史名称。

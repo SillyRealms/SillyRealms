@@ -10,7 +10,7 @@ import {installZip} from './fixtures/plugins/index.js';
 import {service,sse,stream} from './fixtures/server.js';
 
 const identity={id:'demo/weather',specVersion:'0.4',name:'Weather',version:'1.0.0'};
-const runtime={entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted']};
+const runtime={entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']};
 
 async function project(manifest:object){
   const root=await mkdtemp(join(tmpdir(),'sr-author-'));
@@ -56,7 +56,7 @@ it('builds a typed multi-file runtime from the current manifest and calls it thr
     export default defineRuntime(plugin=>{
       plugin.variables(()=>({region:'archipelago'}))
       plugin.dynamicContext(scope=>[{key:'sail',title:'Sail',content:'wind-'+scope.input,retention:'temporary'}])
-      plugin.hook('runCompleted',()=>{})
+      plugin.hook('agentFinished',()=>{})
       bind(plugin)
     })`);
   expect(cli('validate')).toContain('demo/weather 1.0.0 OK');
@@ -76,19 +76,19 @@ it('builds a typed multi-file runtime from the current manifest and calls it thr
 
 it('uses QuickJS for raw JS and generated JS modules and reports declaration mismatches without writing a ZIP',async()=>{
   const {cli,put,root}=await project({...identity,runtime});
-  await put(runtime.path,'({hooks:{runCompleted(){}}})');
+  await put(runtime.path,'({hooks:{agentFinished(){}}})');
   expect(cli('validate')).toContain('OK');
   await put(runtime.path,'({hooks:{}})');
-  expect(cli('build',false)).toMatch(/PLUGIN_DECLARATION_MISMATCH.*runtime.hooks.0.*hooks.runCompleted.*missing/);
+  expect(cli('build',false)).toMatch(/PLUGIN_DECLARATION_MISMATCH.*runtime.hooks.0.*hooks.agentFinished.*missing/);
   const source=`import {defineRuntime} from './generated/runtime'
     import {bind} from './hooks'
     export default defineRuntime(plugin=>{ bind(plugin) })`;
   await put(runtime.path,source);
   await put('runtime/hooks.js',`/** @param {import('./generated/runtime').Plugin} plugin */
-    export function bind(plugin){ plugin.hook('runCompleted',()=>{}) }`);
+    export function bind(plugin){ plugin.hook('agentFinished',()=>{}) }`);
   expect(cli('validate')).toContain('OK');
   await put(runtime.path,source.replace('bind(plugin)','bind(plugin); bind(plugin)'));
-  expect(cli('build',false)).toMatch(/runtime.hooks.0.*hooks.runCompleted.*duplicate/);
+  expect(cli('build',false)).toMatch(/runtime.hooks.0.*hooks.agentFinished.*duplicate/);
   expect(existsSync(join(root,'dist'))).toBe(false);
 },45000);
 

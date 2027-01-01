@@ -1,15 +1,15 @@
-import type {HookEvents,HookInputs} from '@sillyrealms/contracts/hooks';
+import type {HookEvents,AgentExecution} from '@sillyrealms/contracts/hooks';
 import type {Span} from '@sillyrealms/contracts/observation';
 import {eventProvider,hookEmission,type HookEvent} from '@sillyrealms/contracts/session-events';
 
 export type PublishProvider=(notice:HookEvent)=>void;
 type Attempt={event:string|null;bytes:number;result:string};
 
-export function bindHookEvents(id:string,input:HookInputs[keyof HookInputs],signal:AbortSignal,
+export function bindHookEvents(id:string,execution:AgentExecution,signal:AbortSignal,
   publish?:PublishProvider,span?:Span,check?:()=>void){
-  const {sessionId,threadId}=input;
+  const {sessionId,threadId,runId}=execution;
   if(!sessionId)return;
-  const target={sessionId,...threadId&&{threadId},...'runId' in input&&{runId:input.runId}};
+  const target={sessionId,...threadId&&{threadId},...runId&&{runId}};
   const attempts:Attempt[]|undefined=span?[]:undefined;
   let active=true;
 

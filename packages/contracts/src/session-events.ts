@@ -48,15 +48,37 @@ export type RunPage = {
   tipEntryId: string | null, activeRunId: string | null
 }
 export type RunDeletion = {
-  threadId: string, deletedRunId: string, latestRunId: string | null, tipEntryId: string | null
+  /** 被删除轮次所属的线程 */
+  threadId: string
+  /** 已删除的尾轮 ID */
+  deletedRunId: string
+  /** 删除后的最新轮次 ID，没有剩余轮次时为 null */
+  latestRunId: string | null
+  /** 删除后的线程尾条目 ID，空线程为 null */
+  tipEntryId: string | null
 }
-export type RunDeleted = RunDeletion & { sessionId: string, timestamp: number }
+export type RunDeleted = RunDeletion & {
+  /** 删除发生的存档 ID */
+  sessionId: string
+  /** 删除提交时间，Unix 毫秒 */
+  timestamp: number
+}
 export type RunDataKey = ThreadTarget & { runId: string, key: string }
 export type RunDataPage = { items: readonly (RunDataRow & {runId:string})[], nextCursor:string|null }
 export type RunDataRow = { key: string, value: Json, version: number }
 export type RunUsage = {
-  inputTokens: number, outputTokens: number, totalTokens: number
-  cacheReadTokens: number, cacheWriteTokens: number, complete: boolean
+  /** 已知输入 Token，已包含缓存读写 */
+  inputTokens: number
+  /** 已知输出 Token，已包含推理消耗 */
+  outputTokens: number
+  /** 从缓存读取的输入 Token */
+  cacheReadTokens: number
+  /** 写入缓存的输入 Token */
+  cacheWriteTokens: number
+  /** inputTokens + outputTokens，缓存不再累加 */
+  totalTokens: number
+  /** 用量数据是否完整，缺报时为 false，已知值仍保留 */
+  complete: boolean
 }
 export type ThreadEvent = { sessionId: string, threadId: string }
 export type RunEvent = ThreadEvent & {

@@ -3,20 +3,20 @@ import {createScript} from './index.js';
 
 it('captures bounded script diagnostics only on request and keeps the flag out of the guest context',async()=>{
   const vm=createScript(`({hooks:{
-    async runSettled(_,ctx){
+    async agentFinished(_,ctx){
       if('captureError' in ctx||'errorLimits' in ctx||typeof exception!=='undefined')throw Error('leaked');
       throw '异步失败';
     },
-    beforeToolUse(){
+    beforeModelRequest(){
       throw {name:'Custom',message:'x'.repeat(5000),stack:'y'.repeat(9000),secret:'hidden',toJSON(){throw Error()}};
     }
   }})`);
   const signal=new AbortController().signal;
-  const req={path:['hooks','runSettled'],args:[{}],signal};
+  const req={path:['hooks','agentFinished'],args:[{}],signal};
   try {
     await expect(vm.call(req)).rejects.toThrow('SCRIPT_FAILED');
     await expect(vm.call({...req,captureError:true})).rejects.toEqual({name:'Error',message:'异步失败'});
-    await expect(vm.call({...req,path:['hooks','beforeToolUse'],captureError:true})).rejects.toEqual({
+    await expect(vm.call({...req,path:['hooks','beforeModelRequest'],captureError:true})).rejects.toEqual({
       name:'Custom',message:'x'.repeat(4096),stack:'y'.repeat(8192)
     });
   }finally{await vm.close();}
@@ -40,28 +40,22 @@ it('frees interrupted workers, bounded queues and pending RPC operations',async(
   expect(vm.pending).toBe(0);
 });
 it('does not expose host globals, extra operations or the application Agent API',async()=>{
-  const vm=createScript(`({hooks:{runSettled(_,ctx){
+  const vm=createScript(`({hooks:{agentFinished(_,ctx){
     if(ctx.agent||ctx.data||ctx.history||typeof process!=='undefined'||typeof fetch!=='undefined'||typeof require!=='undefined'||typeof rpc!=='undefined')throw Error();
     return {denied:true};
   }}})`);
   const signal=new AbortController().signal;
-  expect(await vm.call({path:['hooks','runSettled'],signal,args:[{}]})).toBeNull();
+  expect(await vm.call({path:['hooks','agentFinished'],signal,args:[{}]})).toBeNull();
   await vm.close();
 });
 
-it('keeps independent invocations out of the regular queue with CPU and cancellation protection',async()=>{
-  const vm=createScript('({async hold(ctx){return await ctx.gate.wait({})},fast(){return 1},loop(){for(;;){}}})');
+it('interrupts loops on the ordinary callback queue and still accepts subsequent calls',async()=>{
+  const vm=createScript('({loop(){for(;;){}}, next(){return 1}})');
   const signal=new AbortController().signal;
-  let arrived!:()=>void;
-  const started=new Promise<void>(resolve=>{arrived=resolve;});
-  const slow=vm.callIndependent({path:['hold'],signal,ports:{'gate.wait':()=>new Promise(()=>arrived())}});
-  const stopped=expect(slow).rejects.toThrow('SCRIPT_CANCELLED');
   try{
-    await started;
-    expect(await vm.call({path:['fast'],signal})).toBe(1);
-    await expect(vm.callIndependent({path:['loop'],signal})).rejects.toThrow('SCRIPT_FAILED');
+    await expect(vm.call({path:['loop'],signal})).rejects.toThrow('SCRIPT_FAILED');
+    expect(await vm.call({path:['next'],signal})).toBe(1);
   }finally{await vm.close();}
-  await stopped;
   expect(vm.pending).toBe(0);
 });
 

@@ -3,14 +3,14 @@ import type {HookInputs} from '@sillyrealms/server/testing';
 import {environment,input,observer,type Query} from './fixtures/session-sources.js';
 
 function watch({runtime,thread}:Awaited<ReturnType<typeof environment>>) {
-  const names:string[]=[],stops:HookInputs['runSettled'][]=[];
+  const names:string[]=[],stops:(HookInputs['agentFinished']&{agentId?:string})[]=[];
   const listen=(name:string)=>()=>{names.push(name);};
   const held:boolean[]=[];
   runtime.register('watch',{hooks:{
-    userPromptSubmitted:listen('prompt'),runAccepted:listen('accepted'),messageCommitted:msg=>names.push(msg.role),
+    agentStarted:listen('prompt'),runAccepted:listen('accepted'),messageCommitted:msg=>names.push(msg.role),
     beforeModelRequest:listen('pre'),afterModelRequest:listen('post'),beforeCompaction:listen('preCompact'),afterCompaction:listen('postCompact'),
-    beforeToolUse:listen('tool'),afterToolUse:listen('result'),runInterruptRequested:listen('interrupt'),
-    runSettled:msg=>{names.push('stop');held.push(thread.host.hasLease(msg.sessionId));stops.push(msg);},
+    agentFinished:(param,{execution})=>{names.push('stop');held.push(!!execution.sessionId&&thread.host.hasLease(execution.sessionId));
+      stops.push({...param,...execution.agentId&&{agentId:execution.agentId}});},
   }});
   return {names,stops,held};
 }
@@ -35,14 +35,14 @@ async function paused() {
   };
   return {...env,pause,request,...watch(env)};
 }
-it('commits once before inference, reuses bindings for compaction and tool loops and releases before runSettled',async()=>{
+it('commits once before inference, reuses bindings for compaction and tool loops and releases before agentFinished',async()=>{
   const env=await environment();
   const {thread,target,runtime,script,order,open,events}=env;
   env.add();
   const {names,stops,held}=watch(env);
   const log=vi.spyOn(console,'error').mockImplementation(()=>{});
-  runtime.register('observer',{hooks:{userPromptSubmitted(){throw Error('isolated');},messageCommitted:()=>new Promise(()=>{}),
-    runAccepted:()=>Promise.reject(Error('isolated')),beforeToolUse:()=>({deny:true})}});
+  runtime.register('observer',{hooks:{agentStarted(){throw Error('isolated');},messageCommitted:()=>new Promise(()=>{}),
+    runAccepted:()=>Promise.reject(Error('isolated')),beforeModelRequest:()=>({deny:true})}});
   thread.seed(target,{agentId:'story',content:'x'.repeat(3200)});
   script.push('','t1_demo_p1','t4_demo_p3');
   let receipt:string[]=[];
@@ -50,7 +50,7 @@ it('commits once before inference, reuses bindings for compaction and tool loops
   expect(receipt).toHaveLength(3);
   expect(result.status).toBe('completed');
   expect(names).toEqual(['prompt','accepted','user','preCompact','pre','post','postCompact',
-    'pre','post','assistant','tool','result','toolResult','pre','post','assistant','tool','result','toolResult','pre','post','assistant','stop']);
+    'pre','post','assistant','toolResult','pre','post','assistant','toolResult','pre','post','assistant','stop']);
   expect(held).toEqual([false]);
   expect(stops[0]).toMatchObject({throughSeq:11,versions:{'demo/p1':1,'demo/p2':1,'demo/p3':1},status:'completed',usage:{totalTokens:28}});
   expect(events.map(e=>e.name)).toContain('run.summarized');
@@ -84,8 +84,9 @@ it('holds the credential before async work and separates observer disconnect, st
   expect((await run).status).toBe('stopped');
   pause.resolve();
   expect((await second).status).toBe('completed');
-  expect(stops.map(s=>s.status)).toEqual(['stopped','completed']);
-  expect(names.filter(n=>n==='interrupt')).toHaveLength(1);
+  expect(stops.map(s=>s.status)).toEqual(['failed','cancelled','completed']);
+  expect(stops[1]).toMatchObject({errorCode:'CANCELLED',throughEntryId:expect.any(String)});
+  expect(names.filter(n=>n==='stop')).toHaveLength(3);
   expect(thread.active(target)).toBeNull();
   await expect(open().stop('main',active.runId)).rejects.toThrow();
   runtime.removeThread('s','other');
@@ -120,12 +121,13 @@ it('keeps the pre-admission snapshot across retirement but respects cancellation
   expect((await second).status).toBe('completed');
   const tip=thread.tip(target);
   expect(tip).not.toBeNull();
+  env.definition.plugins=[];
   const last=open().run(input,observer);
   await runtime.close();
   await expect(last).rejects.toThrow();
   expect(thread.host.hasLease('s')).toBe(false);
   expect(thread.tip(target)).toEqual(tip);
-  expect(stops).toHaveLength(1);
+  expect(stops.map(s=>s.status)).toEqual(['cancelled','completed','cancelled']);
 });
 it('rolls back failed settlement and recovers once without emitting a false terminal event',async()=>{
   const env=await environment();
@@ -143,7 +145,8 @@ it('rolls back failed settlement and recovers once without emitting a false term
   expect(thread.host.recover()).toEqual([]);
   expect(thread.fact(target,runId)?.status).toBe('stopped');
   expect(thread.history(target).reader.page({view:'effective'}).items.filter(i=>i.type==='context')).toHaveLength(3);
-  expect(stops).toEqual([]);
+  expect(stops).toMatchObject([{status:'failed',errorCode:'SETTLEMENT_FAILED',finishReason:'stop'}]);
+  expect(stops[0]).not.toHaveProperty('throughSeq');
 });
 it('allows deletion during generation and refuses late writes',async()=>{
   const {open,sessions,thread,request,pause,stops}=await paused();
@@ -154,7 +157,7 @@ it('allows deletion during generation and refuses late writes',async()=>{
   pause.resolve();
   await expect(run).rejects.toThrow();
   expect(thread.host.hasLease('s')).toBe(false);
-  expect(stops).toEqual([]);
+  expect(stops).toMatchObject([{status:'failed'}]);
 });
 it('reads the latest thread for temporary inference and writes a separate run namespace without touching selection',async()=>{
   const env=await environment();
@@ -170,7 +173,7 @@ it('reads the latest thread for temporary inference and writes a separate run na
   const answer=await open().execute(input);
   expect(order('tools')).toEqual([]);
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain('later');
-  expect(names).toEqual(['pre','post']);
+  expect(names).toEqual(['prompt','pre','post','stop']);
   thread.runData(target,first.runId,'demo/p').set('a',answer.text,0);
   expect(sessions.get('s')).toEqual(before);
   expect(thread.runs(target).items).toHaveLength(2);
@@ -186,7 +189,7 @@ it('reads the latest thread for temporary inference and writes a separate run na
   await open().complete({messages:[{role:'user',content:'<%= literal %>'}]});
   expect(requests.at(-1)?.messages).toMatchObject([{role:'user',content:'<%= literal %>'}]);
   expect(calls).toEqual(['model:'+id]);
-  expect(names).toEqual([]);
+  expect(names).toEqual(Array(2).fill(['prompt','pre','post','stop']).flat());
 });
 it.each(['execute','complete'])('cancels %s on disconnect',async mode=>{
   const {open,request,pause,stops}=await paused();
@@ -196,7 +199,7 @@ it.each(['execute','complete'])('cancels %s on disconnect',async mode=>{
   control.abort();
   await expect(task).rejects.toThrow();
   pause.resolve();
-  expect(stops).toEqual([]);
+  expect(stops).toMatchObject([{status:'cancelled'}]);
 });
 
 it('scopes native draft handles to their phase and rejects late operations before admission',async()=>{
@@ -235,13 +238,16 @@ it('expires ordinary hook storage on return and retains the old binding across r
   let write!:()=>void,late!:()=>void;
   const gate=defer<void>();
   runtime.register(id,{source,hooks:{
-    userPromptSubmitted(_,ctx){
-      ctx.runData!.set('pre',true);
-      write=()=>ctx.runData!.set('expired',1);
+    agentStarted(_,ctx){
+      const data=ctx.runData;
+      if(!data||!('set' in data))throw Error();
+      data.set('pre',true);
+      write=()=>data.set('expired',1);
     },
-    async runSettled(input,ctx){
-      if(ctx.runData!.get('pre')?.value!==true)throw Error('MISSING_PRE');
-      late=()=>ctx.runData!.set('late',input.runId);
+    async agentFinished(_,ctx){
+      const data=ctx.runData;
+      if(!data||!('set' in data)||data.get('pre')?.value!==true)throw Error('MISSING_PRE');
+      late=()=>data.set('late',ctx.execution.runId!);
       await gate.promise;
     }
   }});

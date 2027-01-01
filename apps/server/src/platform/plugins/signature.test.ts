@@ -29,9 +29,9 @@ it.each([
   ['({tools:{forecast(){},bad(){}}})',{tools:[tool]},issue('tools.bad','undeclared','tools')],
   ['({tools:{}})',{tools:[tool]},issue('tools.forecast','missing','tools.0.name')],
   ['({tools:{forecast:null}})',{tools:[tool]},issue('tools.forecast','notFunction','tools.0.name')],
-  ['({hooks:{runAccepted(){}}})',{hooks:['runAccepted','runCompleted']},issue('hooks.runCompleted','missing','hooks.1')],
+  ['({hooks:{runAccepted(){}}})',{hooks:['runAccepted','agentFinished']},issue('hooks.agentFinished','missing','hooks.1')],
   ['({hooks:{runDeleted:1}})',{hooks:['runDeleted']},issue('hooks.runDeleted','notFunction','hooks.0')],
-  ['({hooks:{Stop(){}}})',{hooks:['runSettled']},issue('hooks.Stop','undeclared','hooks')],
+  ['({hooks:{Stop(){}}})',{hooks:['agentStarted']},issue('hooks.Stop','undeclared','hooks')],
   ['({other(){}})',{variables:['a']},issue('other','undeclared','')],
   ['({variables(){},tools:{}})',{variables:['a']},issue('tools','undeclared','tools')],
   ['({variables(){},["__proto__"](){}})',{variables:['a']},issue('__proto__','undeclared','')],
@@ -40,7 +40,7 @@ it.each([
 });
 
 it.each([
-  ['Missing handler hooks.runCompleted at manifest.json: runtime.hooks[1]',issue('hooks.runCompleted','missing','hooks.1')],
+  ['Missing handler hooks.agentFinished at manifest.json: runtime.hooks[1]',issue('hooks.agentFinished','missing','hooks.1')],
   ['Duplicate handler tools.forecast at manifest.json: runtime.tools[0].name',issue('tools.forecast','duplicate','tools.0.name')],
   ['Undeclared handler tools.bad at manifest.json: runtime.tools',issue('tools.bad','undeclared','tools')],
   ['Undeclared handler hooks.run.completed at manifest.json: runtime.hooks',issue('hooks.run.completed','undeclared','hooks')],
@@ -49,10 +49,10 @@ it.each([
   ['Undeclared handler hooks.run/unsafe at manifest.json: runtime.hooks',{message:'SCRIPT_FAILED'}],
   ['Expected a function for variables at manifest.json: runtime.variables',issue('variables','notFunction','variables')],
   ['Runtime setup must be synchronous and return nothing',issue('setup','invalid','path')],
-  ['Missing handler hooks.runCompleted at manifest.json: runtime.hooks[0]',{message:'SCRIPT_FAILED'}],
+  ['Missing handler hooks.agentFinished at manifest.json: runtime.hooks[0]',{message:'SCRIPT_FAILED'}],
   ['Undeclared handler tools.forecast at manifest.json: runtime.tools',{message:'SCRIPT_FAILED'}],
   ['Not a diagnostic: private token',{message:'SCRIPT_FAILED'}],
 ])('verifies bounded setup diagnostics against the real declaration for %s',async(message,expected)=>{
   const script='(()=>{throw Error('+JSON.stringify(message)+')})()';
-  await expect(inspect(script,{hooks:['runAccepted','runCompleted'],tools:[tool],variables:['a']})).rejects.toMatchObject(expected);
+  await expect(inspect(script,{hooks:['runAccepted','agentFinished'],tools:[tool],variables:['a']})).rejects.toMatchObject(expected);
 });

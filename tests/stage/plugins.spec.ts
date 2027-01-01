@@ -1,7 +1,7 @@
 import {it,expect} from 'vitest';
 import {browser} from '../fixtures/browser.js';
 import {response} from '../fixtures/model-server.js';
-import {installZip,storyPack,storyId,pack,manifest,script} from '../fixtures/plugins/index.js';
+import {installZip,pack,manifest,script} from '../fixtures/plugins/index.js';
 import {choice} from '../fixtures/world.js';
 import {imageConfig} from '../fixtures/model-credentials.js';
 
@@ -70,7 +70,11 @@ export default function Panel(){
    check(image.result.images.length===1)
    const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='),s=>s.charCodeAt(0))
    update(await assets.write('assets/demo.png',new Blob([png])))
-   check((await agent.complete({messages:[{role:'user',content:'direct'}]})).text==='Okay')
+   const progress=[],tools=[]
+   const direct=await agent.complete({options:{maxOutputTokens:128},messages:[{role:'system',content:'plain'},{role:'user',content:'direct'}],tag:'direct-check',plugins:['demo/test']},
+     {onEvent:e=>{progress.push(e.event);if(e.event==='run.tool')tools.push(e.data.tool.status)}})
+   check(direct.text==='Okay'&&progress.includes('run.delta')&&progress.filter(v=>v==='run.usage').length===2)
+   check(tools.join(',')==='running,success')
    check((await agent.execute({input:'temp',agentId:'narrative'})).text==='Okay')
    await agent.run({agentId:session.runtimeConfig.agentId,input:'main'})
    set('done')
@@ -89,7 +93,7 @@ it('binds component, command, attachments and services to the original session a
     if(String(url).includes('minimax.cn'))return Response.json({base_resp:{status_code:0},data:{audio:'fffb9000'+'00'.repeat(413)}});
     throw Error('unexpected');
   };
-  const {setup,call,enter,frame,requests,errors,model}=await browser(Array(7).fill('ok'),undefined,mock);
+  const {setup,call,enter,frame,requests,errors,model}=await browser(['ok','ok','note','ok','ok','ok','ok','ok'],undefined,mock);
   const {sessionId,runs,session}=await setup();
   await call('/api-model-configs','POST',imageConfig);
   await call('/api-model-configs','POST',{...imageConfig,providerId:'minimax-cn',modelId:'speech-2.8-hd'});
@@ -110,8 +114,16 @@ it('binds component, command, attachments and services to the original session a
     const {items}=await call(runs);
     return [items.length,items[0].status];
   }).toEqual([4,'completed']);
-  expect(model.requests).toHaveLength(7);
+  expect(model.requests).toHaveLength(8);
   expect(requests.some(r=>r.path.includes('task='))).toBe(false);
+  const direct=model.requests.find(r=>r.payload.messages.some(m=>m.content==='direct'))!;
+  expect(direct.payload.messages).toEqual([{role:'system',content:'plain'},{role:'user',content:'direct'}]);
+  expect(direct.payload.tools?.map(t=>t.function.name)).toEqual(['note_demo_test','other_demo_test']);
+  const followup=model.requests[3]!.payload;
+  expect(followup.messages.slice(0,2)).toEqual(direct.payload.messages);
+  expect(followup.messages.slice(2).map(m=>m.role)).toEqual(['assistant','tool']);
+  expect(followup.messages.at(-1)?.content).toContain('readonly-0');
+  expect(JSON.stringify([direct.payload,followup])).not.toContain('direct-check');
   expect(requests.filter(r=>r.path===runs&&r.method==='POST').map(r=>JSON.parse(r.body!))).toEqual(Array(3).fill({agentId:'narrative',input:'main'}));
   expect(requests.some(r=>r.path===session+'/world/state/update')).toBe(true);
   expect(requests.some(r=>r.path==='/assets/plugins/demo/test/assets/demo.png'&&r.method==='POST')).toBe(true);
@@ -205,7 +217,7 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
       'session.configuration.updated','run.summarizing','state.changed']:['state.changed'];
     await installZip(call,await pack({specVersion:"0.4",id,name:id,version:'1.0.0',
       runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runAccepted']}},
-    `({hooks:{async runAccepted(input,ctx){
+    `({hooks:{async runAccepted(param,ctx){
       for(const event of ${JSON.stringify(names)}){
         try {await ctx.events.emit({event,data:{version:1}})}
         catch(e){if(!['session.deleted','trace.changed'].includes(event))throw e}
@@ -244,24 +256,41 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
   expect(errors).toEqual([]);
 },30000);
 
-it('reopens a session and starts the next turn during a background analysis',async()=>{
-  const gate=response('analysis only');
-  const {setup,call,enter,frame,model,errors}=await browser(['ok',gate,'ok']);
-  const {sessionId,session,runs}=await setup();
-  await installZip(call,await storyPack("if(input.userText==='first')await ctx.agent.complete({instruction:'inspect'})"));
-  await call(session,'PATCH',{agentId:storyId,expectedAgentId:'narrative'});
+it('cancels direct completion on disconnect and keeps an accepted turn running across reload',async()=>{
+  const temp=response('temporary only'),formal=response('accepted turn');
+  const {setup,call,enter,frame,page,model,errors}=await browser([temp,formal,'ok']);
+  const {sessionId,runs}=await setup();
+  const widget=`import {useSRAgentAPI} from '@sillyrealms/sdk';
+    export default function Widget(){
+      const agent=useSRAgentAPI();
+      return <button onClick={()=>agent.complete({options:{maxOutputTokens:128},messages:[{role:'user',content:'temporary'}]}).catch(()=>{})}>temporary</button>;
+    }`;
+  await installZip(call,await pack(manifest,script,{'components/Widget.tsx':widget}));
   await enter(sessionId);
+  await frame.getByRole('button',{name:'temporary'}).click();
+  await temp.received;
+  await page.reload();
   const draft=frame.getByLabel('输入消息');
+  await draft.waitFor();
+  expect((await call(runs)).items).toHaveLength(1);
+  temp.release();
   await draft.fill('first');await draft.press('Control+Enter');
-  await gate.received;
-  await enter(sessionId);
+  await formal.received;
+  const accepted=(await call(runs)).activeRunId;
+  expect(accepted).toBeTruthy();
+  await page.reload();await draft.waitFor();
+  expect((await call(runs)).activeRunId).toBe(accepted);
+  formal.release();
+  await frame.getByText('accepted turn',{exact:false}).first().waitFor();
   await draft.fill('second');await draft.press('Control+Enter');
-  await expect.poll(()=>model.requests.length).toBe(3);
-  await expect.poll(async()=>(await call(runs)).activeRunId).toBeNull();
-  gate.release();
-  expect(await frame.getByText('analysis only').count()).toBe(0);
+  await expect.poll(async()=>{
+    const {items,activeRunId}=await call(runs);
+    return [items.length,activeRunId];
+  }).toEqual([3,null]);
+  expect(model.requests).toHaveLength(3);
+  expect(await frame.getByText('temporary only').count()).toBe(0);
   expect(errors).toEqual([]);
-},25000);
+},30000);
 
 it('isolates plugin state.changed and private data from World run fields',async()=>{
   const {call,enter,requests,frame,errors}=await browser(['ok']);
@@ -271,7 +300,7 @@ it('isolates plugin state.changed and private data from World run fields',async(
   await call('/worlds/import','POST',runCard());
   const {sessionId}=await call('/world-sessions','POST',choice);
   const view="import {useSRState,useSRSession,useSRRunAPI} from '@sillyrealms/sdk';export default function Widget(){const s=useSRSession(),runs=useSRRunAPI(),f=useSRState('hp',{scope:'session'});return <button onClick={()=>runs.setData({runId:s.thread.latestRunId,key:'state',value:{values:{hp:0}}})}>hp {f.value}</button>}";
-  const code=script.replace('runSettled(input,ctx){','async runSettled(input,ctx){await ctx.events.emit({event:"state.changed",data:{scope:"run",version:20}});');
+  const code=script.replace('agentFinished(param,ctx){','async agentFinished(param,ctx){await ctx.events.emit({event:"state.changed",data:{scope:"run",version:20}});');
   await installZip(call,await pack(manifest,code,{'components/Widget.tsx':view}));
   await enter(sessionId);
   await frame.getByText('hp 9').click();
@@ -283,3 +312,52 @@ it('isolates plugin state.changed and private data from World run fields',async(
   expect(await frame.getByText('世界状态已更新',{exact:true}).count()).toBe(0);
   expect(errors).toEqual([]);
 },25000);
+
+it('routes SDK abort to the temporary request while an accepted run requires an explicit stop',async()=>{
+  const temp=response('cancelled response'),formal=response('stopped response');
+  const {setup,call,enter,frame,model,page,errors}=await browser([temp,formal]);
+  const {sessionId,runs}=await setup();
+  const widget=`import {useState,useRef} from 'react';
+    import {useSRAgentAPI,useSRRunAPI} from '@sillyrealms/sdk';
+    export default function Widget(){
+      const agent=useSRAgentAPI(),runs=useSRRunAPI(),controller=useRef(),accepted=useRef()
+      const [result,set]=useState('')
+      const start=mode=>{
+        const signal=(controller.current=new AbortController()).signal
+        const req={agentId:'narrative',input:mode}
+        const job=mode==='run'?agent.run(req,{signal,onAccepted:id=>{accepted.current=id;set('accepted')}}):agent.execute(req,{signal})
+        job.then(()=>set('success'),e=>set(mode+' '+e.name))
+      }
+      return <>
+        <button onClick={()=>start('execute')}>Temporary request</button>
+        <button onClick={()=>start('run')}>Formal request</button>
+        <button onClick={()=>controller.current.abort()}>Abort SDK</button>
+        <button onClick={()=>runs.stop({runId:accepted.current})}>Stop turn</button>
+        <output>{result}</output>
+      </>
+    }`;
+  await installZip(call,await pack(manifest,script,{'components/Widget.tsx':widget}));
+  await enter(sessionId);
+  const click=(name:string)=>frame.getByRole('button',{name,exact:true}).click();
+  await click('Temporary request');
+  await temp.received;
+  const aborted=page.waitForEvent('requestfailed',{predicate:r=>r.url().endsWith('/agent/execute')});
+  await click('Abort SDK');
+  await frame.getByText('execute AbortError',{exact:true}).waitFor();
+  await aborted;
+  temp.release();
+  expect((await call(runs)).items).toHaveLength(1);
+  await click('Formal request');
+  await formal.received;
+  await frame.getByText('accepted',{exact:true}).waitFor();
+  const accepted=(await call(runs)).activeRunId;
+  expect(accepted).toBeTruthy();
+  await click('Abort SDK');
+  await frame.getByText('run AbortError',{exact:true}).waitFor();
+  expect((await call(runs)).activeRunId).toBe(accepted);
+  await click('Stop turn');
+  await expect.poll(async()=>(await call(runs)).items[0].status).toBe('stopped');
+  formal.release();
+  expect(model.requests).toHaveLength(2);
+  expect(errors).toEqual([]);
+},30000);

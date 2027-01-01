@@ -34,7 +34,7 @@ it('binds the SDK to a complete frozen card, edits an explicit run and refreshes
   expect(errors).toEqual([]);
 },30000);
 
-it.skipIf(!process.env.SR_TEST_WORLDS)('refreshes the packaged inn ledger after a run edit and deletion',async()=>{
+it.skipIf(!process.env.SR_TEST_WORLDS)('refreshes the packaged inn ledger and loads character portraits through the SDK',async()=>{
   const {frame,page,call,enter,errors}=await browser(['ok']);
   await page.setViewportSize({width:1360,height:860});
   await call('/api-model-configs','POST',textConfig);
@@ -44,11 +44,17 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('refreshes the packaged inn ledger after 
   const session='/sessions/'+sessionId,runs=session+'/threads/main/runs';
   const {runId}=await call(runs,'POST',{agentId:'narrative',input:'记账'});
   await enter(sessionId);
-  const cash=frame.getByRole('region',{name:'饭馆账本'}).locator('.inn-balance b').first();
+  const ledger=frame.getByRole('region',{name:'饭馆账本'});
+  const cash=ledger.locator('.inn-balance b').first();
   await expect.poll(()=>cash.textContent()).toBe('500');
   await call(session+'/world/state/update','POST',{target:{scope:'run',runId},updates:[{path:'money',value:415}]});
   await expect.poll(()=>cash.textContent()).toBe('415');
   await call(runs+'/tail?runId='+runId,'DELETE');
   await expect.poll(()=>cash.textContent()).toBe('500');
+  await ledger.getByRole('button',{name:'角色'}).click();
+  await ledger.getByRole('button',{name:'李鱼儿'}).click();
+  await ledger.getByRole('button',{name:'算账'}).click();
+  const portrait=ledger.getByRole('img',{name:'李鱼儿 · 算账'});
+  await expect.poll(()=>portrait.evaluate(img=>Reflect.get(img,'naturalWidth'))).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 },30000);

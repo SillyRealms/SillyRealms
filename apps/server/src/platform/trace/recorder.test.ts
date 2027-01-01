@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {it,expect,onTestFinished} from 'vitest';
 import {createTrace} from './index.js';
 
-it.each(['Stop','run.completed','runSettled','runCompleted'])('preserves the recorded %s name, handler status and redaction after settlement',async name=>{
+it.each(['agentStarted','runAccepted','messageCommitted','agentFinished'])('preserves the recorded %s name, handler status and redaction after settlement',async name=>{
   const root=mkdtempSync(join(tmpdir(),'sr-observe-'));
   const changes:number[]=[];
   const service=createTrace(root,event=>changes.push(event.revision));
@@ -29,13 +29,12 @@ it.each(['Stop','run.completed','runSettled','runCompleted'])('preserves the rec
   expect(query.detail('s','r',b.nodeId).parts).toEqual([]);
   expect(JSON.parse(query.payload('s','r',hook.nodeId,'input',0).content)).toEqual({
     title:'initial',credentials:'***',extra:{access_token:'***'},url:'https://***@example.org/'});
-  a.link?.('child-execution');
   a.fail(Error('Bearer aaa'),true);
   hook.end('partialFailure',{count:2});
   await expect.poll(()=>changes.length).toBe(2);
   const after=query.timeline('s','r',0,10);
   expect(after.execution).toMatchObject({pendingNodes:0,status:'completed',endedAt:before.execution.endedAt});
-  expect(query.detail('s','r',a.nodeId).node.meta.childExecutionId).toBe('child-execution');
+  expect(query.detail('s','r',a.nodeId).node.meta).toMatchObject({index:1,name});
   expect(after.items[0]).toMatchObject({status:'partialFailure',meta:{count:2}});
   expect(query.detail('s','r',hook.nodeId).children.map(n=>n.status)).toEqual(['cancelled','completed']);
   expect(query.payload('s','r',a.nodeId,'error',0).content).not.toContain('aaa');

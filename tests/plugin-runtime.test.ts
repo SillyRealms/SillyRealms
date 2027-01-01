@@ -16,7 +16,7 @@ it('installs and executes a single-provider package through QuickJS on an existi
   expect(()=>presets.resolve('demo/test#story')).toThrow('PLUGIN_INACTIVE');
   await plugins.enabled(id,true);
   expect(installed).not.toHaveProperty('capabilities');
-  expect(plugins.list()[0]?.manifest?.runtime?.hooks).toEqual(['runSettled']);
+  expect(plugins.list()[0]?.manifest?.runtime?.hooks).toEqual(['agentFinished']);
   expect(plugins.page(id,'settings').items).toHaveLength(2);
   expect(presets.resolve('plugin:demo/test#story').plugins).toEqual([id]);
   const rt=open();
@@ -82,12 +82,12 @@ it('rejects ambiguous declarations, prior protocol, spoofed paths and inconsiste
   for(const extra of [{source:'builtin'},{official:true},{ui:{}},{specVersion:5},{specVersion:7},{settings:'sr-asset://components/A.tsx'},{settings:'/tmp/a.tsx'},
     {pages:{settings:'components/../runtime/x.tsx'}},{agent:[manifest.agents[0]]},{agents:[]},{agent:{...manifest.agents[0],visibility:'public'}},
     {runtime:{...runtime,entry:'host'}},{runtime:{...runtime,path:'agents/run.js'}},
-    {runtime:{...runtime,provider:{scope:'main'}}},{runtime:{...runtime,hooks:['runSettled','runSettled']}},{runtime:{...runtime,hooks:['RunCompleted']}}])
+    {runtime:{...runtime,provider:{scope:'main'}}},{runtime:{...runtime,hooks:['agentFinished','agentFinished']}},{runtime:{...runtime,hooks:['RunCompleted']}}])
     expect(()=>parseManifest({...manifest,...extra})).toThrow();
   await expect(plugins.install(await pack({...manifest,pages:{settings:'components/Missing.tsx'}}))).rejects.toThrow();
   await installAndEnable(plugins,await pack());
   const first=plugins.list()[0]!.instanceId;
-  for(const code of [script.replace('runSettled(input','runInterruptRequested(input'),script.replace('other()','different()'),script.replace('runSettled(input','Extra(){},runSettled(input')]){
+  for(const code of [script.replace('agentFinished(param','runAccepted(param'),script.replace('other()','different()'),script.replace('agentFinished(param','Extra(){},agentFinished(param')]){
     await expect(plugins.install(await pack(manifest,code))).rejects.toThrow();
     expect(plugins.list()[0]!.instanceId).toBe(first);
   }
@@ -164,12 +164,12 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
   const {setup,call,request}=await service(model.url);
   const {session,sessionId,runs}=await setup();
   const meta={specVersion:"0.4",id:'demo/quest',version:'1.0.0',name:'Quest',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['userPromptSubmitted','runAccepted','beforeModelRequest','runSettled']}};
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentStarted','runAccepted','beforeModelRequest','agentFinished']}};
   const code=`({hooks:{
-    async userPromptSubmitted(input,{events}){
+    async agentStarted(param,{events}){
       await events.emit({event:'before.accept',data:{}})
     },
-    async runAccepted(input,ctx){
+    async runAccepted(param,ctx){
       const good={event:'state.changed',data:{version:2}}
       for(const bad of [{...good,provider:'platform'},{...good,sessionId:'other'},{...good,threadId:'side'},
           {...good,runId:'other'},{...good,event:'a/b'},{...good,event:'a..b'},{...good,event:'bad\\n'},
@@ -182,11 +182,13 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
       await ctx.events.emit(good)
       await ctx.events.emit({event:'run.delta',data:{runId:'other',provider:'platform',sessionId:'other'}})
     },
-    async beforeModelRequest(input,ctx){
-      await ctx.events.emit({event:'request.started',data:{mode:input.mode}})
+    async beforeModelRequest(param,ctx){
+      await ctx.events.emit({event:'request.started',data:{mode:ctx.execution.mode}})
     },
-    async runSettled(input,ctx){
-      if(ctx.agent||ctx.history||!ctx.runData.set||!ctx.pluginData.set)throw Error()
+    async agentFinished(param,ctx){
+      if(ctx.agent||ctx.history||!ctx.pluginData.set)throw Error()
+      if(ctx.execution.mode!=='run')return
+      if(!ctx.runData.set)throw Error()
       await ctx.events.emit({event:'run.completed',data:{text:'private-payload'}})
     }
   }})`;
@@ -214,6 +216,7 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
   expect(await next('run.completed',runId)).toEqual({text:'private-payload'});
   expect(watch.events.every(e=>e.event==='session.event')).toBe(true);
   await call('/agent/execute','POST',{agentId:'narrative',sessionId,input:'temp'});
+  await next('before.accept');
   expect(await next('request.started')).toEqual({mode:'execute'});
   await watch.cancel();
 
@@ -223,7 +226,7 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
   await expect.poll(async()=>(await call(base)).items[0]?.pendingNodes).toBe(0);
   const trace=base+'/'+second.runId;
   const timeline=await call(trace+'?limit=100');
-  for(const name of ['runAccepted','runSettled']){
+  for(const name of ['runAccepted','agentFinished']){
     const node=timeline.items.find((n:{meta:{name:string}})=>n.meta.name===name);
     const child=(await call(trace+'/nodes/'+node.nodeId)).children[0];
     expect(child.status).toBe('completed');
@@ -231,7 +234,7 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
     expect(content).not.toContain('private-payload');
     const stats=JSON.parse(content);
     expect(stats).toMatchObject({provider:{providerType:'plugin',providerId:meta.id},sessionId,threadId:'main',runId:second.runId,count:stats.attempts.length});
-    expect(stats.attempts.at(-1)).toMatchObject({event:name==='runSettled'?'run.completed':'run.delta',result:'accepted'});
+    expect(stats.attempts.at(-1)).toMatchObject({event:name==='agentFinished'?'run.completed':'run.delta',result:'accepted'});
     expect(stats.attempts.at(-1).bytes).toBeGreaterThan(0);
     if(name==='runAccepted')expect(stats.attempts).toContainEqual(expect.objectContaining({event:'a/b',result:'INVALID_EVENT_NAME'}));
   }
@@ -242,8 +245,8 @@ it('isolates blocked QuickJS queues from replacement instances and later turns',
   const {plugins,open,notices,definition}=await mounted();
   Object.assign(definition,{plugins:[],instructions:[]});
   const meta={specVersion:"0.4",id:'demo/queue',name:'Queue',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runSettled']}};
-  const code=(event:string)=>`({hooks:{async runSettled(input,ctx){
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']}};
+  const code=(event:string)=>`({hooks:{async agentFinished(param,ctx){
     await ctx.events.emit({event:'${event}',data:{}})
     await new Promise(()=>{})
   }}})`;
@@ -263,41 +266,46 @@ it('isolates blocked QuickJS queues from replacement instances and later turns',
   ]);
 },15000);
 
-it('lists completion-only sources without invented base capabilities and validates the entire hook key before replacement',async()=>{
+it('lists notification-only sources without invented base capabilities and validates the entire hook key before replacement',async()=>{
   const {plugins,runtime,definition,open,requests}=await mounted();
   const first=await installAndEnable(plugins,await completedPack(quest,''));
   Object.assign(definition,{plugins:[],instructions:[]});
   expect((await open().run(input,observer)).status).toBe('completed');
   expect(requests[0]!.messages.map(m=>m.role)).toEqual(['user']);
   expect(runtime.hasExtension(quest)).toBe(true);
-  expect(plugins.extension(quest)).toMatchObject({enabled:true,dynamicContext:false,variables:[],hooks:['runCompleted']});
+  expect(plugins.extension(quest)).toMatchObject({enabled:true,dynamicContext:false,variables:[],hooks:['agentFinished']});
   await installAndEnable(plugins,await completedPack(peer,'',{variables:"variables(){return {name:'peer'}}"}));
   expect(plugins.extension(peer)).toMatchObject({variables:['name'],enabled:true});
   await installAndEnable(plugins,await completedPack(peer,'',{dynamicContext:'dynamicContext(){return []}'},'1.0.1'));
   expect(plugins.extension(peer)).toMatchObject({dynamicContext:true,enabled:true});
-  const meta={specVersion:"0.4",id:quest,version:'1.0.2',name:quest,runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted']}};
+  const meta={specVersion:"0.4",id:quest,version:'1.0.2',name:quest,runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']}};
   await expect(plugins.install(await mismatchedPack(quest))).rejects.toThrow();
   expect(plugins.list().find(x=>x.id===quest)?.instanceId).toBe(first.instanceId);
-  await installAndEnable(plugins,await pack({...meta,id,runtime:{...meta.runtime,hooks:['runSettled']}},'({hooks:{runSettled(){}}})'));
+  await installAndEnable(plugins,await pack({...meta,id,runtime:{...meta.runtime,hooks:['agentFinished']}},'({hooks:{agentFinished(){}}})'));
   expect(plugins.extension(id)).toMatchObject({variables:[],dynamicContext:false});
 });
 
-it('gives hooks-only QuickJS callbacks both stores on the original turn, including stopped turns',async()=>{
+it('binds writable data to the original run and only allows reads at an interrupted terminal',async()=>{
   const {plugins,open,thread,target,definition,script:steps}=await mounted();
   await installAndEnable(plugins,await pack());
-  const names=['userPromptSubmitted','runAccepted','messageCommitted','beforeToolUse','afterToolUse',
-    'beforeModelRequest','afterModelRequest','runInterruptRequested','runSettled'];
+  const names=['agentStarted','runAccepted','messageCommitted','beforeModelRequest','afterModelRequest','agentFinished'];
   const meta={id:quest,name:quest,specVersion:"0.4",version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:names}};
-  const body=`async (input,ctx)=>{
-    if(ctx.agent||ctx.history)throw Error();
-    const group={scope:'hooks',scopeId:input.executionId};
+  const body=`async (param,ctx)=>{
+    if(ctx.agent||ctx.history||'mode' in ctx||'executionId' in param||!Object.isFrozen(ctx.execution))throw Error();
+    const {executionId}=ctx.execution;
+    const group={scope:'hooks',scopeId:executionId};
     const addr={...group,key};
     const temp={...addr,key:key+'-temp'};
     const created=await ctx.pluginData.set({...temp,value:true});
     await ctx.pluginData.delete({...temp,ifMatch:{id:created.id,version:created.version}});
     if(await ctx.pluginData.get(temp))throw Error();
-    const saved=await ctx.runData.set({key,value:input.executionId});
+    if(key==='agentFinished'&&param.status!=='completed'){
+      if(ctx.runData?.set||ctx.runData?.delete||ctx.state?.update)throw Error();
+      await ctx.pluginData.set({...addr,value:param.status});
+      return;
+    }
+    const saved=await ctx.runData.set({key,value:executionId});
     if((await ctx.runData.get({key})).version!==saved.version)throw Error();
     const scratch={key:temp.key};
     await ctx.runData.set({...scratch,value:0,version:0});
@@ -321,7 +329,7 @@ it('gives hooks-only QuickJS callbacks both stores on the original turn, includi
   expect(a.status).toBe('completed');
   const list=async(run:string)=>(await plugins.data(quest).list({scope:'hooks',scopeId:run})).items;
   await expect.poll(async()=> (await list(a.runId)).map(r=>r.key).sort(),{timeout:6000})
-    .toEqual(names.filter(k=>k!=='runInterruptRequested').sort());
+    .toEqual(names.sort());
   for(const {key,value} of await list(a.runId)){
     expect(value).toBeNull();
     expect(thread.runData(target,a.runId,'plugin/'+quest).get(key)?.value).toBe(a.runId);
@@ -329,8 +337,8 @@ it('gives hooks-only QuickJS callbacks both stores on the original turn, includi
   }
   const b=await rt.run(input,{accepted({runId}){void rt.stop('main',runId);}});
   expect(b.status).toBe('stopped');
-  await expect.poll(async()=> (await list(b.runId)).find(r=>r.key==='runSettled')?.value,{timeout:6000}).toBe(a.runId);
-  expect(thread.runData(target,b.runId,'plugin/'+quest).get('runInterruptRequested')?.value).toBe(b.runId);
+  await expect.poll(async()=> (await list(b.runId)).find(r=>r.key==='agentFinished')?.value,{timeout:6000}).toBe('cancelled');
+  expect(thread.runData(target,b.runId,'plugin/'+quest).get('agentFinished')).toBeNull();
 },20000);
 
 it('lets temporary hooks read history and write plugin settings without changing an existing run',async()=>{
@@ -342,7 +350,7 @@ it('lets temporary hooks read history and write plugin settings without changing
   rows.set('x',5);
   const meta={id:quest,name:quest,specVersion:"0.4",version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['beforeModelRequest']}};
-  await installAndEnable(plugins,await pack(meta,`({hooks:{async beforeModelRequest(input,ctx){
+  await installAndEnable(plugins,await pack(meta,`({hooks:{async beforeModelRequest(param,ctx){
     const {items}=await ctx.runData.page({key:'x'});
     const row=await ctx.runData.get({key:'x',runId:items[0].runId});
     for(const call of [()=>ctx.runData.get({key:'x'}),()=>ctx.runData.set({key:'x',value:0}),()=>ctx.runData.delete({key:'x'})]){
@@ -365,14 +373,14 @@ it('binds compaction hooks to this run even when only notifications are installe
   const meta={id:quest,name:quest,specVersion:"0.4",version:'1.0.0',
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['beforeCompaction','afterCompaction']}};
   await installAndEnable(plugins,await pack(meta,`({hooks:{
-    async beforeCompaction(input,ctx){
+    async beforeCompaction(param,ctx){
       const row=await ctx.runData.set({key:'compact',value:'start',version:0});
       await ctx.pluginData.set({scope:'notes',scopeId:ctx.sessionId,key:'k',value:row.version});
     },
-    async afterCompaction(input,ctx){
+    async afterCompaction(param,ctx){
       const addr={scope:'notes',scopeId:ctx.sessionId,key:'k'};
       const row=await ctx.pluginData.get(addr);
-      const result=await ctx.runData.set({key:'compact',value:input.runId,version:row.value});
+      const result=await ctx.runData.set({key:'compact',value:ctx.execution.runId,version:row.value});
       await ctx.pluginData.set({...addr,value:result.version,ifMatch:{id:row.id,version:row.version}});
     }
   }})`));
@@ -403,9 +411,9 @@ it('keeps a UI-only package out of inference and admits an ordinary hook when it
   await installAndEnable(plugins,await pack(ui,''));
   expect((await open().directory()).ui[0]?.slots).toHaveLength(1);
   expect(plugins.extension(id)?.hooks).toEqual([]);
-  await installAndEnable(plugins,await pack({...ui,version:'1.0.1',runtime:{entry:'quickjs',path:manifest.runtime.path,hooks:['runSettled']}},
-    '({hooks:{runSettled(){}}})'));
-  expect(plugins.list()).toMatchObject([{id,hooks:['runSettled'],variables:[],dynamicContext:false,tools:[],skills:[]}]);
+  await installAndEnable(plugins,await pack({...ui,version:'1.0.1',runtime:{entry:'quickjs',path:manifest.runtime.path,hooks:['agentFinished']}},
+    '({hooks:{agentFinished(){}}})'));
+  expect(plugins.list()).toMatchObject([{id,hooks:['agentFinished'],variables:[],dynamicContext:false,tools:[],skills:[]}]);
   expect(presets.details('narrative')).toMatchObject({definition:{plugins:[]},revision:1});
 });
 
@@ -473,15 +481,15 @@ it('accepts the former engine ID only as an ordinary removable local plugin',asy
 
 it('ignores the V9 reserved column across restart, activation and replacement',async()=>{
   const {plugins,attach,services,db,requests,notices}=await mounted();
-  const runtimeHooks={...manifest.runtime,hooks:['runSettled']};
-  const code=script.replace('runSettled(input,ctx){','async runSettled(input,ctx){await ctx.events.emit({event:"tested",data:{}});');
+  const runtimeHooks={...manifest.runtime,hooks:['agentFinished']};
+  const code=script.replace('agentFinished(param,ctx){','async agentFinished(param,ctx){await ctx.events.emit({event:"tested",data:{}});');
   const archive=()=>pack({...manifest,runtime:runtimeHooks},code,{
     'skills/report/SKILL.md':'---\ndescription: Report results\n---\nMake a report.',
   });
   await installAndEnable(plugins,await archive());
   await plugins.close();
   const legacy=JSON.stringify([{kind:'variables'},{kind:'dynamicContext'},{kind:'tools',name:'other'},
-    {kind:'hooks',name:'runSettled'},{kind:'skills',name:'report'},{unrecognized:true}]);
+    {kind:'hooks',name:'agentFinished'},{kind:'skills',name:'report'},{unrecognized:true}]);
   db.prepare('UPDATE plugins SET disabled_capabilities=? WHERE id=?').run(legacy,id);
   const runtime=createSessionRuntime(services),restart=attach(runtime);
   try{

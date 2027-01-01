@@ -112,7 +112,7 @@ it('times out an unresponsive Frame after the handshake and lets the Host reload
   await page.route('**/frame.html*',route=>route.fulfill({contentType:'text/html',body:`<script>
     const {port1,port2}=new MessageChannel();
     window.keep=port1;
-    parent.postMessage({type:'sr-frame-ready',version:14,nonce:location.hash.slice(1)},
+    parent.postMessage({type:'sr-frame-ready',version:15,nonce:location.hash.slice(1)},
       new URLSearchParams(location.search).get('host'),[port2]);
   </script>`}),{times:1});
   await page.goto(webOrigin+'/#'+path+'/home');

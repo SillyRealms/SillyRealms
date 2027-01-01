@@ -14,7 +14,19 @@ it('exposes the 17 component hooks and rejects removed imports before running a 
 // Compile these calls without mounting React. Every negative assertion must stay illegal.
 export function useContractProbe(){
   const session=sdk.useSRSession(),reader=sdk.useSRRunAPI({sessionId:'target'});
-  const api=sdk.useSRRunAPI();
+  const api=sdk.useSRRunAPI(),agent=sdk.useSRAgentAPI();
+  void agent.run({agentId:'story',input:'next',tag:'story'});
+  void agent.execute({agentId:'story',input:'review',tag:'review'});
+  const plugins=['demo/test'] as const;
+  void agent.complete({options:{maxOutputTokens:128},messages:[{role:'system',content:'only facts'}],tag:'facts',plugins});
+  // @ts-expect-error Direct completion takes a message sequence and no thread.
+  void agent.complete({options:{maxOutputTokens:128},messages:[{role:'user',content:'facts'}],threadId:'main'});
+  // @ts-expect-error A text input alone cannot express the direct message sequence.
+  void agent.complete({input:'facts'});
+  // @ts-expect-error Only direct completion can override the list of plugins.
+  void agent.execute({agentId:'story',input:'review',plugins});
+  // @ts-expect-error The host sets trusted caller metadata.
+  void agent.run({agentId:'story',input:'story',caller:{type:'platform'}});
   void reader.queryData({key:'key'});
   void api.deleteTail({runId:'latest'});
   // @ts-expect-error run targets are explicit

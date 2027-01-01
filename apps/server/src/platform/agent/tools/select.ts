@@ -1,11 +1,11 @@
 import {modelName} from './model-name.js';
 import type {ToolRef} from '../definition.js';
-import type {Bound,ToolCandidate} from '../capabilities.js';
+import type {Bound,ToolCandidate,ToolScope} from '../capabilities.js';
 import type {Declaration} from '../model.js';
 import {copyJson} from '../values.js';
 
 export type Binding={ref:ToolRef;declaration:Declaration;tool:ToolCandidate};
-export async function select({byId,invoke,diagnostics}:Bound,builtin:readonly ToolCandidate[]=[]){
+export async function select<S extends ToolScope>({byId,invoke,diagnostics}:Bound<S>,builtin:readonly ToolCandidate[]=[]){
   const tools=new Map<string,Binding>();
   function append(ref:ToolRef,tool:ToolCandidate){
     const name=modelName(ref);
@@ -23,6 +23,7 @@ export async function select({byId,invoke,diagnostics}:Bound,builtin:readonly To
         if(!name || typeof description!=='string'||typeof item.execute!=='function'||parameters.type!=='object'
           || (p.toolNames && !p.toolNames.includes(name)) || candidates.has(name)) throw Error('INVALID_TOOL');
         candidates.set(name,Object.freeze({name,description,parameters:copyJson(parameters),execute:(...args:Parameters<ToolCandidate['execute']>)=>{
+            if(p.current?.()===false)throw Error('SOURCE_REVOKED');
             return item.execute(...args);
           },
           ...(item.compact&&{compact:item.compact.bind(item)}),

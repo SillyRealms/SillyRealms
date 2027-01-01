@@ -24,7 +24,6 @@ export function recorder(start:TraceStart,enqueue:(item:Summary,task?:Write)=>vo
   const {executionId,sessionId,mode}=start;
   const source={...start.source,name:clean(start.source.name)};
   const item:Summary={executionId,sessionId,mode,source,
-    ...start.parentRunId&&start.parentNodeId&&{parentRunId:start.parentRunId,parentNodeId:start.parentNodeId},
     startedAt:Date.now(),endedAt:null,status:'running',reason:null,
     usage:null,agentId:null,threadId:null,agentName:null,modelId:null,revision:0,pendingNodes:0,incomplete:false};
   const active=new Map<string,Span>();
@@ -61,11 +60,7 @@ export function recorder(start:TraceStart,enqueue:(item:Summary,task?:Write)=>vo
         active.delete(nodeId);
         save();
       }
-      const span:Span={nodeId,put,end,link(childExecutionId){
-        if(node.endedAt!==null)return;
-        node.meta={...node.meta,childExecutionId};
-        save();
-      },fail(error,cancelled){
+      const span:Span={nodeId,put,end,fail(error,cancelled){
         put('error',error);
         end(cancelled?'cancelled':'failed',{error:cancelled?'CANCELLED':'FAILED'});
       }};

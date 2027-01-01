@@ -47,24 +47,35 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
 }
 
-/** Some Pi adapters clamp the output floor or omit unsupported sampling knobs during serialization. */
+function samplingParams(api: string, body: ReturnType<typeof record>): [ReturnType<typeof record>, string] {
+  switch (api) {
+    case 'google-generative-ai':
+    case 'google-vertex': return [record(body?.config), 'maxOutputTokens'];
+    case 'bedrock-converse-stream': return [record(body?.inferenceConfig), 'maxTokens'];
+    case 'pi-messages': return [record(body?.options), 'maxTokens'];
+    case 'mistral-conversations': return [body, 'maxTokens'];
+    case 'openai-completions':
+      if (body?.max_completion_tokens !== undefined) {
+        if (body.max_tokens !== undefined) throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
+        return [body, 'max_completion_tokens'];
+      }
+      return [body, 'max_tokens'];
+    case 'anthropic-messages': return [body, 'max_tokens'];
+    case 'openai-responses':
+    case 'azure-openai-responses': return [body, 'max_output_tokens'];
+    default: throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
+  }
+}
+
+/** Reject unsupported ceilings, adapter floors and missing or ignored sampling parameters. */
 export function checkAgentPayload(
   api: string,
   payload: unknown,
   options: Options & { thinkingLevel: AgentThinkingLevel },
 ) {
-  if (!samplingApis.has(api)) return;
-  const body = record(payload);
-  const params = record(body?.config) ?? record(body?.inferenceConfig) ?? body;
-  const limit =
-    params?.maxOutputTokens ??
-    params?.maxTokens ??
-    params?.max_completion_tokens ??
-    params?.max_tokens ??
-    params?.max_output_tokens;
+  const [params, key] = samplingParams(api, record(payload));
   if (
-    typeof limit !== 'number' ||
-    limit > options.maxOutputTokens ||
+    params?.[key] !== options.maxOutputTokens ||
     (options.temperature !== undefined && params?.temperature !== options.temperature)
   ) {
     throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');

@@ -44,13 +44,14 @@
 | POST sessions/:id/ui/components | 管理端按 providerType、providerId、version 和 components 批量取源码，每项传 id 与 path，返回文件、版本及 Host 专用的 binding，含 providerType、providerId、token |
 | POST sessions/:id/world/state/query、/update | World 直接处理 target 与 paths 或 updates，支持 global、session、run。全局变更仅发给同世界的存档观察者 |
 | GET / POST sessions/:id/threads、GET / DELETE 同路径 /:threadId | Threads 主线和附加对话。创建传 id |
-| GET / POST 上述单条 Thread 下的 runs、GET runs/:runId、POST runs/:runId/stop、GET usage | 正式提交显式传 agentId、展示历史、停止、用量。查询不返回模型上下文 |
+| GET / POST 上述单条 Thread 下的 runs、GET runs/:runId、POST runs/:runId/stop、GET usage | 正式提交传 `agentId` 与 `input`。查询展示历史、停止、用量。查询不返回模型上下文 |
 | GET sessions/:id/threads/:threadId/contexts | 管理查询当前有效注入，返回 threadId、throughEntryId、items 和 providerNames。providerNames 只包含本次列表涉及的 ProviderRef 及展示名。每条含 entryId、runId、timestamp、provider、key、title |
 | GET sessions/:id/threads/:threadId/contexts/:entryId | 重新检查当前有效范围，返回 entryId、title、content 和可选 detail。两项查询均拒绝查询参数和组件绑定 |
 | POST sessions/:id/threads/:threadId/runs/:runId/tool-details | 平台阅读器查询一次已提交的调用。传 `{assistantEntryId,resultEntryId,toolCallId}`，返回 `{toolCallId,arguments,content}`。content 只含当时提交的文本块。拒绝组件绑定，记录归属或配对不符返回 404 |
 | DELETE sessions/:id/threads/:threadId/runs/tail | 会话绑定必须传单个非空 `?runId=<id>`，受信任的本机调用可以省略，禁止首尾空白和非空请求体。返回完整 [RunDeleted](session-runtime.md#删除尾轮)。目标与实际尾轮不符时返回 409 RUN_CONFLICT，忙碌时返回 409 THREAD_BUSY 或 UPDATE_BUSY |
 | POST runs/:runId/data/get、/set、/delete | RunData 按来源绑定，传 key、value、version |
-| POST agent/execute、agent/complete | 请求体可带 sessionId。临时执行显式传 agentId，只读历史。直连只处理调用方的 messages |
+| POST agent/execute | 请求体传 `agentId`、`input`，可带 `sessionId` 和对应的 `threadId`。重新按预设构建上下文 |
+| POST agent/complete | 请求体传 `messages`，可带 `sessionId`、`plugins` 与 `options.maxOutputTokens`。由调用方组织全部消息 |
 | POST plugins/{完整 ID}/uninstall | 管理端确认后传 `{installationRevision,deleteData}`。前者来自插件列表或安装结果，后者必须是布尔值。返回空对象。安装被替换返回 `PLUGIN_UNINSTALL_CONFLICT`，删除私有数据时仍有任务占用返回 `PLUGIN_IN_USE`，两种冲突均为 HTTP 409 |
 | POST plugins/inspect | JSON `{url}` 或单个 ZIP 文件。返回 installId、expiresAt、operation、来源、已装和候选版本、清单、说明、能力变化与预设影响。未安装或已卸载时返回 `operation: "install"`、`previous: null`、`versionChange: 0`，不返回旧安装版本。`retainedData` 表明仍有同 ID 的私有数据，`previousTasks` 提示同 ID 的旧任务可能继续写入。两者都不返回数据正文。预检不执行脚本 |
 | POST plugins/{完整 ID}/inspect | GitHub 传空 JSON 对象，本地上传 ZIP。只允许已装 ID 和原来源。GitHub 还需匹配已绑定的数字仓库 ID。[仓库身份](plugins.md#公开仓库与版本)冲突返回 `PLUGIN_ORIGIN_CONFLICT`，清单与仓库全名不符返回 `GITHUB_PLUGIN_ID_MISMATCH` |
@@ -82,7 +83,22 @@ Frame 只直接读取资源，通过 Host 调用其他能力。管理端和无 O
 
 会话订阅的公开通知统一使用 [session.event](session-runtime.md#会话事件)，与单次执行进度和 Host 控制消息分开传递。
 
-正式执行可以设置 Accept 为 text/event-stream。提交后返回 accepted，随后返回展示进度和 result 或 error。订阅只投递当前观察期间的事实和变化，断线后读取历史，避免重发和重复触发插件。两个通道的文本和思考偏移各按 UTF-16 计算。慢客户端积压到 256 个块后结束读取。正式任务在受理时解除连接取消绑定，临时请求保持连接取消。会话订阅和请求进度分别按 contracts/session-events、contracts/stream 校验。
+## Agent 请求与响应
+
+三个入口共用[请求字段校验](../../packages/contracts/src/agent-ui.ts)，上下文与预算见[三种推理调用](models-and-agents.md#三种推理调用)。HTTP 请求可带 `modelConfigId`、`tag`、`options` 和 1 至 2147483647 之间的整数 `timeoutMs`。正式线程目标取自路径，请求体如有 `threadId` 必须与之相同。临时调用的 `sessionId` 由 Host 从绑定提供，服务端核验目标和来源。执行 ID、来源身份、执行方式与写入权限均由宿主确定，不能通过附加请求字段提交。
+
+默认返回 JSON。以下字段位于成功响应的 `data` 内。使用 `Accept: text/event-stream` 时，同一结果由 `result` 事件交付，错误由 `error` 事件报告。
+
+| 调用 | 结果 |
+|---|---|
+| `run` | `runId`、`threadId`、`text`、`usage`、`status`、`stopReason`。完成时为 `completed` 与 `null`，已保存中止结果时为 `stopped` 与停止原因。`text` 来自本轮最终公开回复，失败时只保留已保存的可见片段 |
+| `execute`、`complete` | `text`、`usage`、`finishReason`。正常结束为 `stop`，达到输出上限为 `length`。使用结构化输出前先检查结束原因，再校验正文 |
+
+`usage` 累计本次调用实际发生的模型请求，包括摘要与工具续调。缺失用量时保留已知数值并标为 `complete: false`。输入已包含缓存读写，输出已包含推理消耗。临时调用不会计入线程累计。
+
+正式轮次受理事务提交后，SSE 先发送 `accepted`，包含 `sessionId`、`threadId`、`runId`、`userEntryId` 和 `tipEntryId`。临时调用没有受理事件。进度包括 `run.delta`、`run.tool`、`run.usage` 以及摘要步骤的 `run.summarizing` 和 `run.summarized`。各条助手消息用 `messageId` 区分，文本和可见思考的偏移分别从零开始，按 UTF-16 计算。临时进度只交付当前连接，不广播为会话事件。会话订阅和请求进度分别遵循 [session-events](../../packages/contracts/src/session-events.ts) 和 [stream](../../packages/contracts/src/stream.ts)。
+
+慢客户端达到 256 个缓冲块后关闭流。断线或取消请求会中断临时推理和未受理的正式推理。正式受理后连接只负责观察，需用 `POST sessions/:id/threads/:threadId/runs/:runId/stop` 显式停止。原任务超时和关服仍会中断执行。断线时受理回执可能尚未送达，重新连接应先读取线程状态与历史，避免重复提交。
 
 [公开嵌入测试](../../tests/distribution.test.ts) · [双通道样例](../../tests/server-flow.test.ts) · [断线与恢复](../../tests/server-faults.test.ts) · [媒体](../../tests/server-media.test.ts) · [原生生图与模型连接](../../tests/native-images.test.ts)
 

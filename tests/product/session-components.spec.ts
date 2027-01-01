@@ -1,7 +1,7 @@
 import {installZip,pack} from '../fixtures/plugins/index.js';
 import {resolve} from 'node:path';
 import {it,expect,vi} from 'vitest';
-import {bundle,browser,shippedGithub} from '../fixtures/browser.js';
+import {bundle,browser} from '../fixtures/browser.js';
 import {author} from '../fixtures/extensions/index.js';
 
 const pkg=(id:string,slot:string,source:string)=>author('demo/'+id,undefined,'',{'components/View.tsx':source},undefined,{
@@ -10,10 +10,14 @@ const pkg=(id:string,slot:string,source:string)=>author('demo/'+id,undefined,'',
   messageRules:[{id:'shared',name:id,description:id,roles:['assistant'],pattern:'Hello',replacement:{type:'html',text:'<b>'+id+'</b>'}}]
 });
 it.each(['warm-white','neutral-gray'])('groups components by slot and labels each source in %s',async theme=>{
-  const {call,enter,frame,page,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
+  const {call,enter,frame,page,errors}=await browser([]);
   await call('/worlds/import','POST',await bundle('inn'));
-  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:true});
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
+  await installZip(call,await pack({specVersion:'0.4',id:'demo/diary',name:'冒险日志',version:'1.0.0',
+    ui:{components:[{id:'Notes',path:'components/Scene.tsx'},{id:'Shortcut',path:'components/Widget.tsx'}],
+      slots:[{id:'notes',name:'剧情笔记',slot:'story.after',component:'Notes'},
+        {id:'shortcut',name:'速记入口',slot:'floating',component:'Shortcut'}]}},
+    '',{'components/Scene.tsx':'export default ()=> <p>本轮暂无笔记</p>'}));
   await installZip(call,await pack({specVersion:'0.4',id:'demo/illustrations',name:'剧情插画',version:'1.0.0',
     ui:{components:[{id:'View',path:'components/Scene.tsx'}],
       slots:[{id:'illustrate',name:'剧情插画与生图命令',slot:'story.after',component:'View'}]}}));
@@ -24,7 +28,8 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
   await enter(sessionId);
   await frame.getByRole('region',{name:'饭馆账本'}).waitFor();
   const tabs=frame.getByRole('tablist',{name:'叙事附属区'});
-  await tabs.getByRole('tab',{name:'行动建议',exact:true}).waitFor();
+  await tabs.getByRole('tab',{name:'剧情笔记',exact:true,selected:true}).waitFor();
+  await frame.getByText('本轮暂无笔记').waitFor();
   const illustration=tabs.getByRole('tab',{name:'剧情插画与生图命令',exact:true});
   await illustration.click();
   await expect.poll(()=>illustration.getAttribute('aria-selected')).toBe('true');
@@ -46,7 +51,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
   expect(await group('左侧栏').count()).toBe(0);
   const after=group('叙事附属区');
   expect(await after.count()).toBe(1);
-  await after.getByRole('switch',{name:'行动建议'}).waitFor();
+  await after.getByRole('switch',{name:'剧情笔记'}).waitFor();
   await after.getByRole('switch',{name:'剧情插画与生图命令'}).waitFor();
   for(const [width,height] of [[1360,860],[390,844],[320,680]] as const){
     await page.setViewportSize({width,height});
@@ -56,7 +61,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
       const id=button.getAttribute('aria-describedby')!;
       return button.ownerDocument.getElementById(id)?.textContent;
     }));
-    expect(sources).toEqual(expect.arrayContaining(['世界卡 · 小饭馆','插件 · 行动建议','插件 · 剧情插画']));
+    expect(sources).toEqual(expect.arrayContaining(['世界卡 · 小饭馆','插件 · 冒险日志','插件 · 剧情插画']));
     if(process.env.SR_COMPONENT_SHOTS){
       const path=resolve(process.env.SR_COMPONENT_SHOTS,theme+'-'+width);
       await page.screenshot({path:path+'.png',animations:'disabled',caret:'hide'});
@@ -70,7 +75,7 @@ it.each(['warm-white','neutral-gray'])('groups components by slot and labels eac
       });
       await page.mouse.move(0,0);
     }else{
-      const floating=group('悬浮层').getByRole('switch',{name:'输入预测'});
+      const floating=group('悬浮层').getByRole('switch',{name:'速记入口'});
       await floating.scrollIntoViewIfNeeded();
       expect(await floating.evaluate(el=>el.getBoundingClientRect().bottom<=el.ownerDocument.documentElement.clientHeight)).toBe(true);
       await list.evaluate(el=>el.scrollTop=0);

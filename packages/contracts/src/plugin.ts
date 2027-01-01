@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import type {Json} from './stage.js';
-export {hookNames,stepHookNames,type HookName} from './hooks.js';
+export {hookNames,executionHookNames,type HookName} from './hooks.js';
 export const pluginSpec='0.4';
 export type PluginPage=keyof import('./plugin-manifest.js').PluginPages;
 export type PluginSource='github'|'local';

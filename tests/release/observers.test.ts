@@ -8,29 +8,29 @@ it('publishes an observer without a provider and never delivers further calls af
   Object.assign(definition,{plugins:[],instructions:[]});
   const id='test/observer';
   const meta={specVersion:"0.4",id,name:'Observe',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runSettled']}};
-  const stop=`({hooks:{runSettled(input,ctx){
-    if(input.status==='completed'&&ctx.sessionId===input.sessionId&&!ctx.agent&&!ctx.history&&ctx.pluginData?.set&&ctx.runData?.get)
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']}};
+  const stop=`({hooks:{agentFinished(param,ctx){
+    if(ctx.execution.mode==='run'&&param.status==='completed'&&ctx.sessionId===ctx.execution.sessionId&&!ctx.agent&&!ctx.history&&ctx.pluginData?.set&&ctx.runData?.get)
       throw Error('isolated')
   }}})`;
   const log=vi.spyOn(console,'error').mockImplementation(()=>{});
   try{
     const other=vi.fn(()=>({deny:true}));
-    runtime.register('peer',{hooks:{runSettled:other}});
+    runtime.register('peer',{hooks:{agentFinished:other}});
     const installed=await installAndEnable(plugins,await pack(meta,stop));
-    expect(plugins.list()[0]?.manifest?.runtime?.hooks).toEqual(['runSettled']);
+    expect(plugins.list()[0]?.manifest?.runtime?.hooks).toEqual(['agentFinished']);
     expect((await open().directory()).ui).toEqual([]);
     await open().execute({agentId:'story',input:'temp'});
-    expect(other).not.toHaveBeenCalled();
+    expect(other).toHaveBeenCalledWith(expect.objectContaining({status:'completed'}),expect.objectContaining({execution:expect.objectContaining({mode:'execute'})}));
     expect((await open().run({agentId:'story',input:'line'},observer)).status).toBe('completed');
-    await vi.waitFor(()=>expect(log).toHaveBeenCalledWith({code:'HOOK_FAILED',id,name:'runSettled'}));
+    await vi.waitFor(()=>expect(log).toHaveBeenCalledWith({code:'HOOK_FAILED',id,name:'agentFinished'}));
     expect(log).toHaveBeenCalledTimes(1);
-    expect(other).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(2);
     expect(installed.enabled).toBe(true);
     await plugins.enabled(id,false);
     expect(runtime.hasExtension(id)).toBe(false);
     expect((await open().run({agentId:'story',input:'line'},observer)).status).toBe('completed');
-    expect(other).toHaveBeenCalledTimes(2);
+    expect(other).toHaveBeenCalledTimes(3);
     expect(requests).toHaveLength(3);
     expect(log).toHaveBeenCalledTimes(1);
   }finally{log.mockRestore();}
@@ -42,13 +42,13 @@ it('matches omitted and explicit main across acceptance, model binding, notifica
     add();script.push('t1_demo_p1');
     const calls:string[]=[];
     type ExecutionHook=Exclude<keyof HookInputs,'runDeleted'>;
-    const on=(name:ExecutionHook)=>(input:HookInputs[ExecutionHook],ctx:object)=>{
-      calls.push([name,input.threadId,input.agentId,'agent' in ctx].join('/'));
+    const on=(name:ExecutionHook)=>(_param:HookInputs[ExecutionHook],ctx:{execution:{threadId?:string;agentId?:string}})=>{
+      calls.push([name,ctx.execution.threadId,ctx.execution.agentId,'agent' in ctx].join('/'));
       return {deny:true};
     };
-    runtime.register('probe',{hooks:{userPromptSubmitted:on('userPromptSubmitted'),runAccepted:on('runAccepted'),
-      beforeToolUse:on('beforeToolUse'),afterToolUse:on('afterToolUse'),beforeModelRequest:on('beforeModelRequest'),
-      afterModelRequest:on('afterModelRequest'),runSettled:on('runSettled'),messageCommitted:on('messageCommitted')}});
+    runtime.register('probe',{hooks:{agentStarted:on('agentStarted'),runAccepted:on('runAccepted'),
+      beforeModelRequest:on('beforeModelRequest'),
+      afterModelRequest:on('afterModelRequest'),agentFinished:on('agentFinished'),messageCommitted:on('messageCommitted')}});
     const result=await open().run({agentId:'story',input:'same',...threadId&&{threadId}},observer);
     expect(result.status).toBe('completed');
     expect(calls.length).toBeGreaterThan(8);

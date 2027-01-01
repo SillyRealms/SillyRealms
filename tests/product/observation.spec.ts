@@ -5,13 +5,13 @@ import {textConfig} from '../fixtures/model-credentials.js';
 import {choice} from '../fixtures/world.js';
 import {resolve} from 'node:path';
 import {commandPack} from '../fixtures/plugins/command.js';
-import {installZip,storyPack,storyId,pack} from '../fixtures/plugins/index.js';
+import {installZip,pack} from '../fixtures/plugins/index.js';
 
 it.each([
   ['zh-CN','会话面板','观测'],
   ['en','Session panel','Observations'],
   ['ja','セッションパネル','観測'],
-])('does not fabricate world completion notifications in %s',async(locale,panelName,tab)=>{
+])('shows a single terminal event without a fabricated world observer in %s',async(locale,panelName,tab)=>{
   const {page,setup,call,webOrigin,errors}=await browser(['ok']);
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
@@ -22,7 +22,7 @@ it.each([
   await page.locator('#session-observe').click();
   const record=page.locator('#session-panel article').first();
   await record.getByRole('button').first().click();
-  expect(await record.getByRole('button',{name:/runCompleted/}).count()).toBe(0);
+  await expect.poll(()=>record.getByRole('button',{name:/agentFinished/}).count()).toBe(1);
   expect(await record.innerText()).not.toContain('sillyrealms/world');
   expect(errors).toEqual([]);
 },20000);
@@ -62,8 +62,8 @@ it('shows partial failure and loads the failed plugin exception only on demand',
   const runs='/sessions/'+sessionId+'/threads/main/runs';
   for(const [name,body] of [['Broken',"throw Error('目标不存在 token=private-hook-value')"],['Peer','return {deny:true}']] as const){
     const meta={specVersion:"0.4",id:'test/'+name.toLowerCase(),name,version:'1.0.0',
-      runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runSettled']}};
-    await installZip(call,await pack(meta,'({hooks:{async runSettled(){'+body+'}}})'));
+      runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']}};
+    await installZip(call,await pack(meta,'({hooks:{async agentFinished(){'+body+'}}})'));
   }
   expect((await call(runs,'POST',{agentId:'narrative',input:'test'},{'X-SR-Trace':'1'})).status).toBe('completed');
   await page.goto(webOrigin);
@@ -98,7 +98,7 @@ it('shows partial failure and loads the failed plugin exception only on demand',
     if(width===1360)await gate.click();
     const panel=page.locator('#session-panel');
     await panel.locator('article').getByRole('button').first().click();
-    await panel.getByRole('button',{name:/runSettled.*部分失败/}).click();
+    await panel.getByRole('button',{name:/agentFinished.*部分失败/}).click();
     await panel.locator('summary').filter({hasText:/Peer.*完成/}).waitFor();
     const handler=panel.locator('summary').filter({hasText:/Broken.*失败/});
     await handler.click();
@@ -331,40 +331,56 @@ it('restores observation before the first request after restart and never restor
 },30000);
 
 async function observePlugin(answers:Parameters<typeof browser>[0]){
-  const {setup,call,enter,page,requests,errors}=await browser(answers,resolve('apps/server/dist/bootstrap'));
-  const {sessionId,runs}=await setup();
-  await installZip(call,await storyPack("await ctx.agent.complete({instruction:'inspect quest'})"));
-  const {runId}=await call(runs,'POST',{agentId:storyId,input:'go'},{'X-SR-Trace':'1'});
+  const {setup,call,enter,page,frame,requests,errors,model}=await browser(answers,resolve('apps/server/dist/bootstrap'));
+  const {sessionId,session,runs}=await setup();
+  const meta={specVersion:'0.4',id:'demo/quest',name:'Quest',version:'1.0.0',
+    ui:{components:[{id:'Quest',path:'components/Quest.tsx'}],
+      slots:[{id:'probe',name:'Inspect',slot:'header',component:'Quest'}]},
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']}};
+  const code=`({hooks:{agentFinished(param,ctx){
+    if(ctx.agent || ctx.execution.mode==='run' && param.text===undefined)throw Error('unexpected context')
+  }}})`;
+  const component=`import {useSRAgentAPI} from '@sillyrealms/sdk'
+    export default function Quest(){
+      const agent=useSRAgentAPI()
+      return <button onClick={()=>agent.complete({options:{maxOutputTokens:128},messages:[{role:'user',content:'inspect quest'}]}).catch(()=>{})}>Inspect quest</button>
+    }`;
+  await installZip(call,await pack(meta,code,{'components/Quest.tsx':component}));
+  await call(session,'PATCH',{observationEnabled:true});
+  const {runId}=await call(runs,'POST',{agentId:'narrative',input:'go'},{'X-SR-Trace':'1'});
+  expect(model.requests).toHaveLength(1);
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),process.env.SR_TRACE_THEME??'warm-white');
   await enter(sessionId);
   await page.getByRole('button',{name:'会话面板',exact:true}).click();
   await page.getByRole('tab',{name:'观测'}).click();
-  await page.getByRole('switch',{name:'观测模式'}).click();
   const panel=page.locator('#session-panel');
-  return {page,panel,runId,requests,errors};
+  const complete=()=>frame.getByRole('button',{name:'Inspect quest'}).click();
+  return {page,panel,runId,requests,errors,complete};
 }
 
-it('keeps runCompleted handlers read-only and shows the model request in the plugin tab',async()=>{
-  const {page,panel,runId,requests,errors}=await observePlugin(['ok','cached']);
+it('shows agentFinished as an ordinary hook and tracks plugin-initiated completion separately',async()=>{
+  const {page,panel,runId,requests,errors,complete}=await observePlugin(['ok','cached']);
   const record=panel.locator('article');
   const header=record.getByRole('button').first();
   await header.click();
   expect(await header.innerText()).toContain('12 tokens · 缓存命中率 0%');
-  const hook=record.getByRole('button',{name:/runCompleted/});
+  const hook=record.getByRole('button',{name:/agentFinished/});
   await hook.click();
   const handler=record.getByText('Quest(demo/quest)',{exact:true});
   await handler.waitFor();
   await expect.poll(()=>handler.locator('..').innerText()).toMatch(/完成 · \d/);
-  expect(await record.locator('details,summary,a').count()).toBe(0);
-  expect(await record.getByRole('button',{name:/查看 Hook 输入|查看分析请求|Quest\(/}).count()).toBe(0);
+  expect(await record.getByRole('button',{name:'查看 Hook 输入'}).count()).toBe(1);
+  expect(await panel.getByRole('button',{name:'Quest 1'}).count()).toBe(0);
   await handler.click();
   expect(await hook.getAttribute('aria-expanded')).toBe('true');
   expect(requests.filter(r=>r.path.includes('/traces/')&&!r.path.includes('/traces/sources')&&!r.path.includes('/traces/'+runId))).toHaveLength(0);
   expect(requests.filter(r=>r.path.includes('/payload'))).toHaveLength(0);
   if(process.env.SR_TRACE_SHOTS)await panel.screenshot({path:process.env.SR_TRACE_SHOTS+'/completed.png'});
+  await complete();
   await panel.getByRole('button',{name:'Quest 1'}).click();
   await header.click();
-  await record.getByText('原轮 · '+runId).waitFor();
+  await record.getByRole('button',{name:/模型请求 #1/}).waitFor();
+  expect(await record.innerText()).not.toContain(runId);
   expect(await header.innerText()).toContain('完成');
   expect(await header.innerText()).toContain('complete');
   expect(await header.innerText()).toContain('12 tokens · 缓存命中率 60%');
@@ -383,8 +399,9 @@ it('keeps runCompleted handlers read-only and shows the model request in the plu
 },25000);
 
 it('keeps plugin failure reasons and distinguishes unavailable cache usage from zero hits',async()=>{
-  const {panel,errors}=await observePlugin(['missing','empty']);
+  const {panel,errors,complete}=await observePlugin(['missing','empty']);
   await panel.getByText('≥ 0 tokens · 缓存命中率 —').waitFor();
+  await complete();
   await panel.getByRole('button',{name:'Quest 1'}).click();
   await panel.locator('article').getByRole('button',{name:/complete.*失败/}).click();
   await panel.getByText('结束原因 · MODEL_OUTPUT_INVALID').waitFor();

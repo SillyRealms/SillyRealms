@@ -103,7 +103,7 @@ it('omits inherited thinking for another model and preserves configured public p
   definition.plugins=['demo/p1'];
   const p=source('demo/p1',[]);
   let data:unknown;
-  runtime.register('demo/p1',{source:{...p,bind(t,b){data=t.runtimeConfig;return p.bind!(t,b);}}});
+  runtime.register('demo/p1',{source:{...p,bind(t,b){data=t!.runtimeConfig;return p.bind!(t,b);}}});
   const rt=runtime.getSessionRuntime('x');
   expect(Object.keys(rt).sort()).toEqual(['complete','components','describe','directory','execute','run','stop','target']);
   await rt.execute({...input,modelConfigId:other.id});

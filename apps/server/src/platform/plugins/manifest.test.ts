@@ -1,5 +1,5 @@
 import {it,expect,expectTypeOf} from 'vitest';
-import {hookNames,stepHookNames,type HookName,type PluginManifest} from '@sillyrealms/contracts/plugin';
+import {hookNames,executionHookNames,type HookName,type PluginManifest} from '@sillyrealms/contracts/plugin';
 import type {HookInputs} from '@sillyrealms/contracts/hooks';
 import {pluginManifestSchema,pluginManifestJsonSchema,pluginSpec} from '@sillyrealms/contracts/plugin-manifest';
 import {parseManifest,compareVersion} from './manifest.js';
@@ -24,14 +24,16 @@ it('accepts static, text-only and mixed declarations and rejects the entire inva
 
 it('uses one Hook vocabulary for manifest types, diagnostics, the host and editor',()=>{
   const parse=(...hooks:string[])=>parseManifest({...base,runtime:{entry:'quickjs',path:'runtime/main.js',hooks}});
-  type StepKey={[K in HookName]:Extract<HookInputs[K],{mode:'execute'}> extends never?never:K}[HookName];
-  expectTypeOf<typeof stepHookNames[number]>().toEqualTypeOf<StepKey>();
+  expectTypeOf<keyof HookInputs>().toEqualTypeOf<HookName>();
+  expect(hookNames).toHaveLength(9);
+  expect(executionHookNames.run).toEqual(hookNames.filter(h=>h!=='runDeleted'));
   expectTypeOf<typeof hookNames[number]>().toEqualTypeOf<HookName>();
   expectTypeOf<NonNullable<NonNullable<PluginManifest['runtime']>['hooks']>[number]>().toEqualTypeOf<HookName>();
   expect(parse(...hookNames).runtime?.hooks).toEqual(hookNames);
   for(const key of ['UserPromptSubmit','RunAccepted','MessageCommitted','PreCompact','PostCompact',
     'PreModelRequest','PostModelRequest','PreToolUse','PostToolUse','Interrupt','Stop','run.completed','run.deleted',
-    'run/completed','RunCompleted','runCompleted\n','RunDeleted']){
+    'run/completed','RunCompleted','runCompleted\n','RunDeleted','userPromptSubmitted','runInterruptRequested',
+    'runSettled','runCompleted','beforeToolUse','afterToolUse']){
     expect(()=>parse(key)).toThrow(expect.objectContaining({packageField:'test/static.manifest.json.runtime.hooks.0'}));
   }
   for(const key of hookNames)expect(()=>parse(key,key)).toThrow();
@@ -52,7 +54,7 @@ it('uses one Hook vocabulary for manifest types, diagnostics, the host and edito
 
 it('shares static validation and keeps filesystem constraints and compatibility on the host',()=>{
   expect(pluginManifestSchema.parse({...base,ui})).toEqual(parseManifest({...base,ui}));
-  const runtime={entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted']};
+  const runtime={entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']};
   for(const fields of [
     {runtime:{...runtime,hooks:['run.completed']}},{runtime:{...runtime,path:'runtime/../../evil.js'}},
     {ui:{...ui,slots:[{...slot,component:'Missing'}]}},{ui:{messageRules:[{...rule,pattern:'['}]}},

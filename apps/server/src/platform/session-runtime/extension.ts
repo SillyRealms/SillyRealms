@@ -1,19 +1,18 @@
-import type {RunDeletedInput,RunCompletedContext,RunCompletedInput} from '@sillyrealms/contracts/hooks';
-import type {Span} from '@sillyrealms/contracts/observation';
+import type {RunDeletedInput,AgentExecution} from '@sillyrealms/contracts/hooks';
 import type {RunDataReader,RunDataWriter} from '../threads/index.js';
 import type {Target} from '@sillyrealms/contracts/session';
 import type {ComponentDeclaration,ComponentSource,UIContribution} from '@sillyrealms/contracts/stage';
 import type {CapabilityProvider} from '../agent/capabilities.js';
 import type {BoundSkill} from '../skills/index.js';
-export type Need = Readonly<{ completion?:boolean, includeVariables:boolean, includeContext: boolean, toolNames: readonly string[], skillNames?:readonly string[] }>
+export type Need = Readonly<{ includeVariables:boolean, includeContext: boolean, toolNames: readonly string[], skillNames?:readonly string[] }>
 export type WorldAccess=Readonly<{
   world?:import('@sillyrealms/contracts/session').WorldDisplay;
-  state?:{query(request:unknown):unknown;update(request:unknown):unknown};
+  state?:{query(request:unknown):unknown;update?(request:unknown):unknown};
 }>;
 export type Binding = WorldAccess & Readonly<{
   executionId: string
-  threadId: string  // 本次会话操作已解析的公开 ID
-  mode: 'run' | 'execute'
+  threadId?: string
+  mode: AgentExecution['mode']
   signal: AbortSignal
   instanceSignal?:AbortSignal
   need: Need
@@ -21,9 +20,6 @@ export type Binding = WorldAccess & Readonly<{
   runData?: RunDataReader | RunDataWriter
 }>
 export type DeletedHook=(input:RunDeletedInput,signal:AbortSignal,access?:WorldAccess)=>unknown;
-export type CompletedHook=(input:RunCompletedInput,ctx:Readonly<Omit<RunCompletedContext,'runData'|'signal'|'pluginData'|'world'|'state'> & {
-  runData:RunDataWriter;signal:AbortSignal;span?:Span;
-}>)=>unknown;
 type UIResult={ui:UIContribution;styleFailed?:boolean}|undefined;
 export interface Source {
   readonly id: string
@@ -31,23 +27,21 @@ export interface Source {
   readonly variableNames?:readonly string[]
   readonly variables?:boolean
   readonly dynamicContext?:boolean
-  readonly completion?:boolean
   readonly skills?:readonly string[]
   readonly runDataNamespace?: string
   readonly tools: readonly { name: string, title: string, description: string }[]
   readUI?(target: Pick<Target,'sessionId'>, signal: AbortSignal): UIResult | Promise<UIResult>
   resourceVersion?(target:Pick<Target,'sessionId'>):string
   components?(target: Pick<Target,'sessionId'>, components: readonly ComponentDeclaration[], signal: AbortSignal): Promise<readonly ComponentSource[]>
-  bind?(target: Target, execution: Binding): {
+  bind?(target: Target | undefined, execution: Binding): {
     skills?:Omit<BoundSkill,'signal'>[]
-    hooks?: {runCompleted?:CompletedHook}
     provider?: CapabilityProvider
     revision?: string | number
   }
 }
 
 export type HostHookContext=WorldAccess & import('@sillyrealms/contracts/hooks').HookSession & Readonly<{
-  signal:AbortSignal;captureError:boolean;runData?:RunDataWriter;
+  execution:AgentExecution;signal:AbortSignal;captureError:boolean;runData?:RunDataWriter|RunDataReader;
 }>;
 export type LifecycleHooks=import('@sillyrealms/contracts/hooks').NotificationHooks<HostHookContext>;
 export type {HookInputs} from '@sillyrealms/contracts/hooks';
@@ -55,6 +49,7 @@ export type {HookInputs} from '@sillyrealms/contracts/hooks';
 // The plugin module owns the live set. A task keeps handles, never a key to
 // re-resolve after package replacement.
 export type Attachment={
+  instanceId?:string;
   source?:Source;participant?:import('@sillyrealms/contracts/observation').Participant;
   hooks?:LifecycleHooks;deleted?:DeletedHook;
 };

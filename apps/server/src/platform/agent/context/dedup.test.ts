@@ -2,7 +2,7 @@ import {expect,it,vi} from 'vitest';
 import {execute,run} from '../execute.js';
 import type {ContextContribution,CapabilityProvider} from '../capabilities.js';
 import type {HistoryEntry} from '../history.js';
-import {definition,fixture,old,script,text} from '../testing/fixture.js';
+import {definition,fixture,old,script,text,temporaryMeta} from '../testing/fixture.js';
 
 const A={providerType:'world',providerId:'A'} as const,B={providerType:'world',providerId:'B'} as const;
 const saved:HistoryEntry={type:'context',provider:A,entryId:'saved',seq:1,runId:'old',
@@ -39,7 +39,7 @@ it('does not mark siblings as seen or query identities for direct-only providers
   for(const dedup of [false,true]){
     const mock=script(text());
     const row={...candidate,dedup};
-    await execute({input:f.task.input,history:f.task.history,definition:preset,model:mock.model,providers:[
+    await execute({meta:temporaryMeta('one'),input:f.task.input,history:f.task.history,definition:preset,model:mock.model,providers:[
       {provider:A,dynamicContext:()=>[{...row,retention:'temporary',dedup:false},row,row]},
     ]});
     expect(mock.requests[0]?.messages.map(m=>m.content)).toEqual(['new','new','new',f.task.input]);

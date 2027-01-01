@@ -85,7 +85,7 @@ it('accepts a second command and a normal turn while an earlier command is pendi
 },30000);
 
 it('cancels an unmounted command and restores the prediction without invoking a model on reopen',async()=>{
-  const {setup,call,requests,page,enter,frame,model}=await browser(['hold','ok','ok'],resolve('apps/server/dist/bootstrap'));
+  const {setup,call,requests,page,enter,frame,model}=await browser(['hold','ok'],resolve('apps/server/dist/bootstrap'));
 
   const {sessionId,runs}=await setup();
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':"export default ()=> <b>VN</b>;"}));
@@ -104,12 +104,12 @@ it('cancels an unmounted command and restores the prediction without invoking a 
   await frame.locator('.sr-story').waitFor();
   await draft.fill('turn');await draft.press('Control+Enter');
   await frame.locator('[data-prediction]').waitFor();
-  expect(model.requests).toHaveLength(3);
+  expect(model.requests).toHaveLength(2);
   expect(requests.filter(r=>r.path.endsWith('/agent/execute')).every(r=>{const body=JSON.parse(r.body!);return body.agentId==='narrative'&&!('tools' in body);})).toBe(true);
   await page.reload();
   await frame.locator('[data-prediction]').waitFor();
   await draft.press('Tab');
   expect(await draft.textContent()).toBe('Okay');
   expect((await call(runs)).items).toHaveLength(2);
-  expect(model.requests).toHaveLength(3);
+  expect(model.requests).toHaveLength(2);
 },35000);

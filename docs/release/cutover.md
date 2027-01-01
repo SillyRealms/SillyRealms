@@ -142,9 +142,13 @@ Web 不会自动读取或搬迁原目录 `~/.sillyrealms-next/web`。如需重�
 
 ## 上下文贡献升级
 
-同一次提交构建服务端、Contracts 0.3.0、SDK 0.4.0、插件 SDK 0.3.0、Host 和 Frame，核对[桥协议 14](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
+同一次提交构建服务端、Contracts 0.3.0、[前端 SDK 0.5.0](../authoring.md#前端-sdk-050)、插件 SDK 0.4.0、Host 和 Frame，核对[桥协议 15](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
 
-发布前核对声明 `dynamicContext` 的脚本。临时和持久贡献均包含 key、title、content、retention，说明使用 detail。工具、历史引用、UI 和资源使用 `providerType` 与 `providerId` 确认身份。预设选择由 `useWorld` 和有序 `plugins` 数组决定，`run` 和 `execute` 都要显式传入 `agentId`。
+发布前核对声明 `dynamicContext` 的脚本。临时和持久贡献均包含 key、title、content、retention，说明使用 detail。工具、历史引用、UI 和资源使用 `providerType` 与 `providerId` 确认身份。预设选择由 `useWorld` 和有序 `plugins` 数组决定。
+
+核对 [Agent 请求与取消规则](../runtime/stage.md#agent-调用与取消)。`run` 与 `execute` 显式传入 `agentId` 和 `input`，`complete` 使用完整 `messages` 和可选的 `plugins`。确认断连时已受理的正式轮次继续结算，临时调用中止且不写线程。每次推理独立记录用量与观测。
+
+插件清单版本仍为 `0.4`。核对 [9 个服务端 Hook](../runtime/plugins.md#hook-名称和触发资格) 与 `(param, ctx)` 签名，旧名称直接拒绝。执行身份来自 `ctx.execution`，删轮通知独立派发。服务端插件没有 Agent 调用入口。协议变更不增加数据库迁移。
 
 ## 增量迁移
 

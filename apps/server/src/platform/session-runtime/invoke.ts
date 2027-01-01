@@ -1,24 +1,23 @@
-import type {Capture} from './execution.js';
-import type {Execution} from '@sillyrealms/contracts/observation';
-import {randomUUID} from 'node:crypto';
-import {temporary,direct,type TemporaryRequest,type DirectRequest} from '@sillyrealms/contracts/agent-ui';
-export {formal,type RunRequest,type TemporaryRequest,type DirectRequest} from '@sillyrealms/contracts/agent-ui';
+import type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
+export type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
 import type {Target} from '@sillyrealms/contracts/session';
-import type {BoundModel,GenerationOptions,DeltaObserver} from '../agent/model.js';
-import type {ProgressObserver} from '../agent/execute.js';
+import type {BoundModel,Reply} from '../agent/model.js';
+import type {ProgressObserver,RunObserver} from '../agent/execute.js';
 import type {Sessions} from '../sessions/index.js';
-import type {Threads,WriteLease,RunDataReader} from '../threads/index.js';
-import {execute,complete} from '../agent/index.js';
-import {executionHooks,type Registry} from './hooks.js';
+import type {Threads,WriteLease,RunDataReader,ThreadRef} from '../threads/index.js';
+import {run,execute,complete,type RunOutcome} from '../agent/index.js';
+import type {HookData,Registry} from './hooks.js';
 import type {PublishProvider} from './plugin-events.js';
-import {bind,selectExecution,type Resolved,type WorldCall} from './bind.js';
-import {mainThreadId} from './selection.js';
+import {bind,bindWorld,selectExecution,type Resolved,type WorldCall} from './bind.js';
+import {initialize,execution,type Capture} from './execution.js';
+import type {Request,Origin} from './plan.js';
+import {publish,recording} from './run.js';
 
 export interface Services {
   pluginStatus?:(id:string)=>'missing'|'disabled'|'failed'|'active';
   world?:{
     provide(args:WorldCall):Promise<import('../agent/capabilities.js').CapabilityProvider>;
-    state?:Record<'query'|'update',(sessionId:string,request:unknown,window:{threadId:string;throughRunId:string|null})=>unknown>;
+    state?:Record<'query'|'update',(sessionId:string,request:unknown,window?:{threadId:string;throughRunId:string|null})=>unknown>;
     binding(sessionId:string):{worldId:string;userCharacterId:string;openingId:string}|null;
     display(sessionId:string):import('@sillyrealms/contracts/session').WorldDisplay|null;
     directory(id:string,styleFailed:()=>void):Promise<import('@sillyrealms/contracts/stage').DirectoryItem|undefined>;
@@ -38,70 +37,156 @@ export interface Services {
   publish?(name:string,data:Readonly<Record<string,unknown>>):void;
   publishProvider?:PublishProvider;
 }
-type Options=Pick<DirectRequest,'options'|'modelConfigId'>;
-export function modelChoice(req:Options,target?:Target) {
-  const config=target?.runtimeConfig;
-  const id=req.modelConfigId??config?.apiModelConfigId;
-  if(!id) throw Error('MODEL_REQUIRED');
-  const level=req.options?.thinkingLevel??(config?.apiModelConfigId===id?config.thinkingLevel:null);
-  const options:GenerationOptions={...(level && {thinkingLevel:level}),
-    ...(req.options?.maxOutputTokens!==undefined&&{maxOutputTokens:req.options.maxOutputTokens}),
-    ...(req.options?.temperature!==undefined&&{temperature:req.options.temperature})};
-  return {id,options};
-}
-export function taskSignal(signal:AbortSignal,timeout?:number) {
-  return timeout?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):signal;
-}
-// Temporary executions have a history boundary but never own a persistent run.
-function temporaryData(threads:Services['threads'],target:{sessionId:string;threadId:string},entryId:string|null):WriteLease['hookData']{
+
+// Read the same upper boundary even when a notification outlives the inference signal.
+function temporaryData(threads:Services['threads'],target:ThreadRef,entryId:string|null):HookData{
   return (namespace,_,signal)=>{
     let prior:RunDataReader|undefined;
     const read=()=>{
       signal.throwIfAborted();
       return prior??=threads.history(target,{kind:'through',entryId},signal).runData(namespace);
     };
-    const missing=():never=>{signal.throwIfAborted();throw Error('RUN_REQUIRED');};
-    return {get:(key,id)=>id===undefined?missing():read().get(key,id),
-      page:q=>read().page(q),set:missing,delete:missing};
+    return {get:(key:string,id:string)=>read().get(key,id),page:query=>read().page(query)};
   };
 }
-export function temporaryCalls(s:Services,reg:Registry,taskTarget?:()=>Target) {
-  return {
-    async execute(raw:TemporaryRequest,observer:ProgressObserver={},connection=new AbortController().signal,execution:Execution={executionId:randomUUID()}) {
-      const target=taskTarget?.();
-      const req=temporary.parse(raw);
-      const signal=taskSignal(connection,req.timeoutMs);
+
+type FormalRequest=Extract<Request,{mode:'run'}>&{observer:RunObserver};
+type TemporaryCall=Exclude<Request,{mode:'run'}>&{observer:ProgressObserver};
+type Task=FormalRequest|TemporaryCall;
+type Active={target:ThreadRef;controller:AbortController};
+export function tasks(s:Services,reg:Registry){
+  const active=new Map<string,Active>();
+  const pending=new Map<AbortController,Promise<RunOutcome|Reply>>();
+  let closing=false;
+
+  async function perform(task:Task,target:Target|undefined,connection:AbortSignal,controller:AbortController,
+    authorize:()=>void,origin?:Origin):Promise<RunOutcome|Reply>{
+    connection.throwIfAborted();
+    authorize();
+    const request=initialize(task,s.threads.tip,target,origin,s.capture);
+    const {meta,choice,req,thread,throughRunId}=request;
+    const {mode,executionId}=meta;
+    const signal=req.timeoutMs?AbortSignal.any([controller.signal,AbortSignal.timeout(req.timeoutMs)]):controller.signal;
+    const disconnect=()=>controller.abort();
+    const providers=reg.acquire([],mode);
+    const lifecycle=execution(request,providers,signal);
+    const {trace,initial,hooks}=lifecycle;
+    let lease:WriteLease|undefined,accepted=false;
+    let result:RunOutcome|Reply|undefined,failure:unknown;
+    let versions:Record<string,string|number>={};
+    const release=()=>{
+      connection.removeEventListener('abort',disconnect);
+      active.delete(executionId);
+      lease?.release();
+      lease=undefined;
+    };
+    connection.addEventListener('abort',disconnect,{once:true});
+    try{
+      if(connection.aborted)disconnect();
       signal.throwIfAborted();
-      if(!target && (req.threadId)) throw Error('SESSION_REQUIRED');
-      const {executionId,observer:trace,initial}=execution;
-      const threadId=target?req.threadId??mainThreadId:'';
-      trace?.update({threadId,agentId:req.agentId});
-      const choice=modelChoice(req,target);
-      const definition=s.resolve(req.agentId,initial?changes=>initial.put('catalog',changes):undefined);
-      trace?.update({agentName:definition.name,modelId:choice.id});
-      const identity=target && {threadId,executionId,sessionId:target.sessionId,agentId:definition.id};
-      const history=identity && s.threads.history(identity,{kind:'latest'},signal);
-      const plan=selectExecution(reg,target,definition,'execute',s,threadId,initial);
-      try{
-        const selected=await bind(plan,target,{threadId,executionId,mode:'execute',signal},req.input,history,history?.runData,initial);
-        const model=await s.bindText(choice.id,signal);
-        selected.check();
-        initial?.put('selection',{choice,threadId,agentId:definition.id,providers:selected.providers.map(p=>p.provider),model:model.id});
-        initial?.end();
-        return await execute({executionId,...trace&&{trace},model,definition:selected.definition,providers:selected.providers,builtinTools:selected.builtinTools,options:choice.options,
-          input:req.input,signal,...(identity && history && {history,hooks:executionHooks(plan,identity,'execute',temporaryData(s.threads,identity,history.target.throughEntryId),trace)})},observer);
-      }finally{plan.release();}
-    },
-    async complete(raw:DirectRequest,onDelta?:DeltaObserver,connection=new AbortController().signal,execution:Execution={executionId:randomUUID()}){
-      const target=taskTarget?.();
-      const req=direct.parse(raw);
-      const signal=taskSignal(connection,req.timeoutMs);
-      const choice=modelChoice(req,target);
-      execution.observer?.update({modelId:choice.id});
+      if(meta.mode==='run')lease=s.threads.acquire(meta.target,executionId,signal);
+      const history=lease?.history??(thread?s.threads.history(thread,{kind:'latest'},signal):undefined);
+      if(lease)lifecycle.options.data=lease.hookData;
+      else if(thread&&history)lifecycle.options.data=temporaryData(s.threads,thread,history.target.throughEntryId);
+      const needsWorld=mode!=='complete'||providers.bound.size>0||('plugins' in req&&req.plugins?.length);
+      const world=needsWorld&&target&&s.world?
+        bindWorld(s,target.sessionId,thread?.threadId,throughRunId,mode==='run'):undefined;
+      if(world)lifecycle.options.access=world.access;
+      lifecycle.start();
+
+      const definition=meta.mode==='complete'?undefined:s.resolve(meta.agentId,initial?changes=>initial.put('catalog',changes):undefined);
+      if(definition)trace?.update({agentName:definition.name});
+      const source=selectExecution(s,providers,target,definition?{definition}:{plugins:'plugins' in req?req.plugins??[]:[]},initial);
+      const selected=await bind(source,target,{mode,executionId,signal,...thread&&{threadId:thread.threadId},...world?.access},
+        'input' in req?req.input:undefined,history,lease?.runData??history?.runData,initial);
+      versions=selected.versions;
       const model=await s.bindText(choice.id,signal);
-      execution.initial?.put('selection',{choice,model:model.id});
-      execution.initial?.end();
-      return complete({executionId:execution.executionId,...execution.observer&&{trace:execution.observer},model,messages:req.messages,signal,options:choice.options},onDelta);
+      const check=()=>{
+        selected.check();
+        // An admitted run belongs to its server-side lease and survives a disconnected component.
+        if(!accepted){authorize();origin?.verify();}
+      };
+      check();
+      initial?.put('selection',{choice,...thread&&{threadId:thread.threadId},...definition&&{agentId:definition.id},
+        providers:selected.providers.map(p=>p.provider),model:model.id});
+      initial?.end();
+      const resources={model,signal,hooks,check,...trace&&{trace},options:choice.options,
+        providers:selected.providers,builtinTools:selected.builtinTools};
+      const observer:ProgressObserver={...task.observer,
+        usage:usage=>{lifecycle.usage(usage);task.observer.usage?.(usage);},
+        finished:reason=>{lifecycle.finished(reason);task.observer.finished?.(reason);}};
+      if(meta.mode==='complete'&&'messages' in req){
+        result=await complete({...resources,meta,messages:req.messages},observer);
+      }else if(meta.mode==='execute'&&definition&&'input' in req){
+        result=await execute({...resources,meta,definition,input:req.input,...history&&{history}},observer);
+      }else if(meta.mode==='run'&&task.mode==='run'&&lease&&definition&&'input' in req){
+        const formal=recording(s,meta,req.input,lease,providers,model);
+        result=await run({...resources,meta,definition,input:req.input,history:lease.history,record:formal.record},{
+          ...observer,
+          accepted(receipt){
+            accepted=true;
+            connection.removeEventListener('abort',disconnect);
+            active.set(executionId,{target:meta.target,controller});
+            world?.admitted(receipt.runId);
+            lifecycle.accepted(receipt);
+            formal.created(receipt);
+            if(!connection.aborted)task.observer.accepted(receipt);
+          },
+          summarizing:()=>formal.event('run.summarizing'),
+          compact(value){
+            formal.event('run.summarized',{entryId:value.entryId});
+            if(!connection.aborted)task.observer.compact?.(value);
+          },
+          delta(value){if(!connection.aborted)task.observer.delta?.(value);},
+        });
+        if(result.status==='completed'){
+          const through=lease.history.target.throughEntryId;
+          lifecycle.options.data=(namespace,_,lifetime)=>
+            s.threads.runData(meta.target,executionId,namespace).withHistory(through,lifetime);
+        }
+        release();
+        formal.settled(result);
+      }else throw Error('INVALID_EXECUTION');
+      return result;
+    }catch(error){
+      failure=!accepted&&signal.aborted?Error('CANCELLED'):error;
+      if(accepted)publish(s,'storage.error',{...thread,runId:executionId,errorCode:'SETTLEMENT_FAILED'});
+      throw failure;
+    }finally{
+      release();
+      try{lifecycle.finish(result,versions,failure);}finally{providers.release();}
+    }
+  }
+
+  function calls(getTarget?:()=>Target,authorize:()=>void=()=>{}){
+    function start(task:FormalRequest,connection?:AbortSignal,origin?:Origin):Promise<RunOutcome>;
+    function start(task:TemporaryCall,connection?:AbortSignal,origin?:Origin):Promise<Reply>;
+    async function start(task:Task,connection=new AbortController().signal,origin?:Origin){
+      if(closing)throw Error('SHUTDOWN');
+      const controller=new AbortController();
+      const job=perform(task,getTarget?.(),connection,controller,authorize,origin);
+      pending.set(controller,job);
+      try{return await job;}finally{pending.delete(controller);}
+    }
+    return {
+      run:(input:RunRequest,observer:RunObserver,connection?:AbortSignal,origin?:Origin)=>
+        start({mode:'run',input,observer},connection,origin),
+      execute:(input:TemporaryRequest,observer:ProgressObserver={},connection?:AbortSignal,origin?:Origin)=>
+        start({mode:'execute',input,observer},connection,origin),
+      complete:(input:DirectRequest,observer:ProgressObserver={},connection?:AbortSignal,origin?:Origin)=>
+        start({mode:'complete',input,observer},connection,origin),
+    };
+  }
+  return {calls,busy:()=>pending.size>0,
+    async stop(sessionId:string,threadId:string,runId:string){
+      const item=active.get(runId);
+      if(!item||item.target.sessionId!==sessionId||item.target.threadId!==threadId)throw Error('RUN_NOT_ACTIVE');
+      if(s.threads.markStopping(item.target,runId))item.controller.abort();
+    },
+    async close(){
+      closing=true;
+      for(const controller of pending.keys())controller.abort();
+      await Promise.allSettled(pending.values());
     },
   };
 }

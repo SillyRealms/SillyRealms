@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import type {AgentDefinition} from '../definition.js';
 import type {Admission,AssistantSnapshot,Compaction,HistoryEntry,HistoryWindow,RunRecorder,ToolRecord} from '../history.js';
 import type {Assistant,BoundModel,ModelRequest} from '../model.js';
@@ -5,6 +6,9 @@ import type {ToolCandidate} from '../capabilities.js';
 import {emptyUsage} from '../inference/usage.js';
 
 export const definition:AgentDefinition={id:'story',name:'A',instructions:[],context:{maxContextTokens:1000,maxOutputTokens:128},specVersion:'1.1',useWorld:false,plugins:[]};
+const defaults={caller:{kind:'platform'},modelConfigId:'mock'} as const;
+export const temporaryMeta=(threadId?:string)=>({...defaults,executionId:randomUUID(),mode:'execute' as const,agentId:definition.id,target:threadId?{sessionId:'session',threadId}:null});
+export const directMeta=()=>({...defaults,executionId:randomUUID(),mode:'complete' as const,target:null});
 export const text=(text='OK'):Assistant=>({role:'assistant',timestamp:2,stopReason:'stop',content:[{type:'text',text}]});
 export const call=(...names:string[]):Assistant=>({...text(),stopReason:'toolUse',
   content:names.map((name,i)=>({type:'toolCall',name,arguments:{},id:'call'+i}))});
@@ -50,6 +54,7 @@ export function fixture(pages:HistoryEntry[][]=[]) {
     progress(){log.push('progress');},
     settle(outcome) {log.push('settle');return {...outcome,runId:'R',throughEntryId:'E'+seq,throughSeq:seq,committed:[]};},
   };
-  const task={history,executionId:'R',record,definition,signal:controller.signal,input:'<%- input %>'};
+  const meta={...defaults,executionId:'R',mode:'run' as const,target:{sessionId:'session',threadId:target.threadId},agentId:definition.id};
+  const task={history,meta,record,definition,signal:controller.signal,input:'<%- input %>'};
   return {task,controller,log,admissions,cuts,answers,results,observer:{accepted(){log.push('accepted');}}};
 }

@@ -3,19 +3,20 @@ import {z} from 'zod';
 import {providerRef,type PluginDataAPI} from '@sillyrealms/contracts/plugin';
 import type {Scope} from '../agent/capabilities.js';
 import type {Ports} from '../../infra/script/index.js';
-export function ports(data:PluginDataAPI,history:Scope['history'],writable:boolean,signal?:AbortSignal) {
+export function ports(data:PluginDataAPI,history:Scope['history'],writable:boolean,signal:AbortSignal) {
   const result:Ports={};
   for(const key of ['get','list','set','delete'] as const){
     if(writable||key==='get'||key==='list') result['pluginData.'+key]=q=>{
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
       const call=data[key] as (value:unknown)=>unknown;
       return call(q);
     };
   }
   if(history) {
-    result['history.run']=id=>history.run(z.string().min(1).parse(id));
-    result['history.recent']=count=>history.recent(z.int().positive().parse(count));
+    result['history.run']=id=>{signal.throwIfAborted();return history.run(z.string().min(1).parse(id));};
+    result['history.recent']=count=>{signal.throwIfAborted();return history.recent(z.int().positive().parse(count));};
     result['history.page']=q=>{
+      signal.throwIfAborted();
       const {view,type,role,provider,limit,cursor}=z.strictObject({view:z.enum(['effective','full']),
         type:z.enum(['context','message','compaction']).optional(),role:z.string().min(1).optional(),provider:providerRef.optional(),limit:z.int().positive().optional(),
         cursor:z.string().optional()}).parse(q);
@@ -33,7 +34,7 @@ const query=z.strictObject({key:runKey,limit:z.int().positive().optional(),curso
 const change=z.strictObject({key:runKey,version:z.int().nonnegative().optional()});
 const write=change.extend({value:z.json()});
 
-export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSignal,readOnly=false):Ports {
+export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSignal,writable:boolean):Ports {
   const api:Ports={
     'runData.page':q=>{
       signal.throwIfAborted();
@@ -42,7 +43,7 @@ export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSi
     },
   };
   // Only a host-bound writer permits implicit current-run reads.
-  if(!readOnly&&'set' in data){
+  if(writable&&'set' in data){
     api['runData.get']=q=>{
       signal.throwIfAborted();
       const {key,runId}=currentLookup.parse(q);
@@ -68,21 +69,21 @@ export function runDataPorts(data:NonNullable<Binding['runData']>,signal:AbortSi
   return api;
 }
 
-export function statePorts(state:Binding['state'],signal:AbortSignal,readOnly=false):Ports{
-  const call=(method:'query'|'update',request:unknown)=>{
+export function statePorts(state:Binding['state'],signal:AbortSignal,writable:boolean):Ports{
+  if(!state)return {};
+  const call=(operation:(request:unknown)=>unknown)=>(request:unknown)=>{
     signal.throwIfAborted();
-    if(!state)throw Error('WORLD_UNAVAILABLE');
-    return state[method](request);
+    return operation(request);
   };
-  return {'state.query':request=>call('query',request),
-    ...!readOnly&&{'state.update':(request:unknown)=>call('update',request)}};
+  return {'state.query':call(state.query),...writable&&state.update&&{'state.update':call(state.update)}};
 }
 
-export function hookPorts(data:PluginDataAPI,ctx:Omit<HostHookContext,'captureError'>,readOnly=false):Ports {
+export function hookPorts(data:PluginDataAPI,ctx:HostHookContext):Ports {
+  const formal=ctx.execution.mode==='run';
   return {
     ...ports(data,undefined,true,ctx.signal),
-    ...statePorts(ctx.state,ctx.signal,readOnly),
-    ...ctx.runData&&runDataPorts(ctx.runData,ctx.signal,readOnly),
+    ...statePorts(ctx.state,ctx.signal,formal),
+    ...ctx.runData&&runDataPorts(ctx.runData,ctx.signal,formal),
     ...ctx.events&&{'events.emit':ctx.events.emit as (raw:unknown)=>Promise<void>},
   };
 }

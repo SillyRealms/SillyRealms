@@ -5,25 +5,33 @@ function tokens(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-/** SDK responses start with zero counters. A provider input counter establishes a real zero report. */
-export function hasInputUsageReport(event: unknown): boolean {
+type Report = { input: boolean; output: boolean };
+
+/** Pi initializes missing counters to zero. Track evidence for each side across stream events. */
+export function observeUsage(report: Report, event: unknown) {
   const value = record(event);
-  if (!value) return false;
+  if (!value || report.input && report.output) return;
+  const choice = Array.isArray(value.choices) ? record(value.choices[0]) : undefined;
   const usage = record(value.usage) ?? record(record(value.message)?.usage)
-    ?? record(record(value.response)?.usage) ?? record(value.usageMetadata);
-  return usage !== undefined && ['prompt_tokens', 'input_tokens', 'promptTokenCount']
-    .some(key => tokens(usage[key]));
+    ?? record(record(value.response)?.usage) ?? record(value.usageMetadata)
+    ?? record(record(value.metadata)?.usage) ?? record(choice?.usage);
+  if (!usage) return;
+  report.input ||= ['prompt_tokens', 'input_tokens', 'promptTokenCount', 'inputTokens'].some(key => tokens(usage[key]));
+  report.output ||= ['completion_tokens', 'output_tokens', 'candidatesTokenCount', 'outputTokens'].some(key => tokens(usage[key]));
 }
 
 /** Cached input is part of total input; reasoning is already included in output. */
-export function normalizeUsage(usage: unknown, reported = false) {
+export function normalizeUsage(usage: unknown, report?: Report) {
   const value = record(usage);
   if (!value) return null;
   const { input, output, cacheRead, cacheWrite, totalTokens } = value;
   if (!tokens(input) || !tokens(output) || !tokens(cacheRead) || !tokens(cacheWrite) || !tokens(totalTokens)) return null;
-  if (!reported && input === 0 && cacheRead === 0 && cacheWrite === 0) return null;
   const inputTokens = input + cacheRead + cacheWrite;
   const expectedTotal = inputTokens + output;
   if (!tokens(inputTokens) || !tokens(expectedTotal) || totalTokens !== expectedTotal) return null;
-  return { inputTokens, outputTokens: output, totalTokens, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite };
+  const hasInput = inputTokens > 0 || !!report?.input;
+  const hasOutput = output > 0 || !!report?.output;
+  if (!hasInput && !hasOutput) return null;
+  return { inputTokens, outputTokens: output, totalTokens, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite,
+    complete: hasInput && hasOutput };
 }

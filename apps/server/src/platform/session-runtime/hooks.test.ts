@@ -1,27 +1,19 @@
 import {expect,it,vi} from 'vitest';
-import {completionTasks} from './run-completed.js';
-import type {CompletionSource} from './bind.js';
+import {initialize,execution} from './execution.js';
+import type {Acquired} from './hooks.js';
 
-const identity={executionId:'first',agentId:'a',sessionId:'s',threadId:'main',timestamp:1,mode:'run' as const};
-it('consumes a bound run and source once even if the completion is dispatched twice',async()=>{
-  const scheduler=completionTasks({threads:{runData:()=>{
-    const data={get:()=>null,set:(key:string,value:unknown)=>({key,value:String(value),version:1}),delete:()=>false};
-    return {...data,withHistory:()=>({...data,check(){},page:()=>({items:[]})})};
-  }}});
-  const calls=vi.fn(async()=>({message:{role:'assistant' as const,stopReason:'stop' as const,content:[{type:'text' as const,text:'OK'}],timestamp:1}}));
-  const source:CompletionSource={id:'demo/test',participant:{providerType:'plugin',providerId:'demo/test',name:'Test'},namespace:'plugin/demo/test',
-    signal:new AbortController().signal,handle:(_,ctx)=>ctx.agent.complete({instruction:'inspect'})};
-  const log=vi.spyOn(console,'error').mockImplementation(()=>{});
-  const dispatch=()=>scheduler.dispatch([source,source],{...identity,runId:'first',userText:'test',assistantText:'reply'},null,{
-    model:{id:'m',contextWindow:2000,maxTokens:100,reasoning:false,request:calls},
-    messages:[],tools:[],limit:1000,options:{maxOutputTokens:100},assistantText:'reply'
-  });
-  dispatch();dispatch();
-  await expect.poll(()=>calls.mock.calls.length).toBe(1);
-  dispatch();
-  await new Promise<void>(resolve=>setImmediate(resolve));
-  await scheduler.close();
-  expect(calls).toHaveBeenCalledTimes(1);
-  expect(log).toHaveBeenCalledWith(expect.objectContaining({id:'demo/test',code:'AGENT_CALL_LIMIT_EXCEEDED'}));
-  log.mockRestore();
+it('projects a temporary identity even without a session or a working trace sink',()=>{
+  const request=initialize({mode:'complete',input:{modelConfigId:'m',messages:[{role:'user',content:'private'}]}},vi.fn());
+  const dispatch=vi.fn();
+  const call=execution(request,{dispatch} as unknown as Acquired,new AbortController().signal);
+  call.start();
+  call.hooks.beforeModelRequest!({phase:'initial',requestIndex:1,modelId:'model'});
+  call.finish(undefined,{},Error('MODEL_FAILED'));
+  expect(dispatch.mock.calls.map(([name])=>name)).toEqual(['agentStarted','beforeModelRequest','agentFinished']);
+  for(const [,param,context] of dispatch.mock.calls){
+    expect(context).toEqual({executionId:request.meta.executionId,modelConfigId:'m',mode:'complete',caller:{type:'platform'}});
+    expect(Object.keys(param)).not.toContain('executionId');
+    expect(JSON.stringify(param)).not.toContain('private');
+  }
+  expect(dispatch.mock.calls.at(-1)![1]).toMatchObject({status:'failed',errorCode:'MODEL_FAILED'});
 });

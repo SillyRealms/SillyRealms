@@ -73,7 +73,8 @@ it('shares World values across real QuickJS plugins and EJS while keeping privat
   definition.useWorld=false;
   definition.instructions=[];
   await installAndEnable(plugins,await completedPack(quest,`
-    const result=await ctx.state.update({scope:'run',runId:input.runId},[{path:'money',value:400}]);
+    if(ctx.execution.mode!=='run'||param.status!=='completed')return;
+    const result=await ctx.state.update({scope:'run',runId:ctx.execution.runId},[{path:'money',value:400}]);
     await ctx.runData.set({key:'state',value:{result,world:ctx.world,frozen:Object.isFrozen(ctx.world.state.run)}});
   `));
   const run=async()=>(await rt.run({agentId:'narrative',input:'next'},accepted)).runId;
@@ -82,9 +83,14 @@ it('shares World values across real QuickJS plugins and EJS while keeping privat
   await expect.poll(()=>row(quest,a)).toMatchObject({result:[{success:true}],world:read.display(sessionId),frozen:true});
   await plugins.enabled(quest,false);
   await installAndEnable(plugins,await completedPack(peer,`
+    if(ctx.execution.mode!=='run'||param.status!=='completed')return;
+    let blocked=false;
+    try{await ctx.state.update({scope:'run',runId:${JSON.stringify(a)}},[{path:'money',value:1}]);}
+    catch{blocked=true;}
+    if(!blocked)throw Error('wrong write target');
     const values=await ctx.state.query({scope:'run'},['money','bag.items[0].count']);
     const hidden=await ctx.runData.get({key:'state',runId:${JSON.stringify(a)}});
-    await ctx.state.update({scope:'run',runId:input.runId},[{path:'bag.items[0].count',value:12}]);
+    await ctx.state.update({scope:'run',runId:ctx.execution.runId},[{path:'bag.items[0].count',value:12}]);
     await ctx.runData.set({key:'state',value:{values,hidden}});
   `));
   const b=await run();
@@ -99,7 +105,41 @@ it('shares World values across real QuickJS plugins and EJS while keeping privat
   expect(actual).toMatchObject({global:{night:false},session:{hp:9},run:{money:400,bag:{items:[{count:12}]}}});
 });
 
-it('binds an unselected completion hook to its actual thread when threadId is omitted',async()=>{
+it('limits temporary and failed terminal hooks to available read scopes',async()=>{
+  const {db,root,runtime,definition,library,saves,params,thread}=await setup();
+  db.exec(pluginSchema);
+  const plugins=createPlugins(db,root,createPluginRuntime(runtime,()=>{}),{});
+  onTestFinished(async()=>{await runtime.close();await plugins.close();});
+  await library.import(json(runCard()));
+  const {sessionId}=saves.create(choice);
+  const rt=runtime.getSessionRuntime(sessionId);
+  definition.useWorld=false;
+  definition.instructions=[];
+  await installAndEnable(plugins,await completedPack(quest,`
+    if(ctx.agent||ctx.state.update||ctx.runData?.set||ctx.runData?.delete||param.text)throw Error('write or response leaked');
+    const {mode}=ctx.execution;
+    const [hp]=await ctx.state.query({scope:'session'},['hp']);
+    let money=null;
+    try{[money]=await ctx.state.query({scope:'run'},['money'])}
+    catch{if(mode!=='complete')throw Error('thread missing')}
+    await ctx.pluginData.set({scope:'probe',scopeId:ctx.sessionId,key:mode,
+      value:{status:param.status,hp:hp.value,money:money?.value??null,rows:!!ctx.runData}});
+  `));
+  const current=()=>thread.tip({sessionId,threadId:'main'});
+  const before=current();
+  const probe=(key:string)=>plugins.data(quest).get({scope:'probe',scopeId:sessionId,key});
+  const request={agentId:'narrative',input:'inspect'};
+  await rt.execute(request);
+  await rt.complete({messages:[{role:'user',content:'answer'}]});
+  await expect.poll(()=>probe('execute')).toMatchObject({value:{status:'completed',hp:9,money:500,rows:true}});
+  await expect.poll(()=>probe('complete')).toMatchObject({value:{status:'completed',hp:9,money:null,rows:false}});
+  expect(current()).toEqual(before);
+  params.fail=true;
+  await rt.run(request,accepted);
+  await expect.poll(()=>probe('run')).toMatchObject({value:{status:'failed',hp:9,money:500,rows:true}});
+});
+
+it('binds an unselected agentFinished listener to its actual thread when threadId is omitted',async()=>{
   const {db,root,runtime,definition,library,saves,state}=await setup();
   db.exec(pluginSchema);
   const plugins=createPlugins(db,root,createPluginRuntime(runtime,()=>{}),{});
@@ -110,9 +150,10 @@ it('binds an unselected completion hook to its actual thread when threadId is om
   definition.useWorld=false;
   definition.instructions=[];
   await installAndEnable(plugins,await completedPack(quest,`
+    if(ctx.execution.mode!=='run'||param.status!=='completed')return;
     if ((await ctx.state.query({scope:'run'})).length) throw Error('unexpected baseline');
     const updates=ctx.world.state.run.map(({id,value})=>({path:id,value:id==='money'?77:value}));
-    await ctx.state.update({scope:'run',runId:input.runId},updates);
+    await ctx.state.update({scope:'run',runId:ctx.execution.runId},updates);
   `));
   const rt=runtime.getSessionRuntime(sessionId);
   await rt.run({threadId:'private',agentId:'narrative',input:'side'},accepted);

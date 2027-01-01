@@ -5,7 +5,7 @@ import {createDefineRuntime} from './define-runtime.ts';
 const spec={
   variables:['region','season'],dynamicContext:true,
   tools:[{name:'forecast',arguments:{place:'string'}}],
-  hooks:['afterToolUse','runCompleted','runDeleted'],
+  hooks:['afterModelRequest','agentFinished','runDeleted'],
 };
 
 test('each setup returns an independent PluginEntry and preserves handler identity',async()=>{
@@ -19,8 +19,8 @@ test('each setup returns an independent PluginEntry and preserves handler identi
     plugin.dynamicContext(scope=>[{key:'island',title:'天气',content:scope.input,retention:'temporary'}]);
     registerTools(plugin);
     plugin.hook('runDeleted',deleted);
-    plugin.hook('afterToolUse',()=>{});
-    plugin.hook('runCompleted',async()=>{});
+    plugin.hook('afterModelRequest',()=>{});
+    plugin.hook('agentFinished',async()=>{});
   };
   const first=defineRuntime(setup),second=defineRuntime(setup);
   assert.notEqual(first,second);
@@ -41,7 +41,7 @@ for(const [runtime,register,key,path] of [
   [{variables:['region']},(p,h)=>p.variables(h),'variables','variables'],
   [{dynamicContext:true},(p,h)=>p.dynamicContext(h),'dynamicContext','dynamicContext'],
   [{tools:[{name:'forecast'}]},(p,h)=>p.tool('forecast',h),'tools.forecast','tools[0].name'],
-  [{hooks:['runCompleted']},(p,h)=>p.hook('runCompleted',h),'hooks.runCompleted','hooks[0]'],
+  [{hooks:['agentFinished']},(p,h)=>p.hook('agentFinished',h),'hooks.agentFinished','hooks[0]'],
 ]){
   test('validates '+key+' and reports its manifest location',()=>{
     const defineRuntime=createDefineRuntime(runtime);
@@ -63,8 +63,10 @@ for(const [runtime,register,key,path] of [
 
 test('rejects undeclared names and identifies the exact missing member',()=>{
   const defineRuntime=createDefineRuntime({hooks:spec.hooks});
+  for(const removed of ['userPromptSubmitted','runInterruptRequested','runSettled','runCompleted','beforeToolUse','afterToolUse'])
+    assert.throws(()=>defineRuntime(p=>p.hook(removed,handler)),/Undeclared handler/);
   assert.throws(()=>defineRuntime(p=>p.hook('run.deleted',handler)),/Undeclared.*run\.deleted.*runtime\.hooks/);
-  assert.throws(()=>defineRuntime(p=>p.hook('afterToolUse',handler)),/Missing.*runCompleted.*runtime\.hooks\[1\]/);
+  assert.throws(()=>defineRuntime(p=>p.hook('afterModelRequest',handler)),/Missing.*agentFinished.*runtime\.hooks\[1\]/);
   assert.throws(()=>createDefineRuntime({tools:[{name:'a'},{name:'a'}]}),/Duplicate.*tools\.a.*tools\[1\]/);
 });
 

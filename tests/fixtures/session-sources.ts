@@ -45,7 +45,7 @@ export async function environment() {
       readUI(){mark('ui');return {ui:stage(key)};},
       bind(target,binding) {
         mark('bind');
-        if(!Object.isFrozen(target.runtimeConfig)||!Object.isFrozen(binding.need.toolNames)) throw Error('MUTABLE');
+        if(!Object.isFrozen(target?.runtimeConfig)||!Object.isFrozen(binding.need.toolNames)) throw Error('MUTABLE');
         return {revision:1,provider:{provider:{providerType:'plugin',providerId:key},
           variables(){mark('variables');return {};},
           dynamicContext(){mark('context');return [{key:'example',title:'Example',retention:'history',content:'data-'+key}];},

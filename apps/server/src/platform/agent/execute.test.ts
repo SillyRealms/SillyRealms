@@ -1,7 +1,7 @@
 import {it,expect,vi} from 'vitest';
 import {run,execute,complete} from './index.js';
 import {parseDefinition} from './definition.js';
-import {call,text,fixture,definition,script,old,tool} from './testing/fixture.js';
+import {call,text,fixture,definition,script,old,tool,temporaryMeta,directMeta} from './testing/fixture.js';
 import type {ExecutionHooks,Steps} from './hooks.js';
 import type {CapabilityProvider} from './capabilities.js';
 import type {Assistant} from './model.js';
@@ -11,7 +11,7 @@ const use={...definition,plugins:['demo/p'],
 const provider:CapabilityProvider={provider:{providerType:'plugin' as const,providerId:'demo/p'},variablePath:['variables','demo/p'],variables:()=>({name:'hello'}),
   dynamicContext:()=>[{key:'temp',title:'Temporary',retention:'temporary',content:'temp'},{key:'keep',title:'Keep',detail:'trigger',retention:'history',content:'keep'}],
   tools:()=>[tool('A'),tool('B')]};
-const names=(['beforeCompaction','afterCompaction','beforeModelRequest','afterModelRequest','beforeToolUse','afterToolUse','messageCommitted'] as const);
+const names=(['beforeCompaction','afterCompaction','beforeModelRequest','afterModelRequest','messageCommitted'] as const);
 function trace() {
   const hooks:ExecutionHooks={};
   const events:{name:string;event:Steps[keyof Steps]}[]=[];
@@ -44,11 +44,11 @@ it('formal execution compacts once and reuses preparations during both tool batc
   expect(f.admissions[0]?.contexts).toEqual([{type:'context',provider:provider.provider,
     payload:{key:'keep',title:'Keep',detail:'trigger',message:requests[1]?.messages[3]}}]);
   expect(events.map(e=>e.name)).toEqual(['messageCommitted','beforeCompaction','beforeModelRequest','afterModelRequest','afterCompaction',
-    ...Array(2).fill(['beforeModelRequest','afterModelRequest','messageCommitted','beforeToolUse','afterToolUse','messageCommitted']).flat(),
+    ...Array(2).fill(['beforeModelRequest','afterModelRequest','messageCommitted','messageCommitted']).flat(),
     'beforeModelRequest','afterModelRequest','messageCommitted']);
   expect(events[4]?.event).toMatchObject({entryId:'E3',persisted:true,firstKeptEntryId:'E1'});
   const replay=script(text());
-  await execute({definition,model:replay.model,input:'next',history:fixture([[{...f.admissions[0]!.contexts[0]!,entryId:'E1',seq:1,runId:'r'}],
+  await execute({meta:temporaryMeta('one'),definition,model:replay.model,input:'next',history:fixture([[{...f.admissions[0]!.contexts[0]!,entryId:'E1',seq:1,runId:'r'}],
     [{...old(2,1),runId:'r',payload:{message:f.admissions[0]!.input}}]]).task.history});
   expect(replay.requests[0]?.messages.map(m=>m.content)).toEqual(['keep',f.task.input,'next']);
 });
@@ -69,9 +69,9 @@ it('records cache reads and writes from the continuation alone even when the fir
 it('temporary compression is in memory, rejected and pending hooks cannot deny actions',async()=>{
   const {task}=fixture([[old(1,3300)]]);
   const post=vi.fn(),compact=vi.fn(),committed=vi.fn();
-  const result=await execute({model:script(text('sum'),call('A_demo_p'),text()).model,definition:use,history:task.history,
-    providers:[provider],input:'input',hooks:{beforeCompaction:()=>({deny:true}),afterCompaction:post,beforeToolUse:()=>new Promise(()=>{}),
-      afterToolUse:()=>Promise.reject(Error('ignore')),messageCommitted:committed,beforeModelRequest:()=>{throw Error('ignore');}}},{compact});
+  const result=await execute({meta:temporaryMeta('one'),model:script(text('sum'),call('A_demo_p'),text()).model,definition:use,history:task.history,
+    providers:[provider],input:'input',hooks:{beforeCompaction:()=>({deny:true}),afterCompaction:post,afterModelRequest:()=>new Promise(()=>{}),
+      messageCommitted:committed,beforeModelRequest:()=>{throw Error('ignore');}}},{compact});
   expect(result.usage.totalTokens).toBe(9);
   for(const fn of [compact,post]) expect(fn).toHaveBeenCalledWith(expect.objectContaining({persisted:false,entryId:null}));
   expect(committed).not.toHaveBeenCalled();
@@ -84,10 +84,10 @@ it('consumes only prepared candidates and rejects duplicate dependencies or dupl
   expect(()=>parseDefinition({...def,instructions:[{id:'x',content:'<%= ( %>'}]})).toThrow();
   const {model,requests}=script(text(),text());
   const p:CapabilityProvider={provider:{providerType:'plugin',providerId:'demo/p3'},tools:()=>[tool('t4')]};
-  await execute({definition:def,model,providers:[p],input:'a'});
-  await execute({definition,model,providers:[],input:'b'});
+  await execute({meta:temporaryMeta(),definition:def,model,providers:[p],input:'a'});
+  await execute({meta:temporaryMeta(),definition,model,providers:[],input:'b'});
   expect(requests.map(r=>r.tools.map(t=>t.name))).toEqual([['t4_demo_p3'],[]]);
-  await expect(execute({definition:def,model,providers:[p,p],input:'a'})).rejects.toThrow('INVALID_PROVIDER');
+  await expect(execute({meta:temporaryMeta(),definition:def,model,providers:[p,p],input:'a'})).rejects.toThrow('INVALID_PROVIDER');
 });
 
 it('parallel completion order never changes pairing and display errors do not retry',async()=>{
@@ -164,10 +164,10 @@ it.each(['accept','assistant','toolResult','progress','settle'] as const)('never
 it('complete preserves explicit ordering and parameters and has no implicit calls',async()=>{
   const {model,requests}=script({...text(),stopReason:'length'},call('A_demo_p'));
   const messages=[{role:'user' as const,content:'<%= input %>'},{role:'system' as const,content:'last'}];
-  const reply=await complete({model,messages,options:{maxOutputTokens:12,temperature:0}});
+  const reply=await complete({meta:directMeta(),model,messages,options:{maxOutputTokens:12,temperature:0}});
   expect(reply.finishReason).toBe('length');
   expect(requests[0]).toMatchObject({messages,tools:[],maxRetries:0,options:{temperature:0,maxOutputTokens:12}});
-  await expect(complete({model,messages})).rejects.toThrow('MODEL_OUTPUT_INVALID');
+  await expect(complete({meta:directMeta(),model,messages})).rejects.toThrow('MODEL_OUTPUT_INVALID');
   expect(requests.length).toBe(2);
 });
 
@@ -176,9 +176,9 @@ it('independent cancellation ignores a late stream and missing usage stays unkno
   let late!:(m:Assistant)=>void;
   const {model}=script();
   model.request=async q=>new Promise(()=>{late=q.onPartial;});
-  const slow=execute({definition,model,input:'one',signal:c.signal},{delta:emit});
+  const slow=execute({meta:temporaryMeta(),definition,model,input:'one',signal:c.signal},{delta:emit});
   await vi.waitFor(()=>expect(late).toBeDefined());
-  const fast=execute({definition,model:{...model,request:async()=>({message:text('two')})},input:'two'});
+  const fast=execute({meta:temporaryMeta(),definition,model:{...model,request:async()=>({message:text('two')})},input:'two'});
   c.abort();
   await expect(slow).rejects.toThrow();
   late(text());
@@ -194,7 +194,7 @@ it('isolates invalid data without running accessors, logs only required template
   const {requests,model}=script(text());
   const common={input:f.task.input,model,definition:def,providers:[p]};
   await expect(run({...f.task,...common},f.observer)).rejects.toThrow();
-  await expect(execute({...common,providers:[provider]})).rejects.toThrow(/TEMPLATE_VARIABLE_MISSING.*missing.*column.*6/);
+  await expect(execute({meta:temporaryMeta(),...common,providers:[provider]})).rejects.toThrow(/TEMPLATE_VARIABLE_MISSING.*missing.*column.*6/);
   expect(leak).not.toHaveBeenCalled();
   expect(f.admissions).toHaveLength(0);
   expect(requests).toHaveLength(0);
@@ -206,7 +206,7 @@ it('renders lazy bodies only for selected providers and never passes the rendere
     {key:'always',path:['variables','demo/p','body'],prompt:'<%- variables["demo/p"].name %>!'},
     {key:'unused',prompt:'<% throw Error() %>'}],
     async dynamicContext(s,render){return [{key:'k',title:'Body',retention:'history',content:(await render!(['k'],s.signal))[0]!}];}};
-  await execute({definition:{...use,instructions:[{id:'i',content:'<%- variables["demo/p"].body %>'}]},input:'X',model,providers:[p]});
+  await execute({meta:temporaryMeta(),definition:{...use,instructions:[{id:'i',content:'<%- variables["demo/p"].body %>'}]},input:'X',model,providers:[p]});
   expect(requests[0]?.messages.map(m=>m.content)).toEqual(['hello!','hello','X']);
 });
 
@@ -215,20 +215,20 @@ it('advances across pages while limiting resident groups and rejects a non-reduc
   const {model,requests}=script();
   model.request=async r=>{requests.push(r);return {message:text('short')};};
   const compact=vi.fn();
-  const result=await execute({definition,input:'X',model,history:task.history},{compact});
+  const result=await execute({meta:temporaryMeta('one'),definition,input:'X',model,history:task.history},{compact});
   expect(compact.mock.calls.length).toBeGreaterThan(5);
   expect(compact.mock.calls.every(([event])=>!event.persisted && event.entryId===null)).toBe(true);
   expect(new Set(compact.mock.calls.map(([e])=>e.coveredThroughEntryId)).size).toBe(compact.mock.calls.length);
   expect(result.diagnostics.find(d=>d.event==='budget')?.peakGroups).toBeLessThan(10);
   expect(requests.at(-1)?.messages.at(-1)?.content).toBe('X');
   const large=script(text('y'.repeat(3900)));
-  await expect(execute({definition,input:'X',model:large.model,history:task.history})).rejects.toThrow('SUMMARY_FAILED');
+  await expect(execute({meta:temporaryMeta('one'),definition,input:'X',model:large.model,history:task.history})).rejects.toThrow('SUMMARY_FAILED');
   expect(large.requests).toHaveLength(1);
 });
 
 it('never lets supplied context override the platform message',async()=>{
   const {model,requests}=script(text());
-  await expect(execute({definition:use,input:'x',model,providers:[{...provider,dynamicContext:()=>[
+  await expect(execute({meta:temporaryMeta(),definition:use,input:'x',model,providers:[{...provider,dynamicContext:()=>[
     {key:'f',title:'Fake',content:'forged',retention:'history',role:'assistant',reason:'x',timestamp:0}]}]})).rejects.toThrow();
   expect(requests).toHaveLength(0);
 });

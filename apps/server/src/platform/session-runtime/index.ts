@@ -1,36 +1,30 @@
 import type {CreateInstances} from './extension.js';
-import {entry} from './execution.js';
-import type {Execution} from '@sillyrealms/contracts/observation';
+import {temporaryProgress} from './progress.js';
+export type {Origin} from './plan.js';
 import type {Target,Session,SessionInfo} from '@sillyrealms/contracts/session';
 import {patchSchema} from '../sessions/index.js';
 import type {ComponentRequest} from '@sillyrealms/contracts/stage';
-import type {RunObserver} from '../agent/execute.js';
 import type {Patch} from '../sessions/index.js';
 import {snapshot,registry} from './hooks.js';
 import {collectUI,components} from './ui.js';
-import {temporaryCalls,type RunRequest,type Services} from './invoke.js';
+import {tasks,type Services} from './invoke.js';
 import {patch,mainThreadId} from './selection.js';
 import {bindWorld} from './bind.js';
 import {deletionTasks} from './run-deleted.js';
-import {completionTasks} from './run-completed.js';
-import {tasks,publish} from './run.js';
+import {publish} from './run.js';
 
 export type {Services,RunRequest,TemporaryRequest,DirectRequest} from './invoke.js';
 export type {Source,LifecycleHooks,HookInputs} from './extension.js';
 export {mainThreadId} from './selection.js';
 
 export function createSessionRuntime(s:Services,createInstances:CreateInstances) {
-  const background=completionTasks(s),deletions=deletionTasks();
-  const reg=registry(createInstances,s.publishProvider,async signal=>{
-    await Promise.all([background.drain(signal),deletions.drain(signal)]);
-  });
-  const active=tasks(s,reg,background);
-  // A session handle can outlive many tasks. Capture one immutable target per operation.
+  const deletions=deletionTasks();
+  const reg=registry(createInstances,event=>s.publishProvider?.(event),deletions.drain);
+  const active=tasks(s,reg);
+  const {execute,complete}=active.calls();
   function sessionTasks(sessionId:string,authorize:()=>void=()=>{}){
-    const taskTarget=()=>executionTarget(sessionId);
     return {
-      run:async(input:RunRequest,observer:RunObserver,signal=new AbortController().signal,execution?:Execution)=>active.run(taskTarget(),input,observer,signal,authorize,execution),
-      ...temporaryCalls(s,reg,taskTarget),
+      ...active.calls(()=>executionTarget(sessionId),authorize),
       stop:(threadId:string,runId:string)=>active.stop(sessionId,threadId,runId),
     };
   }
@@ -67,9 +61,9 @@ export function createSessionRuntime(s:Services,createInstances:CreateInstances)
       ...sessionTasks(sessionId,authorize),
     });
   }
-  return {busy:()=>active.busy()||background.busy()||deletions.busy(),getSessionRuntime,sessionTasks,invoke:entry(s.capture),register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
-    extensionInUse:(id:string)=>reg.inUse(id,signal=>background.hasPending(signal)||deletions.hasPending(signal)),
-    async close(){await Promise.all([background.close(),deletions.close(),active.close()]);reg.close();},...temporaryCalls(s,reg),
+  return {busy:()=>active.busy()||deletions.busy()||reg.notificationsPending(),getSessionRuntime,sessionTasks,execute,complete,temporaryProgress,register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
+    extensionInUse:(id:string)=>reg.inUse(id,signal=>deletions.hasPending(signal)),
+    async close(){await Promise.all([deletions.close(),active.close()]);reg.close();},
     patch:change,info,requireSession:s.sessions.requireSession,
     createThread(sessionId:string,threadId:string){
       const target={sessionId,threadId};

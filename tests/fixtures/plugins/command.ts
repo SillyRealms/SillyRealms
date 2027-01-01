@@ -14,9 +14,9 @@ export default function CommandProbe(){
   return result?<output>结果 {result}</output>:null;
 }`;
 
-const hook=`({hooks:{async 'runCompleted'(input,ctx){
-  const {text}=await ctx.agent.complete({instruction:'probe'});
-  await ctx.runData.set({key:'reply',value:text,version:0});
+const hook=`({hooks:{async 'agentFinished'(param,ctx){
+  if(ctx.execution.mode!=='run'||param.status!=='completed')return;
+  await ctx.runData.set({key:'reply',value:param.text,version:0});
   await ctx.events.emit({event:'reply.ready',data:{}});
 }}})`;
 
@@ -50,5 +50,5 @@ export function commandPack({completed=false}={}){
     files['components/Reply.tsx']=reader;
   }
   return pack({id:'demo/probe',name:'临时指令',specVersion:'0.4',version:'1.0.0',ui:{components,slots},
-    ...completed&&{runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted']}}},completed?hook:'',files);
+    ...completed&&{runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished']}}},completed?hook:'',files);
 }

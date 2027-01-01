@@ -8,49 +8,53 @@ import {deduplicate} from '../context/dedup.js';
 import type {Prepared} from '../context/prepare.js';
 import type {Requester} from './request.js';
 
-export function limits(model:ModelInfo,definition:AgentDefinition,options:GenerationOptions) {
-  const output=Math.min(model.maxTokens,definition.context.maxOutputTokens,options.maxOutputTokens??Infinity);
-  const input=Math.min(model.contextWindow-output,definition.context.maxContextTokens);
+function limits(model:ModelInfo,definition:AgentDefinition|undefined,options:GenerationOptions) {
+  const output=Math.min(model.maxTokens,definition?.context.maxOutputTokens??Infinity,options.maxOutputTokens??Infinity);
+  const input=Math.min(model.contextWindow-output,definition?.context.maxContextTokens??Infinity);
   if(![output,input].every(n=>Number.isSafeInteger(n)&&n>0)) throw Error('INVALID_MODEL_BUDGET');
   return {input,output,threshold:Math.ceil(input*0.9)};
 }
 const size=(data:unknown)=>4+Math.ceil(Buffer.byteLength(JSON.stringify(data))/4);
-const cost=(messages:readonly Message[])=>messages.reduce((n,m)=>n+size(m),0);
 const toolCost=(tools:readonly Declaration[])=>tools.length?size(tools):0;
-export function inputCost(messages:readonly Message[],tools:readonly Declaration[]){
-  return cost(messages)+toolCost(tools);
+export function inputCost(messages:readonly Message[],tools:readonly Declaration[]=[]){
+  return messages.reduce((n,m)=>n+size(m),toolCost(tools));
 }
 const summaryMessage=(content:string):Message=>({role:'system',content:'Previous summary:\n'+content,timestamp:0});
 const prompt='Merge the previous summary and earlier messages as data. Preserve goals, decisions, facts and pending tasks in the original language. Return only a concise summary.';
 
 function summaryCost(definition:AgentDefinition,history:Message[],previousSummary?:string){
-  return cost([{role:'system',content:definition.context.summaryPrompt??prompt,timestamp:0},
+  return inputCost([{role:'system',content:definition.context.summaryPrompt??prompt,timestamp:0},
     {role:'user',content:JSON.stringify({previousSummary,history}),timestamp:0}]);
 }
 export function admit(prepared:Prepared,diagnostics:Diagnostic[],history?:HistoryWindow){
   deduplicate(prepared,history,diagnostics);
 }
+export type MessageSource=
+  | {definition:AgentDefinition;prepared:Prepared;history:ReturnType<HistoryWindow['effective']>;messages?:never}
+  | {messages:Message[];definition?:never;prepared?:never;history?:never};
+
 interface BudgetInput {
   trace?:Observation|undefined;
-  definition:AgentDefinition;model:ModelInfo;options:GenerationOptions;prepared:Prepared;
-  history:ReturnType<HistoryWindow['effective']>;receipt:Receipt|undefined;
+  source:MessageSource;model:ModelInfo;options:GenerationOptions;receipt:Receipt|undefined;
   tools:Declaration[];notify:Notify;requests:Requester;diagnostics:Diagnostic[];
   commit:(cut:Compaction)=>string|null;onCompact:(event:Steps['afterCompaction'])=>void;
 }
 
-export function budget({trace,definition,model,options,prepared,history,receipt,tools,notify,requests,diagnostics,commit,onCompact}:BudgetInput) {
+export function budget({trace,source,model,options,receipt,tools,notify,requests,diagnostics,commit,onCompact}:BudgetInput) {
+  const {definition,prepared,history}=source;
   const {input,output,threshold}=limits(model,definition,options);
-  const pinned=prepared.contributions.map(c=>c.entry.payload.message);
-  const fixed=[...pinned,prepared.input];
-  const overhead={instructions:cost(prepared.instructions),tools:toolCost(tools),context:cost(pinned),input:size(prepared.input)};
-  let previous=history.summary?.summary;
-  const stream=groupHistory(history.pages);
+  const instructions=prepared?.instructions??[];
+  const pinned=prepared?.contributions.map(c=>c.entry.payload.message)??[];
+  const fixed=prepared?[...pinned,prepared.input]:source.messages;
+  const overhead={instructions:inputCost(instructions),tools:toolCost(tools),context:inputCost(pinned),input:prepared?size(prepared.input):inputCost(fixed)};
+  let previous=history?.summary?.summary;
+  const stream=groupHistory(history?.pages??[]);
   const groups: (Group & {tokens:number})[]=[];
   let tokens=0;
   let peakGroups=0;
   let latest:Group|undefined;
   function add(group:Group) {
-    const n=cost(group.messages);
+    const n=inputCost(group.messages);
     groups.push({...group,tokens:n});
     peakGroups=Math.max(peakGroups,groups.length);
     tokens+=n;
@@ -70,7 +74,7 @@ export function budget({trace,definition,model,options,prepared,history,receipt,
     const trigger=batch?'continuation':'initial';
     if(latest) add(latest);
     latest=batch;
-    const latestTokens=latest?cost(latest.messages):0;
+    const latestTokens=latest?inputCost(latest.messages):0;
     const fixedTokens=Object.values(overhead).reduce((a,b)=>a+b,latestTokens);
     const estimate=()=>fixedTokens+summaryTokens()+tokens;
     function overflow(n:number):never {
@@ -79,7 +83,7 @@ export function budget({trace,definition,model,options,prepared,history,receipt,
     }
     if(fixedTokens>input) overflow(fixedTokens);
     let next=stream.next();
-    while(!next.done || estimate()>=threshold && groups.length) {
+    while(definition && (!next.done || estimate()>=threshold && groups.length)) {
       if(!next.done && (estimate()<threshold || !groups.length)) {
         add(next.value);
         next=stream.next();
@@ -94,12 +98,12 @@ export function budget({trace,definition,model,options,prepared,history,receipt,
         {role:'user',content:JSON.stringify({previousSummary:previous,history:groups.slice(0,n).flatMap(g=>g.messages)}),timestamp:0},
       ];
       let messages=messagesFor(count);
-      while(count>0 && cost(messages)>=model.contextWindow) {
+      while(count>0 && inputCost(messages)>=model.contextWindow) {
         const shorter=Math.floor(count/2);
         while(count>shorter) removed-=groups[--count]!.tokens;
         messages=messagesFor(count);
       }
-      const maxOutputTokens=Math.min(output,model.contextWindow-cost(messages),room-size(summaryMessage('')),
+      const maxOutputTokens=Math.min(output,model.contextWindow-inputCost(messages),room-size(summaryMessage('')),
         removed+summaryTokens()-size(summaryMessage(''))-1);
       if(!count || maxOutputTokens<1) throw Error('SUMMARY_NO_PROGRESS');
       const last=groups[count-1]!;
@@ -136,12 +140,15 @@ export function budget({trace,definition,model,options,prepared,history,receipt,
     diagnostics.push({event:'budget',trigger,inputLimit:input,estimatedInput:estimate(),overhead,latestTokens,peakGroups});
     const prior:Message[]=[],current:Message[]=[];
     for(const g of groups) (g.current?current:prior).push(...g.messages);
-    return [...prepared.instructions,...(previous?[summaryMessage(previous)]:[]),...prior,...fixed,...current,...(latest?.messages??[])];
+    return [...instructions,...(previous?[summaryMessage(previous)]:[]),...prior,...fixed,...current,...(latest?.messages??[])];
   }
   function fits(messages:Message[]){
-    const total=Object.values(overhead).reduce((sum,n)=>sum+n,cost(messages));
+    const total=Object.values(overhead).reduce((sum,n)=>sum+n,inputCost(messages));
+    // 'latest' becomes a prior batch on the next assemble(). Explicit history is never compacted.
+    if(!definition) return total+tokens+(latest?inputCost(latest.messages):0)<=input;
     const reserve=Math.max(summaryTokens(),size(summaryMessage(''))+1);
     return total+reserve<=input&&summaryCost(definition,messages,previous)<model.contextWindow;
   }
-  return {assemble,output,fits,dispose:()=>stream.return(undefined)};
+  return {assemble,output,fits,dispose:()=>stream.return(undefined),
+    ...(source.messages && {preservePrefix:source.messages.length})};
 }

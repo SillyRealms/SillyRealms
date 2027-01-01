@@ -3,7 +3,7 @@ import {createDefineRuntime,type RuntimePlugin,type PluginEntry} from './index.j
 const runtime={
   variables:['region','season'],dynamicContext:true,
   tools:[{name:'forecast',arguments:{place:'string',days:'number',rain:'boolean'}},{name:'now'}],
-  hooks:['afterToolUse','runCompleted','runDeleted'],
+  hooks:['afterModelRequest','agentFinished','runDeleted'],
 } as const;
 const defineRuntime=createDefineRuntime(runtime);
 type Plugin=RuntimePlugin<typeof runtime>;
@@ -13,7 +13,15 @@ function registerTools(plugin:Plugin){
   plugin.tool('forecast',async({place,days,rain},scope,ctx)=>{
     const wet:boolean=rain;
     const duration:number=days;
-    if(ctx.mode==='execute'){
+    if(scope.mode==='complete'){
+      // @ts-expect-error No implicit preset for complete.
+      scope.definition;
+    }
+    if(ctx.mode==='complete'){
+      // @ts-expect-error No thread history is available on direct completion.
+      ctx.history;
+    }
+    if(ctx.mode!=='run'){
       // @ts-expect-error Temporary tools cannot write private data.
       ctx.pluginData.set;
     }
@@ -26,27 +34,31 @@ function registerTools(plugin:Plugin){
   });
 }
 export const direct:PluginEntry={
-  hooks:{runCompleted(input,ctx){return ctx.agent.complete({instruction:input.assistantText});}},
+  hooks:{agentFinished(param,ctx){return [ctx.execution.mode,param.status];}},
 };
 export const entry:PluginEntry=defineRuntime(plugin=>{
   registerTools(plugin);
   plugin.variables(async(scope,ctx)=>({region:scope.input,season:ctx.sessionId}));
   plugin.dynamicContext(scope=>[{key:'place',title:'Place',content:scope.input,retention:'history'}]);
-  plugin.hook('afterToolUse',(input,ctx)=>{
-    input.toolRef.name;
-    if(ctx.mode==='execute'){
-      // @ts-expect-error Temporary hooks cannot write RunData.
-      ctx.runData.set;
+  plugin.hook('afterModelRequest',(param,ctx)=>{
+    param.requestIndex;
+    // @ts-expect-error Execution identity belongs to the second argument.
+    param.executionId;
+    // @ts-expect-error A session or writable target may be absent.
+    ctx.runData.set;
+  });
+  plugin.hook('agentFinished',async(param,ctx)=>{
+    // @ts-expect-error No server-side Agent invocation.
+    ctx.agent;
+    if(ctx.execution.mode==='run'&&param.status==='completed'&&param.text!==undefined){
+      if(ctx.runData&&'set' in ctx.runData)await ctx.runData.set({key:'result',value:param.text});
     }
   });
-  plugin.hook('runCompleted',async(input,ctx)=>{
-    await ctx.agent.complete({instruction:input.assistantText});
-  });
-  plugin.hook('runDeleted',(input,ctx)=>{
-    input.sessionId;
+  plugin.hook('runDeleted',(param,ctx)=>{
+    param.sessionId;
     ctx.pluginData;
-    // @ts-expect-error Deletion hooks cannot invoke the model.
-    ctx.agent;
+    // @ts-expect-error No Agent execution is created for an independent deletion.
+    ctx.execution;
   });
 });
 
@@ -69,13 +81,15 @@ export function checkDeclarations(plugin:Plugin){
   // @ts-expect-error Tool result text is required.
   plugin.tool('forecast',()=>({summary:'missing'}));
   // @ts-expect-error Valid but unsubscribed Hook.
-  plugin.hook('beforeToolUse',()=>{});
+  plugin.hook('beforeModelRequest',()=>{});
   // @ts-expect-error The legacy Hook spelling is invalid.
   plugin.hook('run.completed',()=>{});
   // @ts-expect-error A context contributor cannot return a string.
   plugin.dynamicContext(()=>'invalid');
   // @ts-expect-error Registration must finish synchronously.
   defineRuntime(async()=>{});
+  // @ts-expect-error Tools run without lifecycle handlers.
+  createDefineRuntime({hooks:['beforeToolUse']});
   // @ts-expect-error The old Hook name cannot appear in the generated declaration either.
   createDefineRuntime({hooks:['run.completed']});
   // @ts-expect-error Unsupported argument kind.

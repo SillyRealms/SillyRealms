@@ -39,8 +39,7 @@ export function TimelineView({trace,item,active}:Target&{active:boolean}){
   if(error)return <p role="alert" className={css.error}>{t('链路读取失败','Timeline unavailable','履歴を取得できません')}</p>;
   if(!timeline)return <p className={css.note}>{t('读取链路…','Loading…','読込中…')}</p>;
   return <div className={css.timeline}>
-    {item.parentRunId&&<p className={css.identifier}>{t('原轮','Original run','元のターン')} · {item.parentRunId}</p>}
-    {item.reason&&!(item.mode==='complete'&&item.reason==='stop')&&
+    {item.reason&&item.reason!=='stop'&&
       <p className={css.note}>{t('结束原因','Reason','終了理由')} · {item.reason}</p>}
     {item.pendingNodes>0&&item.endedAt!==null&&<p className={css.note}>{t('仍有异步节点执行中','Async steps still running','非同期処理を実行中')}</p>}
     {timeline.items.map(node=><Step active={active} key={node.nodeId} trace={trace} item={item} node={node} select={select}/>)}
@@ -75,7 +74,6 @@ function Step({active,trace,item,node,select}:Target&{active:boolean;node:NodeIn
 
 function Handlers({active,trace,id,hook,select,revision}:{active:boolean;revision:number;trace:TraceClient;id:string;hook:NodeInfo;select:(value:Selected)=>void}){
   const {t,status,parts,title}=useLabels();
-  const summaryOnly=hook.meta.name==='runCompleted'||hook.meta.name==='run.completed';
   const change=hook.endedAt===null?revision:0;
   const [detail,set]=useState<NodeDetail>(),[error,fail]=useState(false);
   useEffect(()=>{
@@ -85,7 +83,7 @@ function Handlers({active,trace,id,hook,select,revision}:{active:boolean;revisio
     return ()=>controller.abort();
   },[active,trace,id,hook.nodeId,hook.endedAt,change]);
   return <div className={css.handlers}>
-    {!summaryOnly&&<Button size="compact" variant="text" onClick={()=>select({node:hook,part:'input'})}>{t('查看 Hook 输入','Hook input','Hook 入力')}</Button>}
+    <Button size="compact" variant="text" onClick={()=>select({node:hook,part:'input'})}>{t('查看 Hook 输入','Hook input','Hook 入力')}</Button>
     {error&&<span role="alert">{t('读取失败','Unavailable','取得失敗')}</span>}
     {detail?.children.map(node=>{
       const participant=node.meta.participant;
@@ -94,7 +92,6 @@ function Handlers({active,trace,id,hook,select,revision}:{active:boolean;revisio
         <span title={participant?.version ? label+' · '+participant.version : label}>{label}</span>
         <small data-status={node.status}>{status[node.status]} · {duration(node.startedAt,node.endedAt)}</small>
       </>;
-      if(summaryOnly)return <div className={css.handler} key={node.nodeId}>{summary}</div>;
       return <details key={node.nodeId}>
         <summary className={css.handler}><ChevronRight size={13} aria-hidden="true"/>{summary}</summary>
         {['input','output','result',...node.meta.error?['error']:[]].map(part=><Button key={part} variant="text" size="compact"

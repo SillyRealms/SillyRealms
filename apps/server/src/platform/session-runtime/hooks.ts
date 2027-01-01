@@ -1,10 +1,10 @@
-import type {Target} from '@sillyrealms/contracts/session';
 import {scheduler} from '../skills/index.js';
 import type {Observation,Participant} from '@sillyrealms/contracts/observation';
 import type {deletionTasks} from './run-deleted.js';
 import type {Attachment,CreateInstances,HookInputs,LifecycleHooks,WorldAccess} from './extension.js';
-import type {WriteLease} from '../threads/index.js';
-import type {ExecutionHooks} from '../agent/hooks.js';
+import type {AgentExecution,AgentFinishedInput} from '@sillyrealms/contracts/hooks';
+import type {RunDataReader,RunDataWriter} from '../threads/index.js';
+
 import {bindHookEvents,type PublishProvider} from './plugin-events.js';
 
 export function snapshot<T>(input:T):T {
@@ -40,6 +40,40 @@ export function observeHook(trace:Observation|undefined,name:string,input:object
     dispatched(){dispatching=false;finish();},
   };
 }
+export type HookData=(namespace:string,provider:string,signal:AbortSignal)=>(RunDataReader|RunDataWriter)&{check?():void};
+export type DispatchOptions={trace?:Observation;data?:HookData;access?:WorldAccess;instance?:string};
+
+function scopeState(access:WorldAccess|undefined,check:()=>void,writable:boolean,origin?:string):WorldAccess {
+  const state=access?.state;
+  if(!state)return {};
+  return {state:{
+    query(request){check();return state.query(request);},
+    ...writable&&state.update&&{update(request:unknown){
+      check();
+      const target=(request as {target?:{scope?:string;runId?:string}}|null)?.target;
+      if(origin&&target?.scope==='run'&&target.runId!==origin)throw Error('INVALID_RUN');
+      return state.update!(request);
+    }},
+  }};
+}
+
+function isWriter(rows:RunDataReader|RunDataWriter):rows is RunDataWriter{return 'set' in rows;}
+type Write={key:string;operation:string;result:string;version?:number};
+function observedRows(rows:RunDataWriter,writes:Write[]):RunDataWriter{
+  function record<T extends boolean|{version:number}>(operation:string,key:string,write:()=>T){
+    try{
+      const result=write();
+      writes.push({key,operation,result:result===false?'absent':'committed',...typeof result==='object'&&{version:result.version}});
+      return result;
+    }catch(error){
+      writes.push({key,operation,result:error instanceof Error&&/^[A-Z_0-9]+$/.test(error.message)?error.message:'WRITE_FAILED'});
+      throw error;
+    }
+  }
+  return {...rows,set:(key,value,version)=>record('set',key,()=>rows.set(key,value,version)),
+    delete:(key,version)=>record('delete',key,()=>rows.delete(key,version))};
+}
+
 export function registry(createInstances:CreateInstances,publish?:PublishProvider,drain?:(signal:AbortSignal)=>Promise<void>) {
   const instances=createInstances(drain);
   const {prepareRegistration,deletions}=instances;
@@ -49,60 +83,78 @@ export function registry(createInstances:CreateInstances,publish?:PublishProvide
       catch{console.error({code:'HOOK_UNAVAILABLE',id:instance.id,name:'runDeleted'});}
     }
   }
-  function acquire(ids:readonly string[],target?:Pick<Target,'sessionId'>,mode?:'run'|'execute',access?:WorldAccess){
-    const {subscribers,...lease}=instances.acquire(ids,target?mode:undefined);
-    function dispatch<K extends keyof LifecycleHooks>(name:K,input:HookInputs[K],trace?:Observation,data?:WriteLease['hookData']) {
-      const observation=observeHook(trace,name,input);
-      for(const [id,instance] of subscribers.get(name)??[]) {
+  const schedule=scheduler();
+  let pending=0;
+  function acquire(ids:readonly string[],mode?:AgentExecution['mode']){
+    const lease=instances.acquire(ids,mode);
+    const extra:(()=>void)[]=[];
+    function include(id:string){
+      if(lease.bound.has(id))return;
+      const source=instances.lookup(id);
+      if(!source)throw Error('PLUGIN_UNAVAILABLE');
+      extra.push(source.retain());
+      lease.bound.set(id,source);
+    }
+    function dispatch<K extends keyof LifecycleHooks>(name:K,param:HookInputs[K],execution:AgentExecution,
+      {trace,data,access,instance:owner}:DispatchOptions={}){
+      const terminal=name==='agentFinished'?param as AgentFinishedInput:undefined;
+      const writable=execution.mode==='run'&&(!terminal||terminal.status==='completed');
+      const {tag,...publicExecution}=execution;
+      const visible=terminal&&execution.mode!=='run'&&terminal.text!==undefined?
+        Object.fromEntries(Object.entries(terminal).filter(([key])=>key!=='text')):param;
+      const observation=observeHook(trace,name,{...publicExecution,...visible});
+      for(const [id,instance] of lease.subscribers.get(name)??[]) {
         const fn=instance.hooks?.[name];
-        if(!fn||instance.abort.signal.aborted) continue;
+        if(!fn||instance.abort.signal.aborted)continue;
+        const own=execution.caller.type==='plugin'&&execution.caller.id===id&&!!owner&&owner===instance.instanceId;
         const {child,end}=observation.begin(instance.participant??{providerType:'plugin',providerId:id,name:id});
         const lifetime=new AbortController();
         const signal=AbortSignal.any([instance.abort.signal,lifetime.signal]);
-        const bound=bindHookEvents(id,input,signal,publish,child);
         const release=instance.retain();
-        const close=()=>{
+        pending++;
+        let events:ReturnType<typeof bindHookEvents>;
+        const writes:Write[]|undefined=child&&writable?[]:undefined;
+        function close(cause?:{cause:unknown}){
           if(lifetime.signal.aborted)return;
-          lifetime.abort();bound?.close();release();
-        };
-        const fail=(error:unknown)=>{
-          close();
-          console.error({code:'HOOK_FAILED',id,name});
-          end(instance.abort.signal.aborted,{cause:error});
-        };
-        try {
+          clearTimeout(timeout);
+          signal.removeEventListener('abort',onAbort);
+          lifetime.abort();
+          events?.close();
+          if(writes?.length)child?.put('processing',{writes});
+          pending--;
+          release();
+          if(cause&&!instance.abort.signal.aborted)console.error({code:'HOOK_FAILED',id,name});
+          end(instance.abort.signal.aborted,cause);
+        }
+        const onAbort=()=>close();
+        const timeout=setTimeout(()=>close({cause:Error('HOOK_TIMEOUT')}),60_000);
+        timeout.unref();
+        signal.addEventListener('abort',onAbort,{once:true});
+        try{
           const ns=instance.source?.runDataNamespace;
-          const runData=ns&&data?.(ns,id,signal);
-          const ctx=Object.freeze({...access,signal,captureError:!!child,...bound?.session,...runData&&{runData}});
-          const result=fn(snapshot(input),ctx);
-          // A synchronous callback loses its capability before queued microtasks run.
-          if(!result||typeof (result as PromiseLike<unknown>).then!=='function')close();
-          void Promise.resolve(result).then(()=>{
-            close();
-            end(instance.abort.signal.aborted);
-          },fail);
-        }catch(error){fail(error);}
+          const rows=ns&&data?data(ns,id,signal):undefined;
+          const check=()=>{signal.throwIfAborted();rows?.check?.();};
+          events=bindHookEvents(id,execution,signal,publish,child,execution.runId?check:undefined);
+          const runData=rows&&!writable?{get:rows.get,page:rows.page}:
+            rows&&writes&&isWriter(rows)?observedRows(rows,writes):rows;
+          const ctx=Object.freeze({...access,...scopeState(access,check,writable,terminal&&execution.runId),
+            execution:snapshot(own&&tag!==undefined?execution:publicExecution),signal,captureError:!!child,
+            ...events?.session,...runData&&{runData}});
+          const result=fn(snapshot(own?param:visible) as HookInputs[K],ctx);
+          if(result&&typeof (result as PromiseLike<unknown>).then==='function')
+            void Promise.resolve(result).then(()=>close(),cause=>close({cause}));
+          else close();
+        }catch(cause){close({cause});}
       }
       observation.dispatched();
     }
-    return {...lease,dispatch};
+    return {bound:lease.bound,lookup:instances.lookup,schedule,include,dispatch,release(){
+      for(const done of extra.splice(0))done();
+      lease.release();
+    }};
   }
   const register=(id:string,extension:Attachment)=>prepareRegistration(id,extension,false)();
-  return {...instances,schedule:scheduler(),notifyDeleted,register,acquire};
+  return {...instances,notifyDeleted,register,acquire,notificationsPending:()=>pending>0};
 }
 export type Registry=ReturnType<typeof registry>;
-export type Identity={executionId:string;agentId:string;threadId:string;sessionId:string};
 export type Acquired=ReturnType<Registry['acquire']>;
-export function executionHooks(reg:Acquired,identity:Identity,mode:'run'|'execute',data:WriteLease['hookData'],trace?:Observation,beforeCompact?:()=>void):ExecutionHooks {
-  const formal={...identity,mode:'run' as const,runId:identity.executionId};
-  const step=()=>({...mode==='run'?formal:{...identity,mode:'execute' as const},timestamp:Date.now()});
-  return {
-    beforeCompaction:i=>{reg.dispatch('beforeCompaction',{...step(),...i},trace,data);beforeCompact?.();},
-    afterCompaction:i=>reg.dispatch('afterCompaction',{...step(),...i},trace,data),
-    beforeModelRequest:i=>reg.dispatch('beforeModelRequest',{...step(),...i},trace,data),
-    afterModelRequest:i=>reg.dispatch('afterModelRequest',{...step(),...i},trace,data),
-    beforeToolUse:i=>reg.dispatch('beforeToolUse',{...step(),...i},trace,data),
-    afterToolUse:i=>reg.dispatch('afterToolUse',{...step(),...i},trace,data),
-    messageCommitted:i=>{if(mode==='run')reg.dispatch('messageCommitted',{...formal,timestamp:Date.now(),...i},trace,data);},
-  };
-}

@@ -308,3 +308,24 @@ it('records catalog changes and explicit skip decisions without copying file con
   expect(JSON.stringify(observations)).not.toContain(options.dataRoot);
   expect(JSON.stringify(observations)).not.toContain('private replacement');
 });
+
+it('loads selected skills from complete and preserves the supplied conversation through script execution',async()=>{
+  const {open,batches,requests,rows}=await setup();
+  const rt=open(),before=rows();
+  const messages=[
+    {role:'system' as const,content:'Calculate the total.'},
+    {role:'user' as const,content:'Two rice'},
+  ];
+  batches.push([read(main)],[run()]);
+  const result=await rt.complete({messages,plugins:[owner]});
+  expect(result.text).toBe('Done');
+  expect(requests.map(r=>r.phase)).toEqual(['initial','continuation','continuation']);
+  for(const request of requests){
+    expect(request.messages.slice(0,2)).toMatchObject(messages);
+    expect(request.tools.map(t=>t.name)).toEqual(['read_skill','run_skill_script']);
+  }
+  const reply=requests.at(-1)!.messages.at(-1);
+  expect(reply?.role).toBe('toolResult');
+  expect(JSON.stringify(reply)).toContain('total');
+  expect(rows()).toEqual(before);
+});

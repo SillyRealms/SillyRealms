@@ -26,7 +26,7 @@
   },
   "preinstall/plugins/sillyrealms--action-suggestions.zip": {
     "status": "pending",
-    "evidence": "SillyRealms/action-suggestions 0.0.8，提交 85d945bb34bd2f2ed465d4fd2361aec3b539ee2b 的当前摘要待确认。上版记录为「项目维护者确认行动建议为 SR 官方插件。SillyRealms/action-suggestions 0.0.3，提交 66ebfeef15a86dd4676c36fce32c864072e6c9c8。保留 ZIP 内编辑器和图标声明。维护者确认随 SR 社区版发行。」",
-    "sha256": "06a6d66fe490041d9b853c50be34efa93b1fb9ec70e93fdcc5412233d9972043"
+    "evidence": "SillyRealms/action-suggestions 0.0.9，提交 91cfe8c0dfb440504a00b013794b698c7b64ebae。已核对正式 Release 归档内的 Apache-2.0 LICENSE、编辑器和图标许可。社区版随包再发行审核待确认。",
+    "sha256": "0c542da4cc5d3ed4e905a983cd253d73989a6d66ba79b45ea0c6266b3dee3f1d"
   }
 }

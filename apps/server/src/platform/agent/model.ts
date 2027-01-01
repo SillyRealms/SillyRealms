@@ -16,8 +16,8 @@ export type ModelInfo=Readonly<{id:string;contextWindow:number;maxTokens:number;
 export type Phase='initial'|'continuation'|'compaction';
 export type ModelRequest=Readonly<{
   executionId?:string;observation?:Span;
-  // A direct follow-up can reuse the narrative serialization of its structured prefix.
-  serialization?:'narrative';
+  // The leading messages supplied verbatim by the caller, before any tool batches.
+  preservePrefix?:number;
   messages:readonly Message[];tools:readonly Declaration[];phase:Phase|'direct';signal:AbortSignal;
   options:GenerationOptions & {maxOutputTokens:number};maxRetries:0;
   onPartial:(snapshot:Assistant)=>void;

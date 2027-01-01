@@ -8,6 +8,10 @@ export type Scope=Readonly<{
   definition:Readonly<{id:string;name:string}>;model:ModelInfo;
   target?:Target;history?:HistoryReader;signal:AbortSignal;
 }>;
+export type ToolScope=Scope|Readonly<{
+  executionId:string;mode:'complete';model:ModelInfo;signal:AbortSignal;
+  input?:never;definition?:never;target?:never;history?:never;
+}>;
 export type ContextContribution=Readonly<{key:string;title:string;detail?:string;content:string;retention:'temporary'|'history';dedup?:boolean}>;
 export type Body=Readonly<{key:string;prompt:string;nodeIds?:readonly string[];path?:readonly (string|number)[]}>;
 export type RenderBodies=(keys:readonly string[],signal:AbortSignal)=>Promise<readonly string[]>;
@@ -28,9 +32,9 @@ export interface CapabilityProvider {
   readonly bodies?:readonly Body[];
   variables?(scope:Scope):Maybe<JsonObject>;
   dynamicContext?(scope:Scope,render?:RenderBodies,report?:(id:string,decision:string)=>void):Maybe<readonly ContextContribution[]>;
-  tools?(scope:Scope):Maybe<readonly ToolCandidate[]>;
+  tools?(scope:ToolScope):Maybe<readonly ToolCandidate[]>;
 }
-export function bind(scope:Scope,providers:readonly CapabilityProvider[],diagnostics:Diagnostic[],timeout=10000) {
+export function bind<S extends ToolScope>(scope:S,providers:readonly CapabilityProvider[],diagnostics:Diagnostic[],timeout=10000) {
   const byId=new Map<string,CapabilityProvider>();
   for(const p of providers) {
     const key=providerKey(p.provider);
@@ -40,7 +44,7 @@ export function bind(scope:Scope,providers:readonly CapabilityProvider[],diagnos
       ...(p.variables && {variables:p.variables.bind(p)}),...(p.dynamicContext && {dynamicContext:p.dynamicContext.bind(p)}),
       ...(p.tools && {tools:p.tools.bind(p)})}));
   }
-  async function invoke<T>(provider:CapabilityProvider,method:'variables'|'dynamicContext'|'tools',fn:(local:Scope)=>Maybe<T>) {
+  async function invoke<T>(provider:CapabilityProvider,method:'variables'|'dynamicContext'|'tools',fn:(local:S)=>Maybe<T>) {
     scope.signal.throwIfAborted();
     if(!provider[method])return;
     if(provider.current?.()===false)throw Error('SOURCE_REVOKED');
@@ -49,7 +53,9 @@ export function bind(scope:Scope,providers:readonly CapabilityProvider[],diagnos
     const signal=AbortSignal.any([scope.signal,expiry]);
     let status='ok';
     try {
-      const value=await cancellable(signal,()=>fn(Object.freeze({...scope,signal})));
+      const local={...scope,signal};
+      Object.freeze(local);
+      const value=await cancellable(signal,()=>fn(local));
       if(provider.current?.()!==false)return value;
       throw Error('SOURCE_REVOKED');
     }
@@ -63,4 +69,4 @@ export function bind(scope:Scope,providers:readonly CapabilityProvider[],diagnos
   }
   return {byId,invoke,scope,diagnostics};
 }
-export type Bound=ReturnType<typeof bind>;
+export type Bound<S extends ToolScope=Scope>=ReturnType<typeof bind<S>>;

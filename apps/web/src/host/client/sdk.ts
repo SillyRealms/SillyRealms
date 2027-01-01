@@ -37,6 +37,7 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
   const S=sid?'/sessions/'+segment(sid):'',threads=S+'/threads';
   const T=(id='main')=>threads+'/'+segment(id);
   const R=(t:string|undefined,id:string)=>T(t)+'/runs/'+segment(id);
+  if(method.startsWith('agent.')&&providerType!=='platform'&&!token)throw Error('BINDING_REQUIRED');
   if((method.startsWith('runData.')||method.startsWith('media.'))&&!token)throw Error('BINDING_REQUIRED');
   switch(method){
     case 'agent.run':{

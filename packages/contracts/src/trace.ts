@@ -1,6 +1,6 @@
-import type {Parent,Mode,Source,Meta,Status,NodeStatus,Totals,Phase} from './observation.js';
-export type TraceStart=Partial<Parent>&{sessionId:string;executionId:string;mode:Mode;source:Source;supported:readonly string[]};
-export type Summary=Partial<Parent>&{
+import type {Mode,Source,Meta,Status,NodeStatus,Totals,Phase} from './observation.js';
+export type TraceStart={sessionId:string;executionId:string;mode:Mode;source:Source;supported:readonly string[]};
+export type Summary={
   executionId:string;sessionId:string;mode:Mode;source:Source;threadId:string|null;
   agentId:string|null;agentName:string|null;modelId:string|null;startedAt:number;endedAt:number|null;
   status:Status;reason:string|null;usage:Totals|null;revision:number;pendingNodes:number;incomplete:boolean;

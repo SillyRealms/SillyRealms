@@ -11,7 +11,7 @@ export const manifest={specVersion:"0.4",id,version:'1.0.0',name:'Demo',pages:{s
   agents:[{id:'story',path:'agents/story.json',install:true}],
   runtime:{entry:'quickjs',path:'runtime/main.js',variables:['name'],dynamicContext:true,tools:[
     {name:'note',title:'记录',description:'Save note',arguments:{}},{name:'other',title:'其他',description:'Other tool',arguments:{}}],
-    hooks:['runSettled']}};
+    hooks:['agentFinished']}};
 export const script=`({
     async variables(scope,ctx){
       const values=await ctx.history.recent(2);
@@ -28,8 +28,8 @@ export const script=`({
         const target={scope:'notes',scopeId:ctx.sessionId};
         const addr={...target,key:'k'};
         if(ctx.agent||ctx.events||ctx.mode!==scope.mode)throw Error();
-        if(ctx.mode==='execute'){
-          if(ctx.pluginData.set||ctx.pluginData.delete)throw Error();
+        if(ctx.mode!=='run'){
+          if(ctx.pluginData.set||ctx.pluginData.delete||'input' in scope||'messages' in scope)throw Error();
           return {text:'readonly-'+(await ctx.pluginData.list(target)).items.length};
         }
         const prior=await ctx.pluginData.get(addr);
@@ -42,7 +42,11 @@ export const script=`({
       },
       other(){throw Error('not selected')}
     },
-  hooks:{runSettled(input,ctx){if(ctx.agent||!ctx.pluginData.set||!ctx.runData.set||ctx.history||ctx.sessionId!==input.sessionId)throw Error();return {deny:true};}}
+  hooks:{agentFinished(param,ctx){
+    const writable=ctx.execution.mode==='run'&&param.status==='completed';
+    if(ctx.agent||!ctx.pluginData.set||!!ctx.runData?.set!==writable||ctx.history||ctx.sessionId!==ctx.execution.sessionId)throw Error();
+    return {deny:true};
+  }}
 })`;
 export function pack(meta:unknown=manifest,code=script,files:Record<string,string>={}){
   const zip=new ZipFile();
@@ -78,20 +82,20 @@ export async function mounted(afterInstall?:()=>void,registration:Parameters<typ
 export const quest='demo/quest',peer='demo/peer';
 export function mismatchedPack(id:string){
   return pack({specVersion:"0.4",id,version:'1.0.2',name:id,runtime:{entry:'quickjs',path:'runtime/main.js',
-    hooks:['runCompleted']}},'({hooks:{completed(){}}})');
+    hooks:['agentFinished']}},'({hooks:{completed(){}}})');
 }
 export function completedPack(id:string,body:string,methods?:{variables?:string;dynamicContext?:string},version='1.0.0'){
   const declaration=methods&&{...methods.variables&&{variables:['name']},...methods.dynamicContext&&{dynamicContext:true}};
   const code=methods?Object.values(methods).join(',')+',':'';
   return pack({id,name:id,specVersion:"0.4",version,runtime:{entry:'quickjs',path:'runtime/main.js',
-    ...declaration,hooks:['runCompleted']}},'({'+code+'hooks:{async "runCompleted"(input,ctx){'+body+'}}})');
+    ...declaration,hooks:['agentFinished']}},'({'+code+'hooks:{async "agentFinished"(param,ctx){'+body+'}}})');
 }
 
 export const storyId='plugin:demo/quest#story';
 export function storyPack(body:string,plugins=[quest],instructions=['Start']){
   return pack({id:quest,name:'Quest',version:'1.0.0',specVersion:"0.4",agents:manifest.agents,
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted'],dynamicContext:true}},
-    '({dynamicContext(){return [{key:"example",title:"Example",retention:"temporary",content:"temporary hint"}]},hooks:{async "runCompleted"(input,ctx){'+body+'}}})',
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished'],dynamicContext:true}},
+    '({dynamicContext(){return [{key:"example",title:"Example",retention:"temporary",content:"temporary hint"}]},hooks:{async "agentFinished"(param,ctx){'+body+'}}})',
     {'agents/story.json':JSON.stringify({...standard,id:'story',instructions:instructions.map((content,i)=>({id:'i'+i,content})),plugins,
       context:{maxContextTokens:20000,maxOutputTokens:128}})});
 }

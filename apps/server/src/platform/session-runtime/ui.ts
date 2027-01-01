@@ -23,7 +23,7 @@ export async function collectUI(reg:Registry,target:Pick<Target,'sessionId'>,sig
   for(const source of sources){
     signal.throwIfAborted();
     const ref={providerType:'plugin' as const,providerId:source.id};
-    const lease=reg.acquire([source.id],target);
+    const lease=reg.acquire([source.id]);
     try{
       if(lease.bound.get(source.id)?.source!==source)throw Error('STALE_COMPONENT');
       const result=await source.readUI!(target,signal);
@@ -46,7 +46,7 @@ export async function components(reg:Registry,target:Pick<Target,'sessionId'>,re
   const requested=z.array(component).nonempty().parse(request.components);
   const ids=requested.map(row=>row.id);
   if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_UI_ID');
-  const lease=providerType==='plugin'?reg.acquire([providerId],target):undefined;
+  const lease=providerType==='plugin'?reg.acquire([providerId]):undefined;
   const source=lease?.bound.get(providerId)?.source;
   const world=s.world;
   function verify(){

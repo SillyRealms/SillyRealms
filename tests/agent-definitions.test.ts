@@ -107,10 +107,10 @@ it('pins preset, tool and all hook phases before submit, then refreshes the same
   const {plugins,create,runtime,presets,services,open,requests,notices,script}=await setup();
   const a=create([quest]),b=create();
   const bundle=(label:string)=>pack({id:quest,name:quest,specVersion:"0.4",version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['userPromptSubmitted','runSettled','runCompleted'],
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentStarted','runAccepted','agentFinished'],
       tools:[{name:'search',title:'Search',description:label}]}},
     '({tools:{search(){return {text:"'+label+'"}}},hooks:{'+
-      ['userPromptSubmitted','runSettled','runCompleted'].map((key,i)=>'async "'+key+'"(input,ctx){await ctx.events.emit({event:"'+label+'.phase'+i+'",data:{}})}').join(',')+'}})');
+      ['agentStarted','runAccepted','agentFinished'].map((key,i)=>'async "'+key+'"(param,ctx){await ctx.events.emit({event:"'+label+'.phase'+i+'",data:{}})}').join(',')+'}})');
   const first=await installAndEnable(plugins,await bundle('original'));
   await runtime.patch('s',{agentId:a,expectedAgentId:'story'});
   const rt=open();
@@ -128,7 +128,7 @@ it('pins preset, tool and all hook phases before submit, then refreshes the same
   script.push('search_demo_quest');
   const running=rt.run({agentId:a,input:'first'},observer);
   try{
-    await expect.poll(()=>notices.map(n=>n.event)).toEqual(['original.phase0']);
+    await expect.poll(()=>notices.map(n=>n.event)).toEqual(['original.phase0','original.phase1']);
     await expect.poll(()=>requests.length).toBe(1);
     await runtime.patch('s',{agentId:b,expectedAgentId:a});
     presets.update(a,{...presets.details(a).definition,plugins:[]},{expectedRevision:1});
@@ -166,7 +166,8 @@ it('reads task metadata once and retains it through a tool continuation and comp
     await tasks.execute({agentId,input:'another'});
     expect(session).toHaveBeenCalledTimes(2);
     expect(preset).toHaveBeenCalledTimes(2);
-    expect(notices).toHaveLength(1);
+    await expect.poll(()=>notices.length).toBe(2);
+    expect(notices[1]!.data).not.toHaveProperty('runId');
   }finally{session.mockRestore();preset.mockRestore();}
 });
 

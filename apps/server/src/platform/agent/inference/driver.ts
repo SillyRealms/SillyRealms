@@ -5,8 +5,7 @@ import {createAssistantMessageEventStream,type AssistantMessage} from '@earendil
 import type {Group} from '../context/history.js';
 import type {RunRecorder,AssistantSnapshot,ToolRecord} from '../history.js';
 import type {Notify} from '../hooks.js';
-import {textOf,type Assistant,type DeltaObserver,type ToolMessage,type Reply,type Diagnostic} from '../model.js';
-import type {Scope} from '../capabilities.js';
+import {textOf,type Assistant,type DeltaObserver,type ToolMessage,type Reply,type Diagnostic,type ModelInfo} from '../model.js';
 import {invokeTool,type Result} from '../tools/result.js';
 import type {Binding} from '../tools/select.js';
 import {type JsonObject} from '../values.js';
@@ -16,7 +15,8 @@ import {deltas} from './usage.js';
 
 interface Drive {
   trace:Observation|undefined;
-  scope:Scope;tools:Map<string,Binding>;requests:Requester;plan:ReturnType<typeof budget>;
+  signal:AbortSignal;model:ModelInfo;check:(()=>void)|undefined;
+  tools:Map<string,Binding>;requests:Requester;plan:ReturnType<typeof budget>;
   onAssistant:(value:AssistantSnapshot)=>void;onTool:(value:ToolRecord)=>void;
   record:RunRecorder|undefined;notify:Notify;
   diagnostics:Diagnostic[];onDelta:DeltaObserver|undefined;advance:(id:string)=>void;
@@ -24,8 +24,7 @@ interface Drive {
 
 // Pi owns validation, parallel dispatch and continuation. The bound model owns streaming.
 // Only the completed call list crosses into Pi. The original snapshot is used for history.
-export async function drive({trace,scope,tools,requests,plan,record,notify,diagnostics,onDelta,onAssistant,onTool,advance}:Drive):Promise<Reply>{
-  const {signal,model}=scope;
+export async function drive({trace,signal,model,check,tools,requests,plan,record,notify,diagnostics,onDelta,onAssistant,onTool,advance}:Drive):Promise<Reply>{
   let failure:unknown;
   let failedTool=false;
   let final:Assistant|undefined;
@@ -37,9 +36,10 @@ export async function drive({trace,scope,tools,requests,plan,record,notify,diagn
   const executable:AgentTool[]=[...tools.values()].map(binding=>({
     ...binding.declaration,label:binding.ref.name,
     async execute(id,args){
+      try {check?.();} catch(error){failure=error;}
       const result:Result=failedTool || failure || signal.aborted?
         {status:'interrupted',value:{text:'Tool execution interrupted.'}}:
-        await invokeTool(binding,id,args as JsonObject,signal,requests.index,notify,trace);
+        await invokeTool(binding,id,args as JsonObject,signal,requests.index,trace);
       results.set(id,result);
       diagnostics.push({event:'tool',ref:binding.ref,callId:id,status:result.status});
       if(result.status!=='success') failedTool=true;
@@ -62,7 +62,7 @@ export async function drive({trace,scope,tools,requests,plan,record,notify,diagn
       const snapshot:AssistantSnapshot={messageId,status,message,calls:status==='complete'?
         calls.map(c=>({id:c.id,modelName:c.binding.declaration.name,toolRef:c.binding.ref})):[]};
       const position=record?.assistant(snapshot);
-      if(!record) onAssistant(snapshot);
+      onAssistant(snapshot);
       writing=false;
       if(status==='streaming') partial=message;
       else {
@@ -79,6 +79,7 @@ export async function drive({trace,scope,tools,requests,plan,record,notify,diagn
     results.clear();
     try {
       const reply=await requests.send({phase,messages,tools:[...tools.values()].map(t=>t.declaration),
+        ...(plan.preservePrefix!==undefined&&{preservePrefix:plan.preservePrefix}),
         maxOutputTokens:plan.output,onPartial:m=>save(m,'streaming')});
       const m=reply.message;
       const candidate=m.content.filter(b=>b.type==='toolCall');
@@ -192,7 +193,9 @@ export async function drive({trace,scope,tools,requests,plan,record,notify,diagn
   signal.throwIfAborted();
   signal.addEventListener('abort',abort,{once:true});
   try {
-    await agent.prompt(scope.input);
+    // Pi dispatches the tool loop. The bound stream gets the entire prompt from
+    // plan.assemble(), including any caller-provided system or assistant tail.
+    await agent.prompt([]);
     if(failure) throw failure;
     signal.throwIfAborted();
     if(failedTool) throw Error('TOOL_FAILED');

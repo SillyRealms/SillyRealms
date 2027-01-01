@@ -6,7 +6,7 @@ import {buffer} from 'node:stream/consumers';
 import {onTestFinished} from 'vitest';
 import {chromium} from 'playwright';
 import {ZipFile} from '@sillyrealms/server/testing';
-import {shopFixture} from './shop.js';
+import {innBundle} from './shop.js';
 import {service} from './server.js';
 import {modelServer} from './model-server.js';
 // Preinstalled plugins are disabled until the user enables them.
@@ -17,7 +17,7 @@ export async function shippedGithub(){
     .sort((a,b)=>a.id<b.id?-1:1);
 }
 export async function bundle(name:string){
-  if(name==='inn')return process.env.SR_TEST_WORLDS?readFile(join(process.env.SR_TEST_WORLDS,'小饭馆-SR-1.5.0.zip')):shopFixture();
+  if(name==='inn')return innBundle();
   const root=join('distribution',name==='cream'?'builtin/themes':'preinstall/worlds',name);
   const zip=new ZipFile(),body=buffer(zip.outputStream);
   for(const e of await readdir(root,{recursive:true,withFileTypes:true})){

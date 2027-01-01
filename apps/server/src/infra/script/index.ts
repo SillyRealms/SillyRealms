@@ -53,18 +53,9 @@ async function run(source:string,{path,args=[],ports={},strictPortArgs,context={
 
 export function createScript(source:string) {
   const stop=new AbortController();
-  const independent=new Set<Promise<unknown>>();
   let tail=Promise.resolve(),waiting=0;
   return {
-    get pending(){return waiting+independent.size;},
-    async callIndependent(req:Omit<Request,'timeoutMs'>){
-      if(independent.size>=16||stop.signal.aborted)throw Error('SCRIPT_UNAVAILABLE');
-      const signal=AbortSignal.any([req.signal,stop.signal]);
-      signal.throwIfAborted();
-      const task=run(source,req,signal);
-      independent.add(task);
-      try{return await task;}finally{independent.delete(task);}
-    },
+    get pending(){return waiting;},
     async call(req:Request){
       if(waiting>=16||stop.signal.aborted)throw Error('SCRIPT_UNAVAILABLE');
       const signal=AbortSignal.any([req.signal,stop.signal,AbortSignal.timeout(req.timeoutMs??10000)]);
@@ -74,7 +65,7 @@ export function createScript(source:string) {
       tail=task.then(()=>{},()=>{});
       return task;
     },
-    async close(){stop.abort();await Promise.allSettled([tail,...independent]);},
+    async close(){stop.abort();await tail;},
   };
 }
 export type Script=ReturnType<typeof createScript>;

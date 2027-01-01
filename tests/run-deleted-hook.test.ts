@@ -8,23 +8,23 @@ async function setup(){
   return env;
 }
 const bundle=(id:string,body:string,extra=false,version='1.0.0')=>pack({id,name:id,specVersion:'0.4',version,
-  runtime:{entry:'quickjs',path:'runtime/main.js',hooks:extra?['runSettled','runDeleted']:['runDeleted']}},
-  '({hooks:{'+(extra?'runSettled(){},':'')+'async "runDeleted"(input,ctx){'+body+'}}})');
+  runtime:{entry:'quickjs',path:'runtime/main.js',hooks:extra?['agentFinished','runDeleted']:['runDeleted']}},
+  '({hooks:{'+(extra?'agentFinished(){},':'')+'async "runDeleted"(param,ctx){'+body+'}}})');
 const record=`
-  if(!Object.isFrozen(input)||ctx.sessionId!==input.sessionId||
-    Object.keys(ctx).sort().join()!=='pluginData,sessionId,signal,state,world'||ctx.world!==null||'update' in ctx.state)throw Error()
-  const key={scope:'index',scopeId:input.sessionId,key:input.deletedRunId}
+  if(!Object.isFrozen(param)||ctx.sessionId!==param.sessionId||
+    Object.keys(ctx).sort().join()!=='pluginData,sessionId,signal,world'||ctx.world!==null)throw Error()
+  const key={scope:'index',scopeId:param.sessionId,key:param.deletedRunId}
   await ctx.pluginData.delete(key)
-  await ctx.pluginData.set({...key,scope:'events',value:input})
+  await ctx.pluginData.set({...key,scope:'events',value:param})
 `;
-it('delivers globally to enabled instances with private data and read-only state, independently of preset selection and thread',async()=>{
+it('delivers globally to enabled instances with private data and no unbound state, independently of preset selection and thread',async()=>{
   const {plugins,runtime,open,requests,events,services}=await setup();
   await expect(plugins.install(await pack({id:quest,name:quest,specVersion:'0.4',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runDeleted']}},'({hooks:{runSettled(){}}})'))).rejects.toThrow();
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runDeleted']}},'({hooks:{agentFinished(){}}})'))).rejects.toThrow();
   await installAndEnable(plugins,await bundle(quest,record));
   await installAndEnable(plugins,await bundle(peer,'throw Error("private")',true));
   expect(plugins.extension(quest)?.hooks).toEqual(['runDeleted']);
-  expect(plugins.list().map(p=>[p.id,p.hooks])).toEqual([[peer,['runSettled','runDeleted']],[quest,['runDeleted']]]);
+  expect(plugins.list().map(p=>[p.id,p.hooks])).toEqual([[peer,['agentFinished','runDeleted']],[quest,['runDeleted']]]);
   const threadId='private/test';
   runtime.createThread('s',threadId);
   const {runId}=await open().run({...input,threadId},observer);
@@ -119,44 +119,37 @@ it('isolates saturation and errors and releases the pending set at the deadline'
   }finally{vi.useRealTimers();log.mockRestore();}
 });
 
-it('prevents late completion writes from reviving deleted run data or a conditionally updated private row',async()=>{
-  const {runtime,open,definition,plugins,services}=await setup();
-  definition.plugins=[quest];
-  let resume!:()=>void,waiting=false;
-  const gate=new Promise<void>(resolve=>{resume=resolve;});
-  const bind=services.bindText;
-  services.bindText=async(...args)=>{
-    const model=await bind(...args);
-    return {...model,async request(req){
-      if(req.phase==='direct'){waiting=true;await gate;}
-      return model.request(req);
-    }};
-  };
+it('prevents late finish writes from reviving deleted run data or a conditionally deleted private row',async()=>{
+  const {runtime,open,plugins,notices}=await setup();
   await installAndEnable(plugins,await pack({id:quest,name:quest,specVersion:'0.4',version:'1.0.0',
-    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runCompleted','runDeleted']}},
+    runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['agentFinished','runDeleted']}},
     `({hooks:{
-      async 'runCompleted'(input,ctx){
-        const key={scope:'index',scopeId:input.sessionId,key:input.runId}
+      async agentFinished(param,ctx){
+        const key={scope:'index',scopeId:ctx.execution.sessionId,key:ctx.execution.runId}
         const {id,version}=await ctx.pluginData.set({...key,value:'pending'})
         await ctx.runData.set({key:'state',value:1})
-        try{await ctx.agent.complete({instruction:'wait'})}catch{}
+        await ctx.events.emit({event:'ready',data:{}})
         let blocked=0
         try{await ctx.runData.set({key:'state',value:2})}catch{blocked++}
         try{await ctx.pluginData.set({...key,value:'late',ifMatch:{id,version}})}catch{blocked++}
         await ctx.pluginData.set({...key,scope:'result',value:blocked})
       },
-      async 'runDeleted'(input,ctx){${record}}
+      async runDeleted(param,ctx){${record}}
     }})`));
+  // Delete while the guest awaits its event RPC. The ordinary hook queue can then drain in order.
+  const store=plugins.data(quest);
+  const emitted=vi.spyOn(notices,'push').mockImplementationOnce(notice=>{
+    const runId=notice.data.runId!;
+    runtime.deleteTail('s','main',runId);
+    void store.delete({scope:'index',scopeId:'s',key:runId});
+    return 1;
+  });
   const {runId}=await open().run(input,observer);
   const key={scope:'index',scopeId:'s',key:runId};
-  try{
-    await expect.poll(()=>waiting).toBe(true);
-    runtime.deleteTail('s','main',runId);
-    await expect.poll(()=>plugins.data(quest).get(key)).toBeNull();
-  }finally{resume();}
-  await expect.poll(()=>runtime.busy()).toBe(false);
-  expect(await plugins.data(quest).get({...key,scope:'result'})).toMatchObject({value:2});
-  expect(await plugins.data(quest).get(key)).toBeNull();
+  await expect.poll(()=>store.get({...key,scope:'result'})).toMatchObject({value:2});
+  expect(emitted).toHaveBeenCalledOnce();
+  await expect.poll(()=>store.get({...key,scope:'events'})).toMatchObject({value:{deletedRunId:runId}});
+  expect(await store.get(key)).toBeNull();
 });
 
 it('takes delete subscriptions from the enabled package at deletion time',async()=>{

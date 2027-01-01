@@ -9,7 +9,7 @@ export interface WriteLease {
   readonly history:ThreadHistory;
   readonly record:RunRecorder;
   runData(namespace:string,provider:string,phase?:'variables'|'context'):RunDataWriter;
-  hookData(namespace:string,provider:string,signal:AbortSignal):RunDataWriter;
+  hookData(namespace:string,provider:string,signal:AbortSignal):RunDataWriter & {check():void};
   release():void;
 }
 export type Page={limit?:number;cursor?:string};

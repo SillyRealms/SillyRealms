@@ -53,3 +53,33 @@ it('binds only the six settings data calls and rejects implicit or redirected ta
   expect(call.mock.calls.at(-1)?.[3]).not.toHaveProperty('token');
   expect(request.mock.calls.at(-1)?.[3]).not.toHaveProperty('token');
 });
+
+it('checks agent shapes and caller credentials before forwarding progress and results',async()=>{
+  const request=vi.fn().mockImplementation(()=>new Response(
+    'event: run.delta\ndata: {"offset":0}\n\nevent: result\ndata: {"text":"ok"}\n\n',
+    {headers:{'Content-Type':'text/event-stream'}}));
+  const client={request} as unknown as Client;
+  const signal=new AbortController().signal,progress=vi.fn(),bound={...plugin,token:'token'};
+  const invoke=(method:Method,body:unknown,caller:Caller=bound,sid:string|null='s')=>
+    dispatch(client,sid,caller,method,body,signal,progress,true);
+  const preset={input:'task',agentId:'story',tag:'test'};
+  const direct={messages:[{role:'system',content:'system'},{role:'assistant',content:'end'}],plugins:['demo/test'],tag:'test'};
+  for(const [method,body] of [['agent.run',preset],['agent.execute',preset],['agent.complete',direct]] as const){
+    expect(()=>invoke(method,body,plugin)).toThrow('BINDING_REQUIRED');
+    expect(()=>invoke(method,body,{...plugin,settingsToken:'settings'},null)).toThrow('SESSION_REQUIRED');
+    for(const extra of [{caller:{}},{mode:'run'},{sessionId:'other'},{reuseContext:true},{contextRunId:'r'}])
+      expect(()=>invoke(method,{...body,...extra})).toThrow();
+  }
+  for(const extra of [{messages:[]},{input:'text'},{plugins:['demo/test','demo/test']},{plugins:['*']},{agentId:'story'},{threadId:'main'}])
+    expect(()=>invoke('agent.complete',{...direct,...extra})).toThrow();
+  expect(()=>invoke('agent.execute',{...preset,messages:direct.messages})).toThrow();
+  expect(()=>invoke('agent.execute',{...preset,input:'  '})).toThrow();
+  expect(request).not.toHaveBeenCalled();
+  expect(await invoke('agent.complete',direct)).toEqual({text:'ok'});
+  expect(progress).toHaveBeenCalledWith('run.delta',{offset:0});
+  expect(request).toHaveBeenCalledWith('/agent/complete','POST',{...direct,sessionId:'s'},{token:'token',signal,trace:true},true);
+  await invoke('agent.execute',preset);
+  expect(request).toHaveBeenLastCalledWith('/agent/execute','POST',{...preset,sessionId:'s'},{token:'token',signal,trace:true},true);
+  await invoke('agent.run',{...preset,threadId:'side'});
+  expect(request).toHaveBeenLastCalledWith('/sessions/s/threads/side/runs','POST',preset,{token:'token',signal,trace:true},true);
+});

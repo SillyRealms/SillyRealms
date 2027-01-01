@@ -15,7 +15,7 @@ function checkTarget<T extends {sessionId:string}>(result:T,id:string){
 }
 export const readView=(data:unknown,id:string)=>checkTarget(sessionDetail.parse(data),id);
 export const readInfo=(data:unknown,id:string)=>checkTarget(sessionInfo.parse(data),id);
-export const protocol=14;
+export const protocol=15;
 export type Locale='zh-CN'|'en'|'ja';
 const theme=z.object({id:z.string(),mode:z.string(),colors:z.record(z.string(),z.string()),frame:z.string(),host:z.string(),reading:z.string().optional()});
 export type Theme=z.infer<typeof theme>;

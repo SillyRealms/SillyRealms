@@ -1,13 +1,12 @@
 import {it,expect} from 'vitest';
 import {createReadStream} from 'node:fs';
-import {join} from 'node:path';
+import {innBundle} from '../fixtures/shop.js';
 import {world,local,global,conflict} from '../fixtures/world.js';
 
-const zip=(file:string)=>({format:'zip' as const,bytes:createReadStream(file.startsWith('教妹妹')?'apps/server/dist/bootstrap/preinstall/worlds/sr-world-driving-lesson.zip':join(process.env.SR_TEST_WORLDS??'tests/fixtures/worlds',file+'.zip'))});
 it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening ledger and no model call',async()=>{
   const {library,saves,thread,sessions,vault,state,read}=await world();
 
-  const {id:worldId}=await library.import(zip('小饭馆-SR-1.5.0'));
+  const {id:worldId}=await library.import({format:'zip',bytes:await innBundle()});
   const {sessionId}=saves.create({worldId,expectedRevision:1,userCharacterId:'keeper',openingId:'morning-service'});
   expect(sessions.get(sessionId).title).toBe('小馆开门');
   expect(state.query(sessionId,{target:local})).toEqual([]);
@@ -34,14 +33,14 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening
 },30000);
 it('keeps both driving lessons on replacement and reads actual component dependencies',async()=>{
   const {library,saves,thread,sessions,state,read}=await world();
-  const {id:worldId}=await library.import(zip('教妹妹开车-1.2.4'));
+  const incoming=()=>({format:'zip' as const,bytes:createReadStream('apps/server/dist/bootstrap/preinstall/worlds/sr-world-driving-lesson.zip')});
+  const {id:worldId}=await library.import(incoming());
   const start=(openingId:string)=>saves.create({worldId,expectedRevision:1,userCharacterId:'brother',openingId}).sessionId;
   const a=start('harbor'),b=start('s-course');
   state.update(a,{target:local,updates:[{path:'lesson.version',value:3}]});
   state.update(a,{target:global,updates:[{path:'voiceDefaults.enabled',value:true}]});
   const before=sessions.get(a);
   const t={sessionId:a,threadId:'main'},old=thread.tip(t);
-  const incoming=()=>zip('教妹妹开车-1.2.4');
   const {token}=await conflict(library.import(incoming()));
   const updated=await library.import(incoming(),{token,action:'replace',targetId:worldId});
   expect(updated.publication.release.version).toBe('1.2.4');
