@@ -120,13 +120,13 @@ pnpm sr plugin build ../weather
 - 入口优先取清单指定位置的同名 `.ts`，否则取 `.js`。模块使用默认导出，可引用 `runtime/` 内的相对 JS、TS 文件和 `@sillyrealms/plugin-sdk`。构建使用平台固定编译选项，隔离工作目录内重新生成绑定，忽略上次生成的类型、作者构建钩子和项目依赖。模块打包为一份独立 JS 表达式。纯 JS 对象表达式保留原文。
 - ZIP 包含清单、编译后的入口、声明的预设和语言文件、图标、两种页面和组件依赖、技能、素材及标准许可文件。检查通过后仍应核对发行内容和第三方许可。避免把私有文件放进 `assets/` 或 `skills/` 等随包目录。输入拒绝符号链接。
 - `types` 和 `inspect` 允许查看要求更新宿主的清单。安装前检查会拒绝不满足的最低版本。宿主安装仍需先静态预检、用户确认，再在 QuickJS 中检查实际导出。CLI 通过校验不会在本机安装、启用、调用处理函数或授予任何额外权限。
-- 本地验证可直接上传构建后的 ZIP。安装后启用插件，将它加入预设即可测试 `run` 和 `execute` 的工具调用。测试 `complete` 时在请求的 `plugins` 中显式列出插件 ID。Hook 按已启用实例的声明分发。若通过 GitHub 发布，按[公开仓库与版本](runtime/plugins.md#公开仓库与版本)将包内运行文件放在发行提交的对应位置，特别是 `runtime/main.js`。构建不会回写源码目录，宿主读取标签指向的提交快照，单独上传附件无法提供入口。
+- 本地验证可直接上传构建后的 ZIP。安装后启用插件，将它加入预设即可测试 `run` 和 `execute` 的工具调用。测试 `complete` 时在请求的 `plugins` 中显式列出插件 ID。Hook 按已启用实例的声明分发。若通过 GitHub 发布，请将 `sr plugin build` 输出的 `dist/<publisher>--<name>-<version>.zip` 原样上传到 `v<version>` 正式 Release。先在草稿中上传附件，核对 GitHub 报告的大小与 SHA256 再发布。只上传源码或只创建标签无法在线安装。详见[公开仓库与版本](runtime/plugins.md#公开仓库与版本)。
 
 ## 定位错误和升级
 
 参数错误会标出源文件、行列和相关清单字段。若收到 `PLUGIN_DECLARATION_MISMATCH`，按导出名和清单路径核对遗漏、重复、未声明或无效的绑定。各处理函数可以异步，注册必须在同步的 setup 内完成。校验通过仅说明包可加载，实际效果仍要在独立测试环境验证。
 
-清单仅支持 `specVersion: "0.4"`，旧协议包会收到 `PLUGIN_SPEC_UNSUPPORTED`。页面使用 `pages.home` 和 `pages.settings`。无页面包省略 pages，不能声明 pinned 为 true。升级时同步核对 [9 个 Hook 及触发范围](runtime/plugins.md#hook-名称和触发资格)，更新清单、处理函数和插件自身版本，重新生成、检查并打包。
+清单仅支持 `specVersion: "0.4"`，旧协议包会收到 `PLUGIN_SPEC_UNSUPPORTED`。页面使用 `pages.home` 和 `pages.settings`。无页面包省略 `pages`。仅当清单包含 `pages.home` 时才允许 `pinned: true`，固定入口始终打开主页。升级时同步核对 [9 个 Hook 及触发范围](runtime/plugins.md#hook-名称和触发资格)，更新清单、处理函数和插件自身版本，重新生成、检查并打包。
 
 服务端 Hook 统一使用 `(param, ctx)`，事件参数在 `param`，除独立删轮通知外，通过 `ctx.execution` 读取执行元数据。只处理成功叙事时订阅 `agentFinished` 并检查 `ctx.execution.mode === 'run' && param.status === 'completed'`。服务端不提供 Agent 调用入口。前端会话组件通过 `useSRAgentAPI()` 发起推理，通过 `useSRSessionEvents()` 订阅平台或插件发布的事件。
 

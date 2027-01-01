@@ -92,7 +92,7 @@ export function PluginNavigation(){
   useTranslation();
   return <>{navigation?.items.map(item=>{
     const name=pluginName(item,currentLocale());
-    return <NavLink key={item.id} data-plugin={item.id} to={pluginPath(item.id)+'/'+item.page} title={name}>
+    return <NavLink key={item.id} data-plugin={item.id} to={pluginPath(item.id)+'/home'} title={name}>
       <Icon key={item.installationRevision} item={item}/><span>{name}</span>
     </NavLink>;
   })}</>;

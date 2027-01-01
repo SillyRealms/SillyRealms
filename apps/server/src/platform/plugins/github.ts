@@ -1,116 +1,132 @@
 import {Readable} from 'node:stream';
 import {z} from 'zod';
-import {pluginId,parts,version,compatible,parseManifest,requirePluginSpec} from './manifest.js';
+import {maxArchive} from './archive.js';
+import {pluginId,parts} from './manifest.js';
 
-const sha=z.string().regex(/^[a-f0-9]{40}$/);
 const pathPattern=/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
-export const origin=z.object({repositoryId:z.string().regex(/^[1-9]\d*$/),repository:z.string().regex(pathPattern),commit:sha});
+const numericId=z.string().regex(/^[1-9]\d*$/);
+const binding=z.object({repository:z.string().regex(pathPattern),repositoryId:numericId});
+// Origin describes installed bytes. Existing snapshots retain their actual commit.
+export const origin=z.xor([
+  binding.extend({commit:z.string().regex(/^[a-f0-9]{40}$/)}),
+  binding.extend({releaseId:numericId,assetId:numericId,sha256:z.string().regex(/^[a-f0-9]{64}$/)}),
+]);
 export type Origin=z.infer<typeof origin>;
-export function repository(url:string){
-  const raw=/^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)\/?$/i.exec(url)?.[1]?.replace(/\.git$/i,'');
-  if(!raw||!pathPattern.test(raw)||/\/\.+$/.test(raw))throw Error('GITHUB_INVALID_URL');
-  return raw;
+export function publicOrigin(github:Origin){
+  const {repository}=github;
+  if('commit' in github)return {repository,commit:github.commit};
+  return {repository,releaseId:github.releaseId,assetId:github.assetId,sha256:github.sha256};
 }
-const info=z.object({id:z.number().int().positive(),full_name:z.string().regex(pathPattern),private:z.literal(false)});
-const release=z.object({draft:z.literal(false),prerelease:z.literal(false),tag_name:z.string(),body:z.string().nullish()});
-const reference=z.object({object:z.object({type:z.enum(['tag','commit']),sha})});
-const header=z.object({id:z.string(),version,specVersion:z.union([z.string(),z.number()]),minHostVersion:version.optional()});
+function validate(repo:string){
+  if(!pathPattern.test(repo)||/\/\.+$/.test(repo))throw Error('GITHUB_INVALID_URL');
+  return repo;
+}
+export function repository(url:string){
+  return validate(/^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)\/?$/i.exec(url)?.[1]?.replace(/\.git$/i,'')??'');
+}
+const info=z.object({id:z.int().positive(),full_name:z.string().regex(pathPattern),private:z.literal(false)});
+const release=z.object({id:z.int().positive(),url:z.string(),draft:z.literal(false),prerelease:z.literal(false),tag_name:z.string()});
+const details=z.object({body:z.string().nullish(),assets:z.array(z.looseObject({name:z.string()}))});
+const asset=z.object({id:z.int().positive(),state:z.literal('uploaded'),size:z.int().positive(),
+  digest:z.string().regex(/^sha256:[a-f0-9]{64}$/),browser_download_url:z.string()});
 
 // Only the API repository name is case-insensitive. Never rewrite a manifest ID.
 export function matchesRepository(id:string,repository:string){
   return id===repository.toLowerCase()&&pluginId.safeParse(id).success;
 }
 
-async function request(url:string,signal:AbortSignal,accept='application/vnd.github+json'){
-  try{
-    const response=await fetch(url,{signal,redirect:'manual',credentials:'omit',headers:{accept,'user-agent':'SillyRealms'}});
-    if(response.ok||response.status===302)return response;
-    await response.body?.cancel();
-    if(response.status>=300&&response.status<400)throw Error('GITHUB_REDIRECT');
-    if(response.status===429||response.status===403)throw Error('GITHUB_RATE_LIMIT');
-    if(response.status===404)throw Error(url.endsWith('/releases/latest')?'GITHUB_NO_RELEASE':'GITHUB_NOT_FOUND');
-    throw Error('GITHUB_REQUEST_FAILED');
-  }catch(error){
-    if(signal.aborted&&signal.reason?.name!=='TimeoutError')signal.throwIfAborted();
-    if(error instanceof Error&&error.message.startsWith('GITHUB_'))throw error;
-    throw Error('GITHUB_REQUEST_FAILED');
-  }
-}
-async function read(base:string,path:string,signal:AbortSignal,raw=false){
+async function read(url:string,signal:AbortSignal,transport:typeof fetch){
   const timeout=AbortSignal.any([signal,AbortSignal.timeout(15_000)]);
-  const response=await request(base+path,timeout,raw?'application/vnd.github.raw+json':undefined);
-  if(!response.ok||!response.body){await response.body?.cancel();throw Error('GITHUB_REDIRECT');}
-  const max=raw?256*1024:1024*1024;
-  const reader=response.body.getReader(),chunks:Uint8Array[]=[];
-  let bytes=0;
   try{
-    for(;;){
-      const {done,value}=await reader.read();
-      if(done)break;
-      bytes+=value.length;
-      if(bytes>max)throw Error('PLUGIN_SIZE_LIMIT');
-      chunks.push(value);
+    const response=await transport(url,{signal:timeout,redirect:'manual',credentials:'omit',
+      headers:{accept:'application/vnd.github+json','user-agent':'SillyRealms'}});
+    if(response.status!==200||!response.body){
+      await response.body?.cancel();
+      if(response.status>=300&&response.status<400)throw Error('GITHUB_REDIRECT');
+      if(response.status===429)throw Error('GITHUB_RATE_LIMIT');
+      if(response.status===403)throw Error('GITHUB_ACCESS_DENIED');
+      if(response.status===404)throw Error(url.endsWith('/releases/latest')?'GITHUB_NO_RELEASE':'GITHUB_NOT_FOUND');
+      throw Error('GITHUB_REQUEST_FAILED');
     }
+    const chunks:Uint8Array[]=[];
+    let bytes=0;
+    for await(const chunk of response.body){
+      bytes+=chunk.byteLength;
+      if(bytes>1024*1024)throw Error('PLUGIN_SIZE_LIMIT');
+      chunks.push(chunk);
+    }
+    return JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks))) as unknown;
   }catch(error){
     signal.throwIfAborted();
-    if(error instanceof Error&&error.message==='PLUGIN_SIZE_LIMIT')throw error;
+    if(error instanceof Error&&(error.message.startsWith('GITHUB_')||error.message==='PLUGIN_SIZE_LIMIT'))throw error;
     throw Error('GITHUB_REQUEST_FAILED',{cause:error});
-  }finally{await reader.cancel().catch(()=>{});}
-  return JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks))) as unknown;
+  }
 }
-export type VerifiedManifest={commit:string;manifest:ReturnType<typeof parseManifest>};
-type Expected={id:string;github:Origin;verified?:VerifiedManifest|undefined};
+function versionInfo(base:string,raw:unknown){
+  const rel=release.safeParse(raw);
+  if(!rel.success)throw Error('GITHUB_NO_RELEASE');
+  const {id,url,tag_name:tag}=rel.data;
+  if(url.toLowerCase()!==(base+'/releases/'+id).toLowerCase())throw Error('PLUGIN_ORIGIN_CONFLICT');
+  const version=tag.slice(1),advertised=parts(version);
+  if(!tag.startsWith('v')||!advertised||advertised.pre)throw Error('GITHUB_INVALID_TAG');
+  return {releaseId:String(id),version};
+}
 
-// These two endpoints are independent. Stop the sibling request on failure.
-async function metadata(base:string,signal:AbortSignal){
+export async function latest(repo:string,signal:AbortSignal,transport:typeof fetch=fetch){
+  const base='https://api.github.com/repos/'+validate(repo);
+  return versionInfo(base,await read(base+'/releases/latest',signal,transport));
+}
+
+// Always re-read both endpoints at installation time, even with a fresh version hint.
+export async function installationSource(repo:string,signal:AbortSignal,transport:typeof fetch=fetch,expected?:Origin){
+  const base='https://api.github.com/repos/'+validate(repo);
   const stop=new AbortController();
   const active=AbortSignal.any([signal,stop.signal]);
-  try{
-    return await Promise.all([read(base,'',active),read(base,'/releases/latest',active)]);
-  }catch(error){
-    stop.abort();
-    throw error;
-  }
-}
-export async function latest(repo:string,signal:AbortSignal,expected?:Expected){
-  if(!pathPattern.test(repo)||/\/\.+$/.test(repo))throw Error('GITHUB_INVALID_URL');
-  const base='https://api.github.com/repos/'+repo;
-  const [repositoryInfo,releaseInfo]=await metadata(base,signal);
-  const meta=info.parse(repositoryInfo);
-  if(meta.full_name.toLowerCase()!==repo.toLowerCase()||
-    expected&&(String(meta.id)!==expected.github.repositoryId||!matchesRepository(expected.id,meta.full_name)))
+  const [repositoryInfo,releaseInfo]=await Promise.all([
+    read(base,active,transport),read(base+'/releases/latest',active,transport),
+  ]).catch(error=>{stop.abort();throw error;});
+  const meta=info.safeParse(repositoryInfo);
+  if(!meta.success||meta.data.full_name.toLowerCase()!==repo.toLowerCase()||
+    expected&&(String(meta.data.id)!==expected.repositoryId||expected.repository.toLowerCase()!==repo.toLowerCase()))
     throw Error('PLUGIN_ORIGIN_CONFLICT');
-  const rel=release.safeParse(releaseInfo);
-  if(!rel.success)throw Error('GITHUB_NO_RELEASE');
-  const {tag_name:tag,body}=rel.data;
-  const advertised=parts(tag.slice(1));
-  if(!tag.startsWith('v')||!advertised||advertised.pre)throw Error('GITHUB_INVALID_TAG');
-  let ref=reference.parse(await read(base,'/git/ref/tags/'+encodeURIComponent(tag),signal)).object;
-  for(let depth=0;ref.type==='tag';depth++){
-    if(depth>=5)throw Error('GITHUB_INVALID_TAG');
-    ref=reference.parse(await read(base,'/git/tags/'+ref.sha,signal)).object;
-  }
-  const commit=ref.sha;
-  // A tag is mutable. Reuse the checked manifest only after resolving its commit again.
-  const cached=expected?.verified;
-  const pinned=cached?.commit===commit?cached.manifest:undefined;
-  const raw=pinned??await read(base,'/contents/manifest.json?ref='+commit,signal,true);
-  const data=header.parse(raw);
-  if(!matchesRepository(data.id,meta.full_name))throw Error('GITHUB_PLUGIN_ID_MISMATCH');
-  if(tag!=='v'+data.version)throw Error('GITHUB_INVALID_TAG');
-  requirePluginSpec(data);
-  const manifest=pinned??(compatible(data)?parseManifest(raw):undefined);
-  const github={repository:meta.full_name,repositoryId:String(meta.id),commit};
-  const update={version:data.version,commit,notes:body?body.slice(0,16384)+(body.length>16384?'…':''):undefined};
-  return {github,update,manifest};
+  const repository=meta.data.full_name,id=repository.toLowerCase();
+  if(!pluginId.safeParse(id).success)throw Error('GITHUB_PLUGIN_ID_MISMATCH');
+  const {releaseId,version}=versionInfo(base,releaseInfo);
+  const name=id.replace('/','--')+'-'+version+'.zip';
+  const result=details.safeParse(releaseInfo);
+  if(!result.success)throw Error('GITHUB_INVALID_ASSET');
+  const {assets,body}=result.data;
+  const matches=assets.filter(item=>item.name===name);
+  const item=asset.safeParse(matches[0]);
+  if(matches.length!==1||!item.success)throw Error('GITHUB_INVALID_ASSET');
+  const {size,digest,browser_download_url:url}=item.data;
+  if(size>maxArchive)throw Error('PLUGIN_SIZE_LIMIT');
+  if(url.replace(/%2b/ig,'+')!=='https://github.com/'+repository+'/releases/download/v'+version+'/'+name)
+    throw Error('GITHUB_INVALID_ASSET');
+  const github={repository,repositoryId:String(meta.data.id),releaseId,assetId:String(item.data.id),sha256:digest.slice(7)};
+  const notes=body?body.slice(0,16384)+(body.length>16384?'…':''):undefined;
+  return {github,id,version,size,url,notes,checkedAt:Date.now()};
 }
-export async function download(github:Origin,signal:AbortSignal){
+
+export async function download(source:Awaited<ReturnType<typeof installationSource>>,signal:AbortSignal){
   const timeout=AbortSignal.any([signal,AbortSignal.timeout(60_000)]);
-  const {repository,commit}=origin.parse(github);
-  const response=await request('https://codeload.github.com/'+repository+'/legacy.zip/'+commit,timeout,'application/zip');
-  if(!response.ok||!response.body){
+  let url=source.url;
+  for(let redirects=0;redirects<=3;redirects++){
+    const response=await fetch(url,{signal:timeout,redirect:'manual',credentials:'omit',
+      headers:{accept:'application/octet-stream','user-agent':'SillyRealms'}}).catch(error=>{
+      signal.throwIfAborted();
+      throw Error('GITHUB_REQUEST_FAILED',{cause:error});
+    });
+    if(response.status===200&&response.body)return Readable.fromWeb(response.body,{signal:timeout});
     await response.body?.cancel();
-    throw Error('GITHUB_REDIRECT');
+    if(response.status===404)throw Error('GITHUB_NOT_FOUND');
+    if(![301,302,303,307,308].includes(response.status))throw Error('GITHUB_REQUEST_FAILED');
+    const location=response.headers.get('location');
+    if(!location||!URL.canParse(location,url))throw Error('GITHUB_REDIRECT');
+    const next=new URL(location,url);
+    if(next.protocol!=='https:'||next.username||next.password||
+      !['release-assets.githubusercontent.com','objects.githubusercontent.com'].includes(next.host))throw Error('GITHUB_REDIRECT');
+    url=next.href;
   }
-  return Readable.fromWeb(response.body,{signal:timeout});
+  throw Error('GITHUB_REDIRECT');
 }

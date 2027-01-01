@@ -77,6 +77,7 @@ it('rehearses 0.1.0 to 0.1.1 through the management API, verified download, snap
   expect(await readFile(join(backup,'player.txt'),'utf8')).toBe('original');
   expect((await readFile(join(backup,'application.sqlite'))).length).toBeGreaterThan(payload.length);
   expect(await readdir(backup)).not.toContain('.sr-v3.pid');
+  expect(await readdir(join(backup,'.runtime'))).not.toContain('updates');
   expect(await readdir(root)).not.toContain('sr-update.apk');
   expect((await request('/check',{})).phase).toBe('available');
 });
@@ -268,3 +269,86 @@ it('checks pending deletion hooks at both upgrade gates and rejects tail writes 
     expect((await call(runs)).items[0].id).toBe(first.runId);
   }finally{finish();release();}
 },20000);
+
+it('restores a candidate with the interrupted-install warning but revalidates before download',async()=>{
+  const {transport,row}=fixture();
+  const install=vi.fn();
+  const options=await launch({update:{build,install}});
+  async function boot(){
+    const running=await start(options);
+    onTestFinished(running.close);
+    running.ready();
+    async function view(){
+      const response=await running.fetch(new Request(options.webOrigin+'/api/v1/app-update?wait=1'));
+      return JSON.parse(await response.text()).data;
+    }
+    return {running,view};
+  }
+  const first=await boot();
+  const before=await first.view();
+  await first.running.close();
+  await writeFile(join(dirname(options.dataRoot),'sr-update-pending.json'),JSON.stringify({platform:build.platform,version:'0.1.1'}));
+  transport.mockClear();
+  const next=await boot();
+  expect(await next.view()).toEqual({...before,error:'install'});
+  expect(transport).not.toHaveBeenCalled();
+  row.draft=true;
+  await next.running.fetch(new Request(options.webOrigin+'/api/v1/app-update/upgrade',{method:'POST',
+    headers:{origin:options.webOrigin,'content-type':'application/json'},
+    body:JSON.stringify({candidate:before.candidate.id,requestId:randomUUID()})}));
+  await expect.poll(async()=>(await next.view()).error).toBe('changed');
+  expect(install).not.toHaveBeenCalled();
+  expect((await next.view()).candidate).toBeUndefined();
+  await next.running.close();
+  transport.mockClear();
+  const last=await boot();
+  expect((await last.view()).candidate).toBeUndefined();
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
+it('does not cache an incomplete list, respects build changes and distinguishes non-rate 403s',async()=>{
+  const {transport}=fixture();
+  const options=await launch({update:{build:{...build},install:async()=>{}}});
+  async function check(){
+    const running=await start(options);
+    try{
+      running.ready();
+      const response=await running.fetch(new Request(options.webOrigin+'/api/v1/app-update?wait=1'));
+      return JSON.parse(await response.text()).data;
+    }finally{await running.close();}
+  }
+  transport.mockResolvedValueOnce(Response.json([],{headers:{link:'<next>; rel="next"'}}))
+    .mockResolvedValueOnce(new Response('Forbidden',{status:403}));
+  expect(await check()).toMatchObject({phase:'failed',error:'denied'});
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(await check()).toMatchObject({phase:'available'});
+  transport.mockClear();
+  expect(await check()).toMatchObject({phase:'available'});
+  expect(transport).not.toHaveBeenCalled();
+  options.update!.build.version='0.1.1';
+  expect(await check()).toMatchObject({phase:'current'});
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
+it('does not let an edited cache bypass a manual installer confirmation',async()=>{
+  const {transport}=fixture('mac-arm64','0.1.3-beta',true);
+  const install=vi.fn();
+  const options=await launch({update:{build:{...build,platform:'mac-arm64',manual:true},install}});
+  async function boot(){
+    const running=await start(options);
+    try{
+      running.ready();
+      const res=await running.fetch(new Request(options.webOrigin+'/api/v1/app-update?wait=1'));
+      return JSON.parse(await res.text()).data;
+    }finally{await running.close();}
+  }
+  expect((await boot()).candidate.manual).toBe(true);
+  const path=join(options.dataRoot,'.runtime','updates','app.json');
+  const row=JSON.parse(await readFile(path,'utf8'));
+  row.candidate.manual=false;
+  await writeFile(path,JSON.stringify(row));
+  transport.mockClear();
+  expect((await boot()).candidate.manual).toBe(true);
+  expect(transport.mock.calls.some(([url])=>url.includes('?per_page='))).toBe(true);
+  expect(install).not.toHaveBeenCalled();
+});

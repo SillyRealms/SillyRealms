@@ -22,6 +22,7 @@ it('keeps the same home frame across pin, theme, locale and unrelated changes, r
   await page.goto(webOrigin+'/#/worlds');
   const nav=page.locator('#sr-sidebar a[data-plugin="'+id+'"]');
   await nav.waitFor();
+  expect(await nav.getAttribute('href')).toBe('#'+path+'/home');
   expect(requests.some(r=>r.path==='/plugins')).toBe(false);
   await expect.poll(()=>nav.locator('img').evaluateAll(images=>images.some(el=>Reflect.get(el,'naturalWidth')>0))).toBe(true);
   await nav.click();
@@ -122,7 +123,7 @@ it('times out an unresponsive Frame after the handshake and lets the Host reload
   await frame.getByLabel('draft').waitFor();
 },35000);
 
-it('removes every page affordance after a pinned plugin drops its pages, including stale deep links',async()=>{
+it('hides a saved pin until the home page returns and keeps settings in management',async()=>{
   const {page,frame,call,webOrigin,errors}=await browser([]);
   await installZip(call,await pack(manifest,'',files));
   await page.goto(webOrigin+'/#'+path+'/home');
@@ -146,16 +147,29 @@ it('removes every page affordance after a pinned plugin drops its pages, includi
     expect(await page.getByRole('button',{name:'插件设置',exact:true}).count()).toBe(0);
   }
   await installZip(call,await pack({...manifest,pages:{settings},version:'1.2.0',pinned:false},'',files));
-  await nav.waitFor();
-  expect(await nav.getAttribute('href')).toBe('#'+path+'/settings');
-  expect(await page.locator('#plugin-pin').isChecked()).toBe(true);
+  const settingsTab=page.getByRole('button',{name:'插件设置',exact:true});
+  await settingsTab.waitFor();
+  expect(await nav.count()).toBe(0);
+  expect(await page.locator('#plugin-pin').count()).toBe(0);
   expect(await page.getByText('打开主页',{exact:true}).count()).toBe(0);
+  await page.goto(webOrigin+'/#'+path+'/home');
+  await page.waitForURL(webOrigin+'/#'+path);
+  await settingsTab.click();
+  await frame.getByText('settings body').waitFor();
+  await page.waitForURL(webOrigin+'/#'+path+'/settings');
+  await page.getByRole('button',{name:'插件管理',exact:true}).click();
+  await installZip(call,await pack({...manifest,pages:{home},version:'1.3.0',pinned:false},'',files));
+  await nav.waitFor();
+  expect(await nav.getAttribute('href')).toBe('#'+path+'/home');
+  expect(await page.locator('#plugin-pin').isChecked()).toBe(true);
+  await nav.click();
+  await frame.getByLabel('draft').waitFor();
   expect(errors).toEqual([]);
 },30000);
 
 it('reconciles the settings route on SSE reconnect without remounting or losing input',async()=>{
   const {page,frame,webOrigin,requests,call}=await browser([]);
-  await installZip(call,await pack({...manifest,pages:{settings}},'',{...files,[settings]:input}));
+  await installZip(call,await pack(manifest,'',{...files,[settings]:input}));
   await page.route('**/plugins/updates',route=>route.fulfill({contentType:'text/event-stream',
     body:'event: updates\ndata: {"count":0,"reason":"snapshot"}\n\n'}),{times:1});
   await page.goto(webOrigin+'/#'+path+'/settings');

@@ -8,8 +8,9 @@
 | 无组件的会话和并发挂载的两个组件 | 打开会话、编辑草稿，再带组件进入 | 无组件时跳过编译器和 Wasm，有组件时每个文档仅加载一份 | 不阻塞基础输入，不因一个调用取消而中止其他调用 | [编译器加载](stage/compiler-loading.spec.ts)、[并发取消](../apps/web/src/frame/loader.test.ts) |
 | 应用升级 | 启动、手查、查看版本、取消、验证失败与安装拒绝 | 分端选版，设置红点，双按钮对话框，按任务取消并保护用户库 | 无弹窗打扰、无跨端误装、Web 无安装路由 | [接口](app-update.test.ts)、[浏览器](product/app-update.spec.ts)、[签名](../tools/release/update-manifest.test.mjs) |
 | GitHub 预装与软删除 | 离线首次启动、分别启用、更新、停用、卸载、重启及手动换源 | 新工作区安装全部锁定原件且默认关闭。卸载其中一项不影响其余插件，卸载后预检仅显示候选版本 | 损坏的包独立重试，不覆盖已有安装或恢复已卸载项 | [实际发行清单](initialization.test.ts)、[预装](preinstall.test.ts)、[发行包](release/standalone.test.mjs)、[卸载界面](product/plugin-uninstall.spec.ts) |
-| 插件来源与完整 ID | 模拟仓库改名、转移、同名重建、大小写变化及同 ID 跨渠道覆盖 | 仅规范全名小写与清单 ID 一致才可在线安装，来源限于 github 和 local | 错配不下载整包，旧记录不执行、不迁移，定向更新不换源 | [安装](plugin-install.test.ts)、[启动与存储](../apps/server/src/platform/plugins/store.test.ts)、[管理页面](product/plugin-install.spec.ts) |
-| 通用 GitHub Release 与本地 ZIP | 安装、重启、检查缓存、更新及换源 | 只在可升级时显示版本入口，预检复核来源和标签、按提交复用清单，显示下载进度，确认使用同一包 | 无直接上传发布、无自动升级、无陈旧结果回写 | [安装接口](plugin-install.test.ts)、[管理页面](product/plugin-install.spec.ts) |
+| 插件来源与完整 ID | 模拟仓库改名、转移、同名重建、大小写变化及同 ID 跨渠道覆盖 | 仅规范全名小写与清单 ID 一致才可在线安装，来源限于 github 和 local | 仓库身份错配时拒绝下载，包内 ID 错配时拒绝安装，定向更新不换源 | [安装](plugin-install.test.ts)、[启动与存储](../apps/server/src/platform/plugins/store.test.ts)、[管理页面](product/plugin-install.spec.ts) |
+| 应用与插件共用 GitHub 配额 | 启动、多窗口手查、重启、限流恢复 | 同工作区按目标保存结果，手查不重置其他目标，成功时间超过 24 小时才在启动时重查 | 限流期间预检与检查不出网，已有应用候选安装前再次验签 | [跨模块测试](github-update-check.test.ts)、[应用更新](app-update.test.ts) |
+| 通用 GitHub Release 与本地 ZIP | 安装、重启、检查缓存、更新及换源 | 每项独立缓存 24 小时，单次请求发现新版。预检复核来源、附件与清单，显示下载进度，确认使用同一包 | 无直接上传发布、无自动升级、无陈旧结果回写 | [安装接口](plugin-install.test.ts)、[管理页面](product/plugin-install.spec.ts) |
 | 已启用、停用、损坏的第三方插件和同 ID 新旧实例 | 普通卸载、勾选删除数据、重启、跨渠道安装 | 有占用时拒绝删数据，普通卸载保留原任务，不可用声明不再挂载，玩家偏好及顺序保留 | 不改历史和预设，旧确认不卸载新安装，检查响应不回写 | [卸载接口](plugin-uninstall.test.ts)、[卸载界面](product/plugin-uninstall.spec.ts)、[旧任务文件](skills.test.ts)、[后台回调](agent-finished.test.ts)、[舞台](stage/plugins.spec.ts) |
 | 可记录请求的模型和一个有历史的 Thread | 分别 complete 和 execute | 前者只带指定消息，后者可读绑定历史 | 不生成正式记录 | P02–05 |
 | 已命中关键词和两轮工具结果，缩小窗口 | 正式执行，续调中断后再读 | 准备一次、保留已提交内容、工具配对，摘要覆盖后可重命中 | 不删除原始历史、不重试 | P02、03、07 |
@@ -20,7 +21,7 @@
 | 多个插件异步处理执行终态 | 继续下一轮、删除尾轮或关闭服务 | 订阅者独立运行，原目标与已提交内容保持明确 | 目标删除后拒绝迟到的读写和发布 | [完成回调](agent-finished.test.ts) |
 | 两个同名工具，首轮等待模型时替换插件 | 原轮继续，下一轮停用一个来源 | 工具调用与原始来源、模型名逐项对应，后台任务继续使用原实例 | 不按裸名调度，不重放历史 | [工具与快照](agent-definitions.test.ts)、[恢复](release/faults.test.ts) |
 | 桌面与窄屏，系统预设和副本 | 展开「更多配置」，切换世界资料，在弹窗勾选多个插件、取消、确认并排序，插件变化后重开 | 默认收起，仅已添加项显示名称与能力标签，同名按 ID 区分，缺失依赖显式移除 | 不覆盖草稿或重置会话界面 | [预设配置](product/agent-definitions.spec.ts)、[舞台](stage/plugins.spec.ts) |
-| 主页、设置页和固定 | 修改固定、语言和主题，跨窗口升级、停用或卸载 | 保留同一实例输入，切换实例后重新加载。移除页面后隐藏固定、主页和导航入口 | 旧链接回管理，卸载回列表，单页失败可重试 | [插件页面](product/plugin-pages.spec.ts) |
+| 主页、设置页和固定 | 修改固定、语言和主题，跨窗口升级、停用或卸载 | 保留同一实例输入，切换实例后重新加载。移除主页后隐藏固定开关和导航入口，仍可访问已声明的设置页。恢复主页后固定入口只打开主页 | 旧链接回管理，卸载回列表，单页失败可重试 | [插件页面](product/plugin-pages.spec.ts) |
 | 只提供一种能力的插件和完整插件 | 查看插件管理中的能力标签和整包开关 | 按真实声明展示，启停独立于依赖选择 | 不将设置页列为能力，不提供分项开关 | [插件能力](product/plugin-capabilities.spec.ts) |
 | 世界有开局和金币 | 选择零金币开局，执行主线和其他 Thread，再显式写入状态 | 首次写入前没有轮次值，之后按窗口读取最近保存值 | 建档和后续叙事均不自动创建或复制世界轮次状态 | [开局](world-opening-state.test.ts)、[建档](world-saves.test.ts)、[状态读写](world-state-access.test.ts) |
 | 延迟模型 | 受理后断线，重进，再删档 | 断线后任务继续，删除后写入失败 | 不重建目标 | P03、05、09 |

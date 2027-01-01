@@ -13,8 +13,14 @@ const getData=target.extend({...dataKey.shape,runId:z.string().min(1)});
 const queryData=target.extend(dataPage.shape);
 const key=(c:Context)=>id(c,'publisher')+'/'+id(c,'name');
 export function pluginRoutes(api:Hono,access:Access,bindings:Bindings,plugins:Pick<ReturnType<typeof createPlugins>,
-  'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'list'|'data'|'enabled'|'retry'|'page'|'navigation'|'pin'|'icon'|'pages'>,track:Track,threads:Pick<Threads,'queryRunData'|'runData'>){
-  api.get('/plugins',()=>ok({items:plugins.list()}));
+  'check'|'retryAt'|'inspect'|'cancel'|'confirm'|'uninstall'|'observe'|'list'|'data'|'enabled'|'retry'|'page'|'navigation'|'pin'|'icon'|'pages'>,track:Track,threads:Pick<Threads,'queryRunData'|'runData'>){
+  api.get('/plugins',()=>ok({items:plugins.list(),retryAt:plugins.retryAt()}));
+  api.post('/plugins/updates/check',async c=>{
+    management(c);
+    if(new URL(c.req.url).search)throw Error('INVALID_REQUEST');
+    z.strictObject({}).parse(await json(c,1024));
+    return ok(await plugins.check());
+  });
   api.get('/plugins/updates',c=>events(c.req.raw.signal,send=>plugins.observe(info=>send('updates',info))));
   async function inspect(c:Context,target?:string){
     management(c);

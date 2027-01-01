@@ -38,10 +38,27 @@ it('isolates the two dependency graphs, nav projection, binding and pin events',
   await expect(call(path+'/data/get','POST',key,headers)).rejects.toThrow();
 });
 
+it('keeps settings accessible without a home and rejects default and manual pins',async()=>{
+  const {call}=await service();
+  const settingsOnly={...example,pages:{settings}};
+  await expect(call('/plugins/inspect','POST',await pack(settingsOnly,'',files))).rejects.toThrow('INVALID_REQUEST');
+  const {installId}=await call('/plugins/inspect','POST',await pack({...settingsOnly,pinned:false},'',files));
+  const {item}=await call('/plugins/install','POST',{installId});
+  const path='/plugins/'+item.id;
+  const pin=(pinned:boolean)=>call(path+'/pinned','PATCH',{installationRevision:item.installationRevision,pinned});
+  await expect(pin(true)).rejects.toThrow('PLUGIN_PAGE_MISSING');
+  await call(path+'/enabled','PATCH',{enabled:true});
+  await expect(pin(true)).rejects.toThrow('PLUGIN_PAGE_MISSING');
+  await pin(false);
+  expect(await call('/plugins/navigation')).toEqual({pinnedPlugins:[],items:[]});
+  expect((await call(path+'/pages/settings')).items).toHaveLength(1);
+  await expect(call(path+'/pages/home')).rejects.toThrow('PLUGIN_PAGE_MISSING');
+});
+
 it('retains user order across toggles, replacement, page removal and failed updates, clearing on uninstall',async()=>{
   const {plugins}=await mounted();
   const put=(fields:object={})=>pack({...example,...fields},'',files).then(zip=>plugins.install(zip));
-  const a=await put(),b=await put({id:'demo/b',pages:{settings}});
+  const a=await put(),b=await put({id:'demo/b',pages:{home}});
   const pin=(item:typeof a,value:boolean)=>plugins.pin(item.id,item.installationRevision,value);
   const order=()=>plugins.navigation().pinnedPlugins;
   await Promise.all([pin(a,true),pin(a,true)]);
@@ -49,9 +66,9 @@ it('retains user order across toggles, replacement, page removal and failed upda
   await plugins.enabled(a.id,true);
   await plugins.enabled(b.id,true);
   await plugins.enabled(a.id,false);
-  expect(plugins.navigation().items.map(i=>i.page)).toEqual(['settings']);
+  expect(plugins.navigation().items.map(i=>[i.id,i.page])).toEqual([[b.id,'home']]);
   await plugins.enabled(a.id,true);
-  expect(plugins.navigation().items.map(i=>i.page)).toEqual(['home','settings']);
+  expect(plugins.navigation().items.map(i=>[i.id,i.page])).toEqual([[a.id,'home'],[b.id,'home']]);
   await pin(a,false);
   const replaced=await put();
   expect(order()).toEqual([b.id]);
@@ -60,6 +77,12 @@ it('retains user order across toggles, replacement, page removal and failed upda
   await put({version:'2.0.0',pinned:false});
   expect(order()).toEqual([b.id,a.id]);
   await expect(put({pages:{home:'components/Missing.tsx'}})).rejects.toThrow();
+  const onlySettings=await put({pages:{settings},pinned:false});
+  expect(order()).toEqual([b.id,a.id]);
+  expect(plugins.navigation().items.map(i=>i.id)).toEqual([b.id]);
+  await expect(pin(onlySettings,true)).rejects.toThrow('PLUGIN_PAGE_MISSING');
+  await put({pages:{home},pinned:false});
+  expect(plugins.navigation().items.map(i=>i.id)).toEqual([b.id,a.id]);
   const removed=await put({pinned:false,pages:undefined,ui:manifest.ui});
   expect(order()).toEqual([b.id,a.id]);
   expect(plugins.navigation().items.map(i=>i.id)).toEqual([b.id]);
@@ -72,7 +95,7 @@ it('retains user order across toggles, replacement, page removal and failed upda
 
 it('rolls back the initial pin if preset installation fails in the same transaction',async()=>{
   const {plugins}=await mounted(()=>{throw Error('PRESET_ABORT');});
-  await expect(plugins.install(await pack({...manifest,pinned:true}))).rejects.toThrow('PRESET_ABORT');
+  await expect(plugins.install(await pack({...manifest,pages:{home},pinned:true},undefined,files))).rejects.toThrow('PRESET_ABORT');
   expect(plugins.list()).toEqual([]);
   expect(plugins.navigation()).toEqual({items:[],pinnedPlugins:[]});
 });

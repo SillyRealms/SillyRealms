@@ -4,7 +4,7 @@ import {FileArchive,Github,TriangleAlert} from 'lucide-react';
 import {Modal} from '../../../ui/components/ui/Modal.js';
 import {Button,UploadButton} from '../../../ui/components/ui/Button.js';
 import {Field,Input} from '../../../ui/components/ui/Field.js';
-import {errorMessage} from '../../../ui/i18n/errors.js';
+import {errorKey,errorMessage} from '../../../ui/i18n/errors.js';
 import {api,json} from '../../client/request.js';
 import {inspectGitHub,type PluginManifest,type PluginProgress,type PluginSource} from '../../client/plugins.js';
 import {PluginCapabilityBadges,PluginSourceBadge} from '../../controls/management/ManagementData.js';
@@ -59,7 +59,14 @@ function Review({item}:{item:Preview}){
 function discard(id:string){
   void api('/plugins/inspect/'+encodeURIComponent(id),{method:'DELETE'}).catch(()=>{ /* Server also expires the preview. */ });
 }
-export function PluginInstall({target,close,installed}:{target:PluginItem|null;close:()=>void;installed:(item:PluginItem)=>void}){
+type InstallProps={
+  target:PluginItem|null;
+  retryTime:string|undefined;
+  refresh:()=>Promise<void>;
+  close:()=>void;
+  installed:(item:PluginItem)=>void;
+};
+export function PluginInstall({target,retryTime,refresh,close,installed}:InstallProps){
   const {t}=useTranslation('common');
   const [local,setLocal]=useState(false);
   const [url,setUrl]=useState(''),[file,setFile]=useState<File>();
@@ -86,9 +93,15 @@ export function PluginInstall({target,close,installed}:{target:PluginItem|null;c
       if(abort.signal.aborted){discard(result.installId);return;}
       ticket.current=result.installId;
       setPreview(result);
-    }catch(reason){if(!abort.signal.aborted)setError(reason);}
-    finally{if(!abort.signal.aborted){request.current=null;setBusy(false);}}
-  },[file,local,target,url]);
+    }catch(reason){
+      if(abort.signal.aborted)return;
+      if(errorKey(reason)==='GITHUB_RATE_LIMIT')await refresh();
+      if(!abort.signal.aborted)setError(reason);
+    }finally{if(!abort.signal.aborted){request.current=null;setBusy(false);}}
+  },[file,local,target,url,refresh]);
+  useEffect(()=>{
+    if(retryTime&&errorKey(error)==='GITHUB_RATE_LIMIT')setError(undefined);
+  },[error,retryTime]);
   useEffect(()=>{
     if(target)void inspect();
     return ()=>{
@@ -115,7 +128,7 @@ export function PluginInstall({target,close,installed}:{target:PluginItem|null;c
   return <Modal title={t(preview?'pluginReview':'pluginInstall')}
     onBeforeClose={()=>!confirming} onClose={close} footer={<>
       <Button disabled={confirming} onClick={close}>{t('pluginCancel')}</Button>
-      <Button variant="primary" loading={busy} disabled={!preview&&(local?!file:!target&&!url.trim())}
+      <Button variant="primary" loading={busy} disabled={!preview&&(local?!file:!!retryTime||!target&&!url.trim())}
         onClick={()=>void (preview?confirm():inspect())}>
         {preview?t(labels[preview.operation]):t('pluginNext')}
       </Button>
@@ -143,14 +156,15 @@ export function PluginInstall({target,close,installed}:{target:PluginItem|null;c
       </div>:!target&&<Field label={t('pluginAddress')} description={t('pluginPublic')}>
         <Input value={url} disabled={busy} type="url" placeholder="https://github.com/alice/sr-memory"
           onChange={e=>{setUrl(e.target.value);setError(undefined);}}
-          onKeyDown={e=>{if(e.key==='Enter'&&url.trim()&&!e.nativeEvent.isComposing)void inspect();}}/>
+          onKeyDown={e=>{if(e.key==='Enter'&&!retryTime&&url.trim()&&!e.nativeEvent.isComposing)void inspect();}}/>
       </Field>}
       {busy&&<p role="status">
         {local?t('pluginInspecting'):progress?.phase==='verifying'?t('pluginVerifying'):
           progress?.phase==='downloading'?t('pluginDownloading'):t('pluginChecking')}
         {progress?.bytes!==undefined&&<> · {Math.ceil(progress.bytes/1024)} KiB</>}
       </p>}
-      {!!error&&<div role="alert">{errorMessage(error)}</div>}
+      {!local&&retryTime?<div role="alert">{t('githubRetryAt',{time:retryTime})}</div>:
+        !!error&&<div role="alert">{errorMessage(error)}</div>}
     </div>}
   </Modal>;
 }

@@ -15,7 +15,7 @@
 
 World 由平台直接提供。构建后的 bootstrap 索引使用 `schemaVersion: 2`，只包含版本字段、`template`、`themes`、`worlds` 和 `preinstalledPlugins`。首次初始化的 `initialization.json` 仍使用 `schemaVersion: 1`，其中 `pending.plugins` 和 `pending.worlds` 只记录待完成项。
 
-[行动建议](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.10)和[状态与记忆](https://github.com/SillyRealms/state-memory/releases/tag/v0.0.2)分别由独立仓库交付。`preinstall.plugins` 逐项锁定仓库身份、版本、提交、原始归档和摘要。安装来源为 GitHub。平台升级不会向已有工作区追加新插件、覆盖已有安装或恢复已卸载插件。
+[行动建议](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.10)和[状态与记忆](https://github.com/SillyRealms/state-memory/releases/tag/v0.0.2)分别由独立仓库交付。`preinstall.plugins` 逐项锁定仓库身份、版本、原始归档和摘要。历史快照记录真实提交，使用维护命令新增或更新的输入记录 Release ID 和附件 ID。安装来源为 GitHub。平台升级不会向已有工作区追加新插件、覆盖已有安装或恢复已卸载插件。
 
 行动建议的手动建议和输入预测分别使用包内预设 `sillyrealms/action-suggestions#suggestions` 与 `sillyrealms/action-suggestions#prediction`。两者都通过前端 SDK 0.6.0 的 `agent.execute()` 读取主线历史，使用 `useWorld: false`、`plugins: []`，不写入用户库或新增剧情轮次。输入预测默认关闭，开启后由会话组件监听主线 `run.settled`，仅在 `status` 为 `completed` 时请求预测。
 
@@ -32,7 +32,7 @@ node tools/release/prepare-preinstalled.mjs SillyRealms/action-suggestions
 node tools/release/prepare-preinstalled.mjs SillyRealms/state-memory
 ```
 
-只有维护命令需要联网。命令选择最新正式 Release，复核版本、仓库 ID、提交、原件字节、清单、SDK 及授权后再提交发行输入。禁止手改 ZIP、从相邻仓库复制开发包或跳过检查。普通构建只校验已锁定的本地文件。更新后从独立检出运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`。
+只有维护命令需要联网。命令从最新正式 Release 选取[标准 ZIP 附件](../docs/runtime/plugins.md#公开仓库与版本)，检查仓库 ID、版本、附件大小与 SHA256 并保留原始字节。维护者复核清单、SDK 和授权后再提交发行输入。禁止手改 ZIP、从相邻仓库复制开发包或跳过检查。普通构建只校验已锁定的本地文件。更新后从独立检出运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`。
 
 ## 再发行授权
 

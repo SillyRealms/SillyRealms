@@ -13,13 +13,14 @@ async function fixture(){
   const base=JSON.parse(await readFile(path,'utf8'));
   async function snapshot(name:string,version='1.0.0'){
     const id='alice/'+name,file=name+'.zip';
-    const manifest={id,name,version,specVersion:'0.4',pinned:true,pages:{settings:'components/Settings.tsx'}};
-    const bytes=await archive({'snapshot/manifest.json':JSON.stringify(manifest),'snapshot/components/Settings.tsx':'export default ()=>null;'});
+    const manifest={id,name,version,specVersion:'0.4',pinned:true,pages:{home:'components/Home.tsx'}};
+    const bytes=await archive({'snapshot/manifest.json':JSON.stringify(manifest),'snapshot/components/Home.tsx':'export default ()=>null;'});
     await writeFile(join(dir,file),bytes);
     return {id,file,version,repository:'Alice/'+name,repositoryId:'1234',commit:'1'.repeat(40),
       sha256:createHash('sha256').update(bytes).digest('hex')};
   }
-  async function boot(...preinstalledPlugins:Awaited<ReturnType<typeof snapshot>>[]){
+  type Snapshot=Awaited<ReturnType<typeof snapshot>>;
+  async function boot(...preinstalledPlugins:(Snapshot|Omit<Snapshot,'commit'>&{releaseId:string;assetId:string})[]){
     await writeFile(path,JSON.stringify({...base,preinstalledPlugins}));
     const server=await start(options);
     onTestFinished(server.close);
@@ -85,25 +86,95 @@ it('isolates invalid snapshots, retries on repair and never replaces a user ZIP'
   await expect(boot(a,a)).rejects.toThrow('PLUGIN_ID_CONFLICT');
 });
 
-it('checks a preinstalled release against its bound repository only after readiness',async()=>{
-  const {state,requests}=releases();
+it('checks a commit preinstall only after readiness and upgrades to an independently verified Release asset',async()=>{
+  const {state,requests,downloads}=releases();
   const {boot,snapshot}=await fixture();
   const item=await snapshot('demo');
   const server=await boot(item);
   state.version='1.2.0';
-  state.sha='2'.repeat(40);
-  expect(requests).toHaveLength(0);
+  expect(requests).toEqual([]);
   server.ready();
-  await expect.poll(async()=>(await server.list())[0].upgrade?.version).toBe(state.version);
-  expect(await server.list()).toMatchObject([{version:item.version,github:{commit:item.commit},upgrade:{version:state.version}}]);
-  expect(requests.some(url=>url.includes('codeload.github.com'))).toBe(false);
+  await expect.poll(async()=>(await server.list())[0].newRelease?.version).toBe(state.version);
+  expect(await server.list()).toMatchObject([{version:item.version,github:{commit:item.commit},newRelease:{version:state.version}}]);
+  expect(requests).toEqual(['https://api.github.com/repos/'+item.repository+'/releases/latest']);
+  expect(downloads).toEqual([]);
   const preview=await server.call('/'+item.id+'/inspect',{});
-  expect(preview).toMatchObject({operation:'upgrade',previous:{version:item.version},commit:state.sha});
+  const source={repository:state.repo,releaseId:String(state.releaseId),assetId:String(state.assetId),sha256:state.sha256};
+  expect(preview).toMatchObject({operation:'upgrade',previous:{version:item.version,commit:item.commit},...source});
+  expect(downloads).toHaveLength(1);
   await server.call('/install',{installId:preview.installId});
   await server.close();
+  requests.length=0;
   const restarted=await boot(item);
+  restarted.ready();
   const [entry]=await restarted.list();
-  expect(entry).toMatchObject({version:state.version,enabled:false,github:{commit:state.sha}});
-  expect(entry.github).toEqual({repository:state.repo,commit:state.sha});
-  expect(entry).not.toHaveProperty('upgrade');
+  expect(entry).toMatchObject({version:state.version,enabled:false});
+  expect(entry.github).toEqual(source);
+  expect(entry).not.toHaveProperty('newRelease');
+  expect(requests).toEqual([]);
+});
+
+it('seeds a Release asset offline without requiring a fabricated commit or checking it before readiness',async()=>{
+  const {requests}=releases();
+  const {boot,snapshot,dir}=await fixture();
+  const {id,version,file,repository,repositoryId}=await snapshot('demo');
+  const manifest={id,name:'Demo',version,specVersion:'0.4',pages:{home:'components/Home.tsx'}};
+  const zip=await archive({'manifest.json':JSON.stringify(manifest),'components/Home.tsx':'export default ()=>null;'});
+  await writeFile(join(dir,file),zip);
+  const github={repository,releaseId:'3200',assetId:'5200',sha256:createHash('sha256').update(zip).digest('hex')};
+  const item={id,version,file,repositoryId,...github};
+  const first=await boot(item);
+  expect((await first.list())[0].github).toEqual(github);
+  await first.close();
+  const reopened=await boot(item);
+  expect((await reopened.list())[0].github).toEqual(github);
+  expect(requests).toEqual([]);
+});
+
+it('rechecks only expired plugins and merges manual refresh with the running check after a partial failure',async()=>{
+  const {boot,snapshot}=await fixture();
+  const a=await snapshot('alpha'),b=await snapshot('beta');
+  const start=Date.now(),day=86_400_000;
+  const clock=vi.spyOn(Date,'now').mockReturnValue(start);
+  const endpoint=(repo:string)=>'https://api.github.com/repos/'+repo+'/releases/latest';
+  const requests:string[]=[];
+  let blocked=false,hold:Promise<void>|undefined;
+  const github=vi.spyOn(globalThis,'fetch').mockImplementation(async input=>{
+    const url=String(input);
+    requests.push(url);
+    if(url===endpoint(a.repository)){
+      if(blocked)return new Response(null,{status:403});
+      if(hold)await hold;
+    }
+    return Response.json({id:123,url:url.replace(/latest$/,'123'),draft:false,prerelease:false,tag_name:'v1.1.0'});
+  });
+  onTestFinished(()=>{clock.mockRestore();github.mockRestore();});
+  const first=await boot(a,b);
+  expect(await first.call('/updates/check',{})).toEqual({total:2,checked:2,newer:2,failed:0,skipped:0});
+  clock.mockReturnValue(start+day-1);
+  blocked=true;
+  expect(await first.call('/updates/check',{})).toEqual({total:2,checked:1,newer:1,failed:1,skipped:0});
+  expect(await first.list()).toMatchObject([
+    {id:a.id,newRelease:{checkedAt:start}},
+    {id:b.id,newRelease:{checkedAt:start+day-1}},
+  ]);
+  await first.close();
+
+  clock.mockReturnValue(start+day+1);
+  blocked=false;
+  requests.length=0;
+  let release!:()=>void;
+  hold=new Promise<void>(resolve=>release=resolve);
+  const next=await boot(a,b);
+  next.ready();
+  expect(requests).toEqual([endpoint(a.repository)]);
+  const manual=next.call('/updates/check',{});
+  // Let the in-process POST join the active batch before the first repository responds.
+  setImmediate(release);
+  expect(await manual).toEqual({total:2,checked:2,newer:2,failed:0,skipped:0});
+  expect(requests).toEqual([endpoint(a.repository),endpoint(b.repository)]);
+  expect(await next.list()).toMatchObject([
+    {id:a.id,newRelease:{checkedAt:start+day+1}},
+    {id:b.id,newRelease:{checkedAt:start+day+1}},
+  ]);
 });

@@ -14,7 +14,9 @@ export type UpdateView = {
   installable:boolean;
   phase:'idle'|'checking'|'current'|'empty'|'available'|'downloading'|'downloaded'|'preparing'|'installing'|'failed';
   candidate?:UpdateCandidate;
-  error?:'network'|'rate'|'invalid'|'changed'|'busy'|'install'|'space'|'backup';
+  checkedAt?:number;
+  retryAt?:number;
+  error?:'network'|'denied'|'rate'|'invalid'|'changed'|'busy'|'install'|'space'|'backup';
   task?:string;
   received?:number;
 };

@@ -115,10 +115,14 @@ it('requires nonempty independent runtime capabilities and validates every packa
     expect(()=>parseManifest({...base,runtime,...invalid})).toThrow();
 });
 
-it('accepts four page combinations and only TSX under components, including subdirectories',()=>{
+it('accepts four page combinations and requires a home page for default pinning',()=>{
   const home='components/pages/Home.tsx',settings='components/Setting.tsx';
   expect(parseManifest({...base,ui,pinned:false}).pages).toBeUndefined();
-  for(const pages of [{home},{settings},{home,settings}]){
+  expect(parseManifest({...base,pages:{settings}}).pages).toEqual({settings});
+  expect(parseManifest({...base,pages:{settings},pinned:false}).pinned).toBe(false);
+  expect(()=>parseManifest({...base,pages:{settings},pinned:true})).toThrow(
+    expect.objectContaining({packageField:'test/static.manifest.json.pinned'}));
+  for(const pages of [{home},{home,settings}]){
     expect(parseManifest({...base,pages,pinned:true})).toMatchObject({pages,pinned:true});
   }
   for(const fields of [{specVersion:'0.3',settings},{settings},{pages:{}},{pages:{extra:home}},{pages:{home:[home]}},
@@ -128,6 +132,7 @@ it('accepts four page combinations and only TSX under components, including subd
   }
   expect(pluginManifestJsonSchema()).toMatchObject({
     properties:{pages:{additionalProperties:false,minProperties:1},pinned:{type:'boolean'}},
-    if:{required:['pinned'],properties:{pinned:{const:true}}},then:{required:['pages']},
+    if:{required:['pinned'],properties:{pinned:{const:true}}},
+    then:{required:['pages'],properties:{pages:{required:['home']}}},
   });
 });

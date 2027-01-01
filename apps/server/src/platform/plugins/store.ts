@@ -50,11 +50,12 @@ export function installed(db:Storage){
     return !!db.prepare('SELECT 1 FROM plugins WHERE id=?').get(id);
   }
   function put(id:string,version:string,source:PluginSource,enabled:boolean,github?:Origin){
-    if((source==='github')!==!!github)throw Error('PLUGIN_ORIGIN_CONFLICT');
-    if(github&&!matchesRepository(id,github.repository))throw Error('GITHUB_PLUGIN_ID_MISMATCH');
+    const binding=github&&origin.safeParse(github).data;
+    if((source==='github')!==!!github||github&&!binding)throw Error('PLUGIN_ORIGIN_CONFLICT');
+    if(binding&&!matchesRepository(id,binding.repository))throw Error('GITHUB_PLUGIN_ID_MISMATCH');
     db.prepare(`INSERT INTO plugins(id,version,source,enabled,metadata) VALUES(?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET version=excluded.version,source=excluded.source,enabled=excluded.enabled,
-      metadata=excluded.metadata,deleted=0`).run(id,version,source,Number(enabled),JSON.stringify(github??{}));
+      metadata=excluded.metadata,deleted=0`).run(id,version,source,Number(enabled),JSON.stringify(binding??{}));
   }
   function enable(id:string,enabled:boolean){
     db.prepare('UPDATE plugins SET enabled=? WHERE id=? AND deleted=0').run(Number(enabled),id);

@@ -5,6 +5,9 @@ flowchart TD
   Host[Web Host] -->|HTTP / SSE| API[Server API]
   Frame[Stage 与组件] -->|SDK / MessagePort| Host
   API --> Updates[应用更新]
+  API --> PluginManagement[插件管理]
+  PluginManagement --> GitHub[工作区 GitHub 请求与缓存]
+  Updates --> GitHub
   Updates -->|签名整包交接| Native[原生宿主]
   API --> World[世界库与世界存档]
   World -->|建档事务| Sessions[Sessions]
@@ -30,6 +33,7 @@ flowchart TD
 
 | 要改什么 | 从哪里开始 | 守住的边界 |
 |---|---|---|
+| 更新检查 | [应用](runtime/server.md#应用更新) 与 [插件](runtime/plugins.md#启动检查) | `main` 注入共享的 `infra/github`，各业务模块独立解释版本、检查结果和安装证据 |
 | 应用库结构和历史数据 | [增量迁移](release/cutover.md#增量迁移) | 表所属模块定义 SQL，main 编排版本，infra/sqlite 负责事务和备份 |
 | 消息、压缩、推理和工具循环 | apps/server/src/platform/agent | 不认识业务名称，模型续调复用已准备的能力 |
 | Skill | [技能文件和执行权限](runtime/plugins.md#技能文件和执行权限) | 平台独立拥有索引和脚本执行，来源提供受限文件视图 |

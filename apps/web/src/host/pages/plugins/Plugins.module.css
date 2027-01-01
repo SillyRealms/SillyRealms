@@ -30,18 +30,17 @@
   border-inline-end: 1px solid var(--stroke);
   padding-inline-end: var(--space-4);
 }
-.itemHeading, .detailHeader, .previewTitle, .identifier {
+.itemTags, .detailHeader, .previewTitle, .identifier {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
-.itemHeading, .detailHeader { min-width: 0; }
-.itemHeading > :last-child, .detailHeader > :last-child { flex: none; margin-inline-start: auto; }
-.itemHeading strong, .previewTitle strong, .itemId { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.itemHeading strong { font-size: var(--font-14); font-weight: var(--weight-medium); }
+.itemName, .previewTitle strong, .itemId { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itemName { font-size: var(--font-14); font-weight: var(--weight-medium); }
 .itemId, .facts dt, .list p, .empty { color: var(--text-muted); }
 .itemId { font-size: var(--font-12); }
-.detailHeader { flex:none; padding-bottom: var(--space-3); }
+.detailHeader { flex:none; min-width: 0; padding-bottom: var(--space-3); }
+.detailHeader > :last-child { flex: none; margin-inline-start: auto; }
 .detailHeader h2 { margin: 0; min-width:0; font-size: var(--font-18); font-weight:var(--weight-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* Keep the title primary. The version is the only update action, beside the source. */
 .detailHeader .updateBadge[data-size] {
@@ -69,13 +68,14 @@
   transform: translateY(-50%);
 }
 .updateVersion { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.checked { color:var(--text-muted); font-size:var(--font-12); margin-top:var(--space-1); }
 .detailBody { padding: var(--space-4) var(--space-1) var(--space-6) 0; }
 .tabs { display: flex; flex: none; gap: var(--space-3); overflow-x: auto; }
 .detailBody iframe { display: block; width: 100%; border: 0; }
 .facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: var(--space-3); margin: 0; }
 .facts { font-size: var(--font-13); line-height: var(--line-body); }
 .facts dd { font-variant-numeric: tabular-nums; margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
-.capabilityLabel { align-self: start; }
+.multilineLabel { align-self: start; }
 .capabilities { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .identifier { flex-wrap: wrap; }
 .identifier code { min-width: 0; user-select: all; }
@@ -100,8 +100,9 @@
 .preview [role=alert]{color:var(--danger)}
 
 .installShort { display:none; }
-@container library-workspace (max-width:360px) {
-  .installLong { display:none; }
+@container library-workspace (max-width:480px) {
+  .checkUpdates[data-size] { padding:0; gap:0; width:var(--touch-target); min-height:var(--touch-target); }
+  .checkLabel, .installLong { display:none; }
   .installShort { display:inline; }
 }
 

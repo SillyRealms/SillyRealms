@@ -3,8 +3,8 @@ import type { AppLocale } from '../../../ui/locale.js';
 export type PluginItem = InstalledPlugin & {
   version?:string;
   description?:string|undefined;
-  github?:{repository:string;commit:string};
-  upgrade?:{version:string;notes?:string};
+  github?:{repository:string;commit:string}|{repository:string;sha256:string;releaseId:string;assetId:string};
+  newRelease?:{version:string;checkedAt:number};
 };
 
 export function pluginDisplayText(plugin: PluginItem, locale: AppLocale) {

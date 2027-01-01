@@ -56,9 +56,9 @@ it('keeps edited narrative on upgrade, uses the new read-only template for draft
 it('installs every locked GitHub release offline and preserves independent plugin choices across restarts',async()=>{
   const options=await launch();
   await cp('apps/server/dist/bootstrap',options.assetRoot,{recursive:true});
-  const locked:{id:string;version:string;repository:string;commit:string}[]=(await read('distribution/manifest.json')).preinstall.plugins;
-  const expected=locked.map(({id,version,repository,commit})=>({
-    id,version,source:'github',github:{repository,commit},enabled:false,error:null,
+  const locked:{id:string;version:string;repository:string;commit?:string;releaseId?:string;assetId?:string;sha256:string}[]=(await read('distribution/manifest.json')).preinstall.plugins;
+  const expected=locked.map(({id,version,repository,commit,releaseId,assetId,sha256})=>({
+    id,version,source:'github',github:commit?{repository,commit}:{repository,releaseId,assetId,sha256},enabled:false,error:null,
   })).sort((a,b)=>a.id<b.id?-1:1);
   const first=await boot(options);
   const installed=(await first.call('plugins')).items;

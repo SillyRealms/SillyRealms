@@ -5,10 +5,11 @@ import type {PluginDataAPI,PluginSource,PluginPage} from '@sillyrealms/contracts
 import type {Storage} from '../../infra/sqlite/connection.js';
 import {preparePackage,type Package} from './files.js';
 import {location,stagePackage,cleanCandidates,withdraw} from './archive.js';
-import {checkUpdates,type Install} from './update.js';
+import {createGitHub,type GitHub} from '../../infra/github/index.js';
+import {hint,updateChecks,type Install} from './update.js';
 import {installations,type Stage} from './installation.js';
 import {stagePreinstall,type Preinstallation} from './preinstall.js';
-import {matchesRepository,origin,type Origin} from './github.js';
+import {matchesRepository,origin,publicOrigin,type Origin} from './github.js';
 import {pluginId} from './manifest.js';
 import {installed} from './store.js';
 import {privateData,hasPrivateData,clearPrivateData} from './data.js';
@@ -28,11 +29,11 @@ export interface Host {
   installPreset(preset:Preset,source:string,expected?:PresetImpact):void;
 }
 type Archive=Parameters<typeof stagePackage>[1];
-type Registration={preinstalled?:Preinstallation[];onManual?:(id:string)=>void;changed?:()=>void;preset?:(id:string,owner:string)=>PresetImpact};
+type Registration={github?:GitHub;preinstalled?:Preinstallation[];onManual?:(id:string)=>void;changed?:()=>void;preset?:(id:string,owner:string)=>PresetImpact};
 type InstallOrigin={source:'github';github:Origin}|{source:'local'};
 function external(github?:Origin):InstallOrigin{return github?{source:'github',github}:{source:'local'};}
 type ImportOptions={github?:Origin;signal?:AbortSignal};
-export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],onManual,changed,preset}:Registration={}) {
+export function createPlugins(db:Storage,root:string,host:Host,{github:client=createGitHub(root),preinstalled=[],onManual,changed,preset}:Registration={}) {
   if(new Set(preinstalled.map(p=>p.id)).size!==preinstalled.length)throw Error('PLUGIN_ID_CONFLICT');
   function displayOrder(a:string,b:string){
     const rank=(id:string)=>priority[items.get(id)?.source??'local'];
@@ -43,10 +44,10 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
   const timers=new Map<string,Promise<void>>();
   const closing=new AbortController();
   const candidates=installations(root,{current:id=>items.get(id),extension,preset,
-    retained:id=>hasPrivateData(db,id),inUse:host.inUse},closing.signal);
+    retained:id=>hasPrivateData(db,id),inUse:host.inUse},closing.signal,client.request);
   type Notice={count:number;id?:string;reason:'snapshot'|'upgrade'|'catalog'|'pin'};
   const listeners=new Set<(event:Notice)=>void>();
-  const updates=new Set<string>();
+  const updates=new Map<string,string>();
   function observe(fn:(event:Notice)=>void){
     listeners.add(fn);
     fn({count:updates.size,reason:'snapshot'});
@@ -54,33 +55,29 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
   }
   function notify(id:string,reason:Notice['reason']='upgrade'){
     const item=items.get(id);
-    const previous=updates.has(id);
-    if(item?.install.verified)updates.add(id);
+    const previous=updates.get(id),version=item&&hint(item)?.version;
+    if(version)updates.set(id,version);
     else updates.delete(id);
-    if(reason==='upgrade'&&previous===updates.has(id))return;
+    if(reason==='upgrade'&&previous===version)return;
     for(const send of listeners){
       try{send({count:updates.size,id,reason});}catch{listeners.delete(send);}
     }
   }
-  const pendingChecks=new Map<string,AbortController>();
-  let checking:Promise<void>|undefined;
+  const checks=updateChecks(client,items,notify,closing.signal);
+  let readyCalled=false;
   function ready(shutdown?:AbortSignal){
-    if(checking||closing.signal.aborted||shutdown?.aborted)return;
-    const signal=shutdown?AbortSignal.any([closing.signal,shutdown]):closing.signal;
-    const targets=[...items.values()].filter(row=>row.install.github).map(({id,version,install})=>{
-      const controller=new AbortController();
-      pendingChecks.set(id,controller);
-      return {id,version,install,removed:controller.signal};
-    });
-    checking=checkUpdates(targets,signal,(target,result)=>serial(target.id,async()=>{
-      signal.throwIfAborted();
-      const row=items.get(target.id);
-      if(!row||row.install!==target.install||!row.install.github)return;
-      row.install.verified=result.verified;
-      row.install.notes=result.notes;
-      notify(row.id);
-    })).catch(()=>{})
-      .finally(()=>pendingChecks.clear());
+    if(readyCalled||closing.signal.aborted||shutdown?.aborted)return;
+    readyCalled=true;
+    shutdown?.addEventListener('abort',()=>closing.abort(),{once:true});
+    void checks.check(false);
+  }
+  async function inspect(...args:Parameters<typeof candidates.inspect>){
+    const target=args[2]&&items.get(args[2]);
+    try{return await candidates.inspect(...args);}
+    catch(error){
+      if(target&&target.install.github)checks.invalidate(target,error);
+      throw error;
+    }
   }
   function announceChange(){
     try{changed?.();}catch{console.error({code:'PLUGIN_NOTIFICATION_FAILED'});}
@@ -159,11 +156,12 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     commit(row,pkg,write);
   }
   function describe(item:Loaded){
-    const {github,verified,notes}=item.install;
+    const {github}=item.install;
+    const newRelease=hint(item);
     const pkg=item.bundle,info=pkg?.catalogInfo;
     return structuredClone({source:item.source,installationRevision:item.install.revision,
-      ...github&&{github:{repository:github.repository,commit:github.commit}},
-      ...verified&&{upgrade:{version:verified.manifest.version,...notes&&{notes}}},
+      ...github&&{github:publicOrigin(github)},
+      ...newRelease&&{newRelease},
       id:item.id,version:item.version,enabled:item.enabled,instanceId:item.instanceId??null,
       error:item.failure??null,manifest:pkg?.manifest??null,translations:pkg?.translations??{},
       agents:pkg?.manifest.agents?.map(({id,install})=>{
@@ -199,7 +197,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       }));
       retire(id);
       items.delete(id);
-      pendingChecks.get(id)?.abort();
+      checks.remove(item);
       candidates.invalidate(id);
       const drains=relocateReaders(id,files.backup);
       track(Promise.allSettled(drains).then(files.cleanup));
@@ -207,7 +205,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       announceChange();
     });
   }
-  type Confirmation=Pick<Awaited<ReturnType<typeof candidates.claim>>,'prior'|'impacts'>;
+  type Confirmation=Pick<Awaited<ReturnType<typeof candidates.claim>>,'prior'|'impacts'|'checkedAt'>;
   async function publish(stage:Stage,signal:AbortSignal,from:InstallOrigin,confirmation?:Confirmation,seeding=false){
     const {source}=from;
     const github=from.source==='github'?from.github:undefined;
@@ -225,6 +223,8 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
         const install={github,revision:randomUUID()};
         if(started&&!seeding)onManual?.(id);
         const backup=stage.publish(prior?.version,bundle=>commit({id,version,enabled,source,install},bundle,true,true,confirmation?.impacts));
+        if(prior)checks.remove(prior);
+        checks.installed(requireItem(id),confirmation?.checkedAt);
         const drains=backup?relocateReaders(id,backup):[];
         if(drains.length){
           deferred=true;
@@ -272,18 +272,17 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     const pinnedPlugins=records.pins();
     return {pinnedPlugins,items:pinnedPlugins.flatMap(id=>{
       const item=items.get(id),bundle=item?.bundle;
-      if(!item?.instanceId||!bundle?.manifest.pages)return [];
-      const {name,icon,pages}=bundle.manifest;
+      if(!item?.instanceId||!bundle?.manifest.pages?.home)return [];
+      const {name,icon}=bundle.manifest;
       const translations=Object.fromEntries(Object.entries(bundle.translations).map(([locale,{name}])=>[locale,{name}]));
-      const page:PluginPage=pages.home?'home':'settings';
-      return [{id,page,name,icon,translations,installationRevision:item.install.revision}];
+      return [{id,page:'home' as const,name,icon,translations,installationRevision:item.install.revision}];
     })};
   }
   function pin(id:string,revision:string,pinned:boolean){
     return serial(id,async()=>{
       const item=requireItem(id);
       if(item.install.revision!==revision)throw Error('PLUGIN_INSTALL_CONFLICT');
-      if(pinned&&!item.bundle?.manifest.pages)throw Error('PLUGIN_PAGE_MISSING');
+      if(pinned&&!item.bundle?.manifest.pages?.home)throw Error('PLUGIN_PAGE_MISSING');
       records.pin(id,pinned);
       notify(id,'pin');
     });
@@ -300,7 +299,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
       if(!definition)throw Error('PRESET_MISSING');
       return {definition,revision:item.install.revision};
     },
-    inspect:candidates.inspect,cancel:candidates.cancel,uninstall,
+    check:checks.check,retryAt:client.retryAt,inspect,cancel:candidates.cancel,uninstall,
     async confirm(id:string,request:AbortSignal){
       const signal=AbortSignal.any([closing.signal,request]);
       const entry=await candidates.claim(id);
@@ -312,9 +311,12 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     },
     async start(){
       await cleanCandidates(root);
-      for(const row of records.list()){
+      const rows=records.list();
+      client.files.prune(rows.filter(r=>r.install.github).map(r=>r.id));
+      for(const row of rows){
         pluginId.parse(row.id);
         const install={...row.install,revision:randomUUID()};
+        checks.restore({...row,install});
         await serial(row.id,()=>load({...row,install}));
       }
       started=true;
@@ -329,7 +331,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{preinstalled=[],
     async close(){
       closing.abort();
       listeners.clear();
-      await Promise.all([candidates.close(),checking]);
+      await Promise.all([candidates.close(),checks.drain()]);
       for(const id of revoke.keys())retire(id);
       await Promise.all([...timers.values(),...disposed]);
       items.clear();

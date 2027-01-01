@@ -1,9 +1,11 @@
-import { Suspense, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import {PluginUninstall} from './PluginUninstall.js';
 import {PluginInstall} from './PluginInstall.js';
-import {pluginPath,setPluginPin} from '../../client/plugins.js';
+import {checkPluginUpdates,pluginPath,setPluginPin} from '../../client/plugins.js';
+import {useRetryTime} from '../../controls/management/data.js';
+import {formatDate} from '../../../ui/i18n/format.js';
 import {errorMessage} from '../../../ui/i18n/errors.js';
-import { CircleArrowUp, Copy, Trash2 } from 'lucide-react';
+import { CircleArrowUp, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import { Navigate, useMatch, useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../../ui/components/ui/Notifications.js';
@@ -68,7 +70,11 @@ export function PluginsPage() {
   const [target,setTarget]=useState<PluginItem|null>();
   const { publisher, name } = useParams();
   const settingsRoute=useMatch('/plugins/:publisher/:name/settings');
-  const catalog=usePluginResource<{items:PluginItem[]}>('/plugins');
+  const catalog=usePluginResource<{items:PluginItem[];retryAt?:number}>('/plugins');
+  const retryTime=useRetryTime(catalog.value?.retryAt);
+  const [checking,setChecking]=useState(false);
+  const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
   const {navigation,refreshNavigation}=usePluginPages();
   const notify = useNotify();
   const {workspace, wide} = useLibraryWorkspace();
@@ -83,8 +89,27 @@ export function PluginsPage() {
   const pinned=!!selected&&!!navigation&&navigation.pinnedPlugins.includes(selected.id);
   const title = selected?.name;
   const github = selected?.github;
-  const updateVersion=selected?.upgrade?.version;
-  const updateLabel = updateVersion && t('pluginUpdateTo',{version:updateVersion});
+  const release=selected?.newRelease;
+  const updateLabel=release&&t('pluginNewRelease',{version:release.version});
+  const canCheck=!retryTime&&items.some(item=>item.github);
+
+  async function check(){
+    if(!canCheck||pending.current)return;
+    const controller=pending.current=new AbortController();
+    setChecking(true);
+    try{
+      const result=await checkPluginUpdates(controller.signal);
+      if(controller.signal.aborted)return;
+      if(result.failed||result.skipped)notify({error:t('pluginCheckPartial',result)});
+      else notify({key:'common:pluginCheckComplete',values:result});
+      await catalog.refresh();
+    }catch(error){
+      if(!controller.signal.aborted)notify({error});
+    }finally{
+      pending.current=null;
+      setChecking(false);
+    }
+  }
 
   async function change(path: 'enabled'|'retry', method: 'PATCH'|'POST', body?: {enabled:boolean}) {
     if (!selected || busy || target!==undefined) return;
@@ -124,13 +149,20 @@ export function PluginsPage() {
       catalog.reload();
       navigate('/plugins',{replace:true});
     }}/>}
-    {target!==undefined&&<PluginInstall target={target} close={()=>setTarget(undefined)} installed={item=>{
+    {target!==undefined&&<PluginInstall target={target} retryTime={retryTime} refresh={catalog.refresh} close={()=>setTarget(undefined)} installed={item=>{
       setTarget(undefined);
       catalog.reload();
       navigate('/plugins/'+item.id);
     }}/>}
-    <PageHeader title={t('plugins')} actions={<Button variant="primary" disabled={busy||catalog.loading}
-      aria-label={t('pluginInstall')} onClick={()=>setTarget(null)}><span className={styles.installLong}>{t('pluginInstall')}</span><span className={styles.installShort}>{t('pluginInstallShort')}</span></Button>}/>
+    <PageHeader title={t('plugins')} description={retryTime?t('githubRetryAt',{time:retryTime}):''} actions={<>
+      <Button className={styles.checkUpdates} icon={<RefreshCw size={16}/>} loading={checking} disabled={!canCheck}
+        aria-label={t('settings:checkUpdates')} title={t('settings:checkUpdates')} onClick={()=>void check()}>
+        <span className={styles.checkLabel}>{t('settings:checkUpdates')}</span>
+      </Button>
+      <Button variant="primary" disabled={busy||catalog.loading} aria-label={t('pluginInstall')} onClick={()=>setTarget(null)}>
+        <span className={styles.installLong}>{t('pluginInstall')}</span><span className={styles.installShort}>{t('pluginInstallShort')}</span>
+      </Button>
+    </>}/>
     <div ref={workspace} className={styles.workspace} data-wide={wide}>
       {catalog.loading ? <div className={styles.feedback}><Loading/></div> : catalog.error ? (
         <div className={styles.feedback}><ErrorNotice message={catalog.error} onRetry={catalog.reload}/></div>
@@ -138,17 +170,21 @@ export function PluginsPage() {
         {(wide || !publisher) && <nav className={styles.list} data-plugin-list aria-label={t('plugins')}>
           {items.length === 0 && <p>{t('pluginEmpty')}</p>}
           {items.map(plugin => <WorkspaceItem key={plugin.id} to={'/plugins/' + plugin.id} selected={selected?.id === plugin.id}>
-            <span className={styles.itemHeading}><strong title={plugin.name}>{plugin.name}</strong><PluginSourceBadge source={plugin.source}/><PluginStatus plugin={plugin}/></span>
+            <strong className={styles.itemName} title={plugin.name}>{plugin.name}</strong>
             <span className={styles.itemId} title={plugin.id}>{plugin.id}</span>
+            <span className={styles.itemTags}>
+              <PluginSourceBadge source={plugin.source}/>
+              <PluginStatus plugin={plugin}/>
+            </span>
           </WorkspaceItem>)}
         </nav>}
         {selected ? <section key={selected.id + ':' + selected.installationRevision} className={styles.detail} aria-label={title}>
           <header className={styles.detailHeader}>
             <h2 title={title}>{title}</h2>
             <PluginSourceBadge source={selected.source}/>
-            {updateVersion&&<Button className={styles.updateBadge} size="compact" icon={<CircleArrowUp size={16}/>}
-              aria-label={updateLabel} title={updateLabel} aria-haspopup="dialog" disabled={busy} onClick={()=>setTarget(selected)}>
-              <span className={styles.updateVersion}>v{updateVersion}</span>
+            {release&&<Button className={styles.updateBadge} size="compact" icon={<CircleArrowUp size={16}/>}
+              aria-label={updateLabel} title={t('pluginCompatibilityCheck')} aria-haspopup="dialog" disabled={busy||!!retryTime} onClick={()=>setTarget(selected)}>
+              <span className={styles.updateVersion}>v{release.version}</span>
             </Button>}
             <PluginStatus plugin={selected}/>
           </header>
@@ -156,17 +192,21 @@ export function PluginsPage() {
             <dl className={styles.facts}>
               <dt>{t('pluginPublisher')}</dt>
               <dd className={styles.identifier}><code>{selected.id}</code>{typeof navigator.clipboard?.writeText === 'function' && <IconButton size="compact" aria-label={t('pluginCopyId')} onClick={() => void copyId(selected.id)}><Copy size={14}/></IconButton>}</dd>
-              {selected.version && <><dt>{t('pluginVersion')}</dt><dd>{selected.version}</dd></>}
-              {github&&<><dt>{t('pluginGithub')}</dt><dd>{github.repository} · {github.commit.slice(0,8)}</dd></>}
+              {selected.version && <><dt className={styles.multilineLabel}>{t('pluginVersion')}</dt><dd>{selected.version}
+                {release&&<div className={styles.checked}>{t('pluginCompatibilityCheck')} {t('lastChecked',{time:formatDate(release.checkedAt,{dateStyle:'short',timeStyle:'short'})})}</div>}
+              </dd></>}
+              {github&&<><dt>{t('pluginGithub')}</dt><dd>{github.repository} · {'commit' in github
+                ?<code title={github.commit}>{github.commit.slice(0,8)}</code>
+                :<code title={github.sha256}>SHA256 {github.sha256.slice(0,12)}</code>}</dd></>}
               {selected.description && <><dt>{t('pluginIntro')}</dt><dd>{selected.description}</dd></>}
-              <dt className={styles.capabilityLabel}>{t('pluginCapabilities')}</dt>
+              <dt className={styles.multilineLabel}>{t('pluginCapabilities')}</dt>
               <dd className={styles.capabilities}><PluginCapabilityBadges plugin={selected}/></dd>
               {!!selected.agents?.length && <>
-                <dt className={styles.capabilityLabel}>{t('pluginAgents')}</dt>
+                <dt className={styles.multilineLabel}>{t('pluginAgents')}</dt>
                 <dd>{selected.agents.map(agent=><div key={agent.id}>{agent.name} · <code>{agent.agentId}</code></div>)}</dd>
               </>}
               {selected.manifest?.runtime?.hooks?.includes('runDeleted')&&<><dt>runDeleted</dt><dd>{t('pluginDeletionScope')}</dd></>}
-              {navigation&&(pages?.home||pages?.settings)&&<>
+              {navigation&&pages?.home&&<>
                 <dt><label htmlFor="plugin-pin">{t('pluginPin')}</label></dt>
                 <dd><Switch id="plugin-pin" checked={pinned} disabled={busy} label={t('pluginPin')} onChange={value=>void pin(value)}/></dd>
               </>}

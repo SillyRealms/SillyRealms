@@ -76,8 +76,9 @@ test('Web starts after a port failure, streams events, and returns to the same s
   assert.equal((await fetch(host+'/api/v1/worlds',{headers:{origin:frame}})).status,403);
   const {preinstalledPlugins}=JSON.parse(await readFile('apps/server/dist/bootstrap/index.json','utf8'));
   const plugins=(await api('/plugins')).items;
-  const expected=preinstalledPlugins.map(p=>[p.id,'github',p.version,p.repository,p.commit,false,null]).sort();
-  assert.deepEqual(plugins.map(p=>[p.id,p.source,p.version,p.github?.repository,p.github?.commit,p.enabled,p.error]),
+  const expected=preinstalledPlugins.map(p=>[p.id,'github',p.version,p.commit?{repository:p.repository,commit:p.commit}:
+    {repository:p.repository,releaseId:p.releaseId,assetId:p.assetId,sha256:p.sha256},false,null]).sort();
+  assert.deepEqual(plugins.map(p=>[p.id,p.source,p.version,p.github,p.enabled,p.error]),
     expected);
   const {sessionId}=await api('/world-sessions',{expectedRevision:1,worldId:'sr-world-driving-lesson',userCharacterId:'brother',openingId:'harbor'});
   const session='/sessions/'+sessionId;

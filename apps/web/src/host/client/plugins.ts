@@ -16,6 +16,11 @@ export function pluginName(plugin:Pick<InstalledPlugin,'id'|'name'|'manifest'|'t
 export type {PluginManifest,PluginSource,PluginTranslations} from '@sillyrealms/contracts/plugin';
 export const pluginPath=(id:string)=>'/plugins/'+id.split('/').map(segment).join('/');
 
+export type PluginCheckResult={total:number;checked:number;newer:number;failed:number;skipped:number;retryAt?:number};
+export function checkPluginUpdates(signal:AbortSignal){
+  return api<PluginCheckResult>('/plugins/updates/check',{method:'POST',body:json({}),signal});
+}
+
 export function uninstallPlugin(id:string,installationRevision:string,deleteData:boolean){
   return api(pluginPath(id)+'/uninstall',{method:'POST',body:json({installationRevision,deleteData})});
 }
@@ -38,7 +43,7 @@ export async function inspectGitHub<T>(id:string|undefined,url:string,signal:Abo
 }
 
 export type UpdateNotice={count:number;id?:string;reason:'snapshot'|'catalog'|'upgrade'|'pin'};
-export type NavigationItem={id:string;page:'home'|'settings';name:string;translations:PluginTranslations;icon?:string;installationRevision:string};
+export type NavigationItem={id:string;page:'home';name:string;translations:PluginTranslations;icon?:string;installationRevision:string};
 export type PluginNavigationData={pinnedPlugins:string[];items:NavigationItem[]};
 export const setPluginPin=(id:string,installationRevision:string,pinned:boolean)=>
   api(pluginPath(id)+'/pinned',{method:'PATCH',body:json({installationRevision,pinned})});

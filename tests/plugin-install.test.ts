@@ -1,11 +1,18 @@
 import {it,onTestFinished,expect,vi} from 'vitest';
-import {start} from './fixtures/server.js';
 import {type Running} from '@sillyrealms/server';
 import {join} from 'node:path';
 import {readdir,rename,writeFile} from 'node:fs/promises';
-import {launch,service,sse,stream} from './fixtures/server.js';
+import {launch,service,sse,start,stream} from './fixtures/server.js';
 import {manifest,pack,installZip} from './fixtures/plugins/index.js';
 import {archive,releases} from './fixtures/plugins/github.js';
+
+const check='/plugins/updates/check';
+const day=86_400_000;
+function clockAtInstall(){
+  const now=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(now);
+  onTestFinished(()=>{clock.mockRestore();});
+  return (elapsed:number)=>clock.mockReturnValue(now+elapsed);
+}
 
 it('rejects direct upload and unsafe destinations, claims a pinned Release once, then switches channels',async()=>{
   const {state,requests,downloads,url}=releases();
@@ -32,10 +39,15 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   await expect(call(inspect,'POST',{url})).rejects.toThrow('GITHUB_REDIRECT');
   expect(requests.some(r=>r.includes('untrusted.example'))).toBe(false);
   state.location='';
+  requests.length=downloads.length=0;
   const preview=await call(inspect,'POST',{url:url+'.git'});
-  expect(preview).toMatchObject({operation:'install',source:'github',repository:state.repo,commit:state.sha,notes:state.notes});
-  const pinned=state.sha,n=requests.length;
-  state.version='2.0.0';state.sha='2'.repeat(40);
+  const pinned={repository:state.repo,releaseId:String(state.releaseId),assetId:String(state.assetId),sha256:state.sha256};
+  expect(preview).toMatchObject({operation:'install',source:'github',...pinned,notes:state.notes});
+  expect(preview).not.toHaveProperty('commit');
+  expect(requests).toEqual(['https://api.github.com/repos/alice/demo','https://api.github.com/repos/alice/demo/releases/latest',
+    url+'/releases/download/v1.0.0/alice--demo-1.0.0.zip']);
+  const n=requests.length;
+  state.version='2.0.0';state.releaseId++;state.assetId++;
   const claim={installId:preview.installId};
   const results=await Promise.all([request(install,'POST',claim),request(install,'POST',claim)]);
   expect(results.map(r=>r.status).sort()).toEqual([201,409]);
@@ -44,7 +56,8 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   expect(downloads[0]).toBeGreaterThan(0);
   const path='/plugins/'+state.id;
   const get=async()=>(await call('/plugins')).items.find((v:{id:string})=>v.id===state.id);
-  expect(await get()).toMatchObject({version:'1.0.0',github:{commit:pinned}});
+  expect(await get()).toMatchObject({version:'1.0.0'});
+  expect((await get()).github).toEqual(pinned);
   expect((await get()).enabled).toBe(false);
   await call(path+'/enabled','PATCH',{enabled:true});
   const key={scope:'settings',scopeId:'',key:'theme'};
@@ -54,7 +67,7 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   expect(next.operation).toBe('upgrade');
   await call(install,'POST',{installId:next.installId});
   expect(await get()).toMatchObject({enabled:false,version:'2.0.0',source:'github'});
-  expect((await get()).upgrade).toBeUndefined();
+  expect((await get()).newRelease).toBeUndefined();
   state.repositoryId++;
   await expect(call(path+'/inspect','POST',{})).rejects.toThrow('PLUGIN_ORIGIN_CONFLICT');
   state.repositoryId--;
@@ -80,7 +93,7 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   expect(await get()).toMatchObject({enabled:false,source:'github',github:{repository:state.repo}});
   await call(path+'/enabled','PATCH',{enabled:true});
   expect(await call(path+'/data/get','POST',key)).toMatchObject({value:'night'});
-  expect((await get()).upgrade).toBeUndefined();
+  expect((await get()).newRelease).toBeUndefined();
 });
 
 it('expires, cancels and invalidates stale previews without changing the published package or a shared preset',async()=>{
@@ -107,13 +120,14 @@ it('expires, cancels and invalidates stale previews without changing the publish
   expect((await readdir(join(options.dataRoot,'plugins'))).filter(n=>n.startsWith('.install-'))).toEqual([]);
 });
 
-it('checks once on readiness and exposes only in-memory upgrades, including for disabled plugins',async()=>{
-  const {state,requests,url}=releases();
+it('records an online install, then checks disabled plugins only after 24h and restores the result across restarts',async()=>{
+  const {state,requests,url,downloads}=releases();
+  const advance=clockAtInstall();
   const options=await launch();
   let app:Running=await start(options);
   onTestFinished(()=>app.close());
   async function call(path:string,method='GET',data?:unknown){
-    const response=await app.fetch(new Request(options.webOrigin+'/api/v1'+path,{method,headers:{'Content-Type':'application/json'},
+    const response=await app.fetch(new Request(options.webOrigin+'/api/v1'+path,{method,headers:{'Content-Type':'application/json',Origin:options.webOrigin},
       ...data!==undefined&&{body:JSON.stringify(data)}}));
     const result=JSON.parse(await response.text());
     if(!result.success)throw Error(result.errorCode);
@@ -123,32 +137,96 @@ it('checks once on readiness and exposes only in-memory upgrades, including for 
   const target=async()=>(await call('/plugins')).items.find((row:{id:string})=>row.id===state.id);
   const {installId}=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId});
-  await call(path+'/enabled','PATCH',{enabled:false});
+  const installed=(await target()).github;
   await app.close();
-  requests.length=0;
-  state.version='1.10.0';state.sha='a'.repeat(40);state.notes='New features';state.annotated=false;
+  requests.length=downloads.length=0;
+  state.version='1.10.0';state.releaseId++;state.notes='Unverified notes';
+  for(const elapsed of [day-1,day]){
+    advance(elapsed);
+    app=await start(options);
+    app.ready();
+    expect((await target()).newRelease).toBeUndefined();
+    await app.close();
+    expect(requests).toEqual([]);
+  }
+
+  advance(day+1);
   app=await start(options);
-  expect(requests).toHaveLength(0);
+  expect(requests).toEqual([]);
   const notices=stream(await app.fetch(new Request(options.webOrigin+'/api/v1/plugins/updates')));
   expect(await notices.until('updates')).toEqual({count:0,reason:'snapshot'});
   app.ready();app.ready();
   expect(await notices.until('updates')).toEqual({id:state.id,count:1,reason:'upgrade'});
-  await notices.cancel();
-  const next={notes:state.notes,version:state.version};
-  await expect.poll(async()=>(await target()).upgrade).toEqual(next);
-  expect(requests).toHaveLength(4);
-  expect(requests.some(r=>r.includes('zipball')||r.includes('codeload.github.com'))).toBe(false);
+  const release={version:state.version,checkedAt:Date.now()};
+  expect((await target()).newRelease).toEqual(release);
+  expect(JSON.stringify(await target())).not.toContain(state.notes);
+  expect(requests).toEqual(['https://api.github.com/repos/'+state.repo+'/releases/latest']);
   await call(path+'/enabled','PATCH',{enabled:true});
-  expect((await target()).upgrade).toEqual(next);
+  expect((await target()).newRelease).toEqual(release);
+  await notices.cancel();
   await app.close();
+
+  advance(day+2);
   requests.length=0;
-  state.code=429;
   app=await start(options);
-  expect((await target()).upgrade).toBeUndefined();
   app.ready();
-  await expect.poll(()=>requests.length).toBe(2);
-  expect((await target()).github).toEqual({repository:state.repo,commit:'1'.repeat(40)});
-  expect((await target()).upgrade).toBeUndefined();
+  expect((await target()).newRelease).toEqual(release);
+  expect((await target()).github).toEqual(installed);
+  expect(requests).toEqual([]);
+  const notifications=stream(await app.fetch(new Request(options.webOrigin+'/api/v1/plugins/updates')));
+  expect(await notifications.until('updates')).toEqual({count:1,reason:'snapshot'});
+  state.version='1.11.0';state.releaseId++;
+  expect(await call(check,'POST',{})).toEqual({total:1,checked:1,newer:1,failed:0,skipped:0});
+  expect(await notifications.until('updates')).toEqual({id:state.id,count:1,reason:'upgrade'});
+  expect((await target()).newRelease).toEqual({version:state.version,checkedAt:Date.now()});
+  state.version='1.0.0';
+  expect(await call(check,'POST',{})).toEqual({total:1,checked:1,newer:0,failed:0,skipped:0});
+  expect(await notifications.until('updates')).toEqual({id:state.id,count:0,reason:'upgrade'});
+  expect((await target()).newRelease).toBeUndefined();
+  await notifications.cancel();
+  expect(requests).toHaveLength(2);
+  expect(downloads).toEqual([]);
+});
+
+it('does not renew checks on failure and does not use HTTP 404 as a current-version result',async()=>{
+  const {state,requests,url}=releases();
+  const advance=clockAtInstall();
+  const {call,options,server}=await service();
+  const {installId}=await call('/plugins/inspect','POST',{url});
+  await call('/plugins/install','POST',{installId});
+  state.version='2.0.0';
+  await call(check,'POST',{});
+  const success=(await call('/plugins')).items[0].newRelease;
+  expect(success).toEqual({version:state.version,checkedAt:Date.now()});
+  advance(day-1);
+  state.code=503;
+  expect(await call(check,'POST',{})).toMatchObject({total:1,checked:0,failed:1});
+  expect((await call('/plugins')).items[0].newRelease).toEqual(success);
+  await server.close();
+  advance(day+1);
+  state.version='3.0.0';state.code=200;
+  requests.length=0;
+  const next=await service(undefined,undefined,undefined,options);
+  await expect.poll(async()=>(await next.call('/plugins')).items[0].newRelease?.version).toBe(state.version);
+  expect(requests).toHaveLength(1);
+  state.code=404;
+  expect(await next.call(check,'POST',{})).toMatchObject({total:1,checked:0,failed:1});
+  expect((await next.call('/plugins')).items[0].newRelease).toBeUndefined();
+  await next.server.close();
+  state.code=200;
+  const last=await service(undefined,undefined,undefined,options);
+  await expect.poll(async()=>(await last.call('/plugins')).items[0].newRelease?.version).toBe(state.version);
+  expect(requests).toHaveLength(3);
+});
+
+it('only permits management to refresh installed GitHub plugins with an empty request',async()=>{
+  const {requests,url}=releases();
+  const {call,request}=await service();
+  expect(await call(check,'POST',{})).toEqual({total:0,checked:0,newer:0,failed:0,skipped:0});
+  await expect(call(check,'POST',{url})).rejects.toThrow('INVALID_REQUEST');
+  await expect(call(check+'?url='+encodeURIComponent(url),'POST',{})).rejects.toThrow('INVALID_REQUEST');
+  expect((await request(check,'POST',{}, {'X-SR-Binding':'invalid'})).status).toBe(403);
+  expect(requests).toEqual([]);
 });
 
 it('reports actual download progress and releases a cancelled inspection without publishing the package',async()=>{
@@ -175,54 +253,103 @@ it('reports actual download progress and releases a cancelled inspection without
   expect((await readdir(join(options.dataRoot,'plugins'))).filter(name=>name.startsWith('.install-'))).toEqual([]);
 });
 
-it('rechecks the repository and tag, reuses the verified manifest only for its commit and verifies the ZIP',async()=>{
-  const {state,requests,url}=releases();
-  const first=await service();
-  const {installId}=await first.call('/plugins/inspect','POST',{url});
-  await first.call('/plugins/install','POST',{installId});
-  await first.server.close();
-  state.annotated=false;state.sha='d'.repeat(40);state.version='1.1.0';
-  const {call}=await service(undefined,undefined,undefined,first.options);
+it('always rechecks identity and selects the current asset even if discovery saw another release',async()=>{
+  const {state,requests,url,downloads}=releases();
+  const {call}=await service();
+  const {installId}=await call('/plugins/inspect','POST',{url});
+  await call('/plugins/install','POST',{installId});
+  state.version='1.1.0';state.releaseId++;
   const path='/plugins/'+state.id;
-  await expect.poll(async()=>(await call('/plugins')).items.find((i:{id:string})=>i.id===state.id)?.upgrade).toMatchObject({version:state.version});
-  requests.length=0;
+  await call(check,'POST',{});
+  expect((await call('/plugins')).items[0].newRelease.version).toBe(state.version);
+
+  requests.length=downloads.length=0;
+  state.version='1.2.0';state.releaseId++;state.assetId++;
+  state.wrapper='package/';
+  state.location='https://release-assets.githubusercontent.com/assets/123?download=1';
   const next=await call(path+'/inspect','POST',{});
-  expect(next).toMatchObject({operation:'upgrade',commit:state.sha});
+  expect(next).toMatchObject({operation:'upgrade',manifest:{version:state.version},sha256:state.sha256,
+    releaseId:String(state.releaseId),assetId:String(state.assetId)});
   const base='https://api.github.com/repos/'+state.repo;
-  expect(requests).toEqual([base,base+'/releases/latest',base+'/git/ref/tags/v1.1.0',
-    'https://codeload.github.com/'+state.repo+'/legacy.zip/'+state.sha]);
+  expect(requests).toEqual([base,base+'/releases/latest',url+'/releases/download/v1.2.0/alice--demo-1.2.0.zip',state.location]);
   await call('/plugins/inspect/'+next.installId,'DELETE');
   state.repositoryId++;
   await expect(call(path+'/inspect','POST',{})).rejects.toThrow('PLUGIN_ORIGIN_CONFLICT');
+  expect(downloads).toHaveLength(1);
   state.repositoryId--;
-  state.archiveName='Changed';
-  await expect(call(path+'/inspect','POST',{})).rejects.toThrow('PLUGIN_RELEASE_CONFLICT');
-  state.archiveName='Memory';
-  state.sha='e'.repeat(40);
-  requests.length=0;
+  state.assetId++;
   const moved=await call(path+'/inspect','POST',{});
-  expect(moved.commit).toBe(state.sha);
-  expect(requests).toContain(base+'/contents/manifest.json?ref='+state.sha);
+  expect(moved.assetId).toBe(String(state.assetId));
+  const before=requests.length;
   await call('/plugins/install','POST',{installId:moved.installId});
-  expect(requests).toHaveLength(5);
+  expect(requests).toHaveLength(before);
+  expect((await call('/plugins')).items[0].github.assetId).toBe(moved.assetId);
+});
+
+it('rejects missing, ambiguous or invalid Release assets before download and never falls back to source',async()=>{
+  const {state,requests,url,downloads}=releases();
+  const {call}=await service();
+  const inspect=()=>call('/plugins/inspect','POST',{url});
+  for(const count of [0,2]){
+    state.assetCount=count;
+    await expect(inspect()).rejects.toThrow('GITHUB_INVALID_ASSET');
+  }
+  state.assetCount=1;
+  for(const asset of [{name:'demo.zip'},{state:'new'},{digest:undefined},{digest:'not-a-hash'},
+    {browser_download_url:'https://untrusted.example/package.zip'},{browser_download_url:url+'/releases/download/v1.0.1/alice--demo-1.0.0.zip'}]){
+    state.asset=asset;
+    await expect(inspect()).rejects.toThrow('GITHUB_INVALID_ASSET');
+  }
+  state.asset={size:64*1024*1024+1};
+  await expect(inspect()).rejects.toThrow('PLUGIN_SIZE_LIMIT');
+  expect(downloads).toEqual([]);
+  expect(new Set(requests)).toEqual(new Set(['https://api.github.com/repos/alice/demo','https://api.github.com/repos/alice/demo/releases/latest']));
+  expect((await call('/plugins')).items).toHaveLength(0);
+});
+
+it('rejects a mismatched digest or byte count before unpacking and keeps REST accessible after CDN errors',async()=>{
+  const {state,requests,url}=releases();
+  const {call,options}=await service();
+  const inspect=()=>call('/plugins/inspect','POST',{url});
+  for(const asset of [{digest:'sha256:'+'0'.repeat(64)},{size:1},{size:2048}]){
+    state.asset=asset;
+    await expect(inspect()).rejects.toThrow('PLUGIN_DIGEST_MISMATCH');
+  }
+  state.asset={};
+  state.downloadCode=403;
+  await expect(inspect()).rejects.toThrow('GITHUB_REQUEST_FAILED');
+  expect((await call('/plugins')).retryAt).toBeUndefined();
+  state.downloadCode=200;
+  state.code=403;
+  await expect(inspect()).rejects.toThrow('GITHUB_ACCESS_DENIED');
+  expect((await call('/plugins')).retryAt).toBeUndefined();
+  state.code=200;
+  const good=await inspect();
+  await call('/plugins/inspect/'+good.installId,'DELETE');
+  expect(requests.filter(href=>href.endsWith('/releases/latest'))).toHaveLength(6);
+  expect((await readdir(join(options.dataRoot,'plugins'))).filter(n=>n.startsWith('.install-'))).toEqual([]);
 });
 
 it('discards delayed update results after a local replacement',async()=>{
   const {state,url,requests}=releases();
-  const {options,call,server}=await service();
+  const {call}=await service();
   const {installId}=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId});
-  await server.close();
   let release!:()=>void;
   const gate=new Promise<void>(resolve=>release=resolve);
   requests.length=0;
   state.delay=()=>gate;
-  const second=await service(undefined,undefined,undefined,options);
-  await installZip(second.call,await pack({...manifest,id:state.id}));
-  release();
-  await expect.poll(()=>requests.at(-1)).toContain('/contents/manifest.json');
-  expect((await second.call('/plugins')).items[0]?.upgrade).toBeUndefined();
-  expect((await second.call('/plugins')).items.some((v:{source:string})=>v.source==='github')).toBe(false);
+  state.version='2.0.0';
+  const checking=call(check,'POST',{});
+  try{
+    await expect.poll(()=>requests.length).toBe(1);
+    await installZip(call,await pack({...manifest,id:state.id}));
+  }finally{release();}
+  expect(await checking).toMatchObject({checked:0,skipped:1});
+  expect((await call('/plugins')).items[0]?.newRelease).toBeUndefined();
+  expect((await call('/plugins')).items.some((v:{source:string})=>v.source==='github')).toBe(false);
+  expect(await call(check,'POST',{})).toMatchObject({total:0});
+  expect(requests).toHaveLength(1);
 });
 
 it('limits ambiguous and oversize archives and runs untrusted scripts only after confirmation',async()=>{
@@ -246,12 +373,14 @@ it('limits ambiguous and oversize archives and runs untrusted scripts only after
 
 it('cancels the online check on close and frees unclaimed packages',async()=>{
   const {state,url}=releases();
+  const advance=clockAtInstall();
   const {call,server,options}=await service();
   const preview=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId:preview.installId});
   const stale=await call('/plugins/inspect','POST',await pack());
   await server.close();
   expect((await readdir(join(options.dataRoot,'plugins'))).some(n=>n.startsWith('.install-'))).toBe(false);
+  advance(day+1);
   let cancelled=false,started=false;
   state.delay=signal=>new Promise((_,reject)=>{
     started=true;
@@ -264,29 +393,28 @@ it('cancels the online check on close and frees unclaimed packages',async()=>{
   expect(cancelled).toBe(true);
 });
 
-it('ignores incompatible releases for damaged installations and checks them without running or downloading code',async()=>{
-  const {state,url,requests}=releases();
+it('discovers releases for damaged installations without downloading them, then rejects incompatible archives',async()=>{
+  const {state,url,requests,downloads}=releases();
   const {call,options,server}=await service();
   const {installId}=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId});
   await server.close();
   const dir=join(options.dataRoot,'plugins',state.id,state.version);
   await writeFile(join(dir,'manifest.json'),'broken');
-  state.specVersion='0.2';state.version='1.1.0';state.sha='d'.repeat(40);
-  requests.length=0;
+  state.specVersion='0.2';state.version='1.1.0';state.releaseId++;
+  requests.length=downloads.length=0;
   const next=await service(undefined,undefined,undefined,options);
   const row=async()=>(await next.call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
-  await expect.poll(()=>requests.length).toBe(5);
-  expect((await row()).upgrade).toBeUndefined();
-  expect(await row()).toMatchObject({source:'github',error:'PLUGIN_LOAD_FAILED',instanceId:null});
-  expect(requests).toHaveLength(5);
+  expect(await next.call(check,'POST',{})).toMatchObject({checked:1,newer:1});
+  expect(await row()).toMatchObject({source:'github',error:'PLUGIN_LOAD_FAILED',instanceId:null,newRelease:{version:state.version}});
+  expect(requests).toHaveLength(1);
+  expect(downloads).toHaveLength(0);
   await expect(next.call('/plugins/'+state.id+'/inspect','POST',{})).rejects.toThrow('PLUGIN_SPEC_UNSUPPORTED');
-  expect(requests.some(r=>r.includes('zipball')||r.includes('codeload.github.com'))).toBe(false);
-  await next.server.close();
-  requests.length=0;
-  const offline=await service(undefined,undefined,undefined,options);
-  expect((await offline.call('/plugins')).items[0]?.upgrade).toBeUndefined();
-  await expect.poll(()=>requests.length).toBe(5);
+  expect(downloads).toHaveLength(1);
+  expect((await row()).newRelease).toBeUndefined();
+  state.specVersion='0.4';state.minHostVersion='99.0.0';
+  await expect(next.call('/plugins/'+state.id+'/inspect','POST',{})).rejects.toThrow('HOST_VERSION_UNSUPPORTED');
+  expect(await row()).toMatchObject({error:'PLUGIN_LOAD_FAILED',version:'1.0.0',instanceId:null});
 });
 
 it('restores the published files and keeps the private data when a staged directory disappears during reinstallation',async()=>{
@@ -309,36 +437,41 @@ it('restores the published files and keeps the private data when a staged direct
   expect(await next.call(target+'/data/get','POST',addr)).toMatchObject({value:42});
 });
 
-it('accepts a pending preview across a same-commit check but rejects an intervening enable change',async()=>{
+it('coalesces manual checks with startup and preserves previews until the installation changes',async()=>{
   const {state,url,requests}=releases();
+  const advance=clockAtInstall();
   const {call,server,options}=await service();
   const {installId}=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId});
   await server.close();
+  advance(day+1);
   requests.length=0;
   let release!:()=>void;
   const gate=new Promise<void>(resolve=>release=resolve);
   state.delay=()=>gate;
   const next=await service(undefined,undefined,undefined,options);
-  await expect.poll(()=>requests.length).toBe(2);
-  state.delay=undefined;
   const path='/plugins/'+state.id;
   const row=async()=>(await next.call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
-  await next.call(path+'/enabled','PATCH',{enabled:true});
-  const instance=(await row()).instanceId;
-  const pending=await next.call(path+'/inspect','POST',{});
-  expect(pending.operation).toBe('reinstall');
-  expect(requests).toHaveLength(8);
-  expect(requests.at(-1)).toBe('https://codeload.github.com/'+state.repo+'/legacy.zip/'+state.sha);
-  release();
-  await expect.poll(()=>requests.length).toBe(11);
-  expect((await row()).upgrade).toBeUndefined();
+  await expect.poll(()=>requests.length).toBe(1);
+  state.delay=undefined;
+  const manual=Promise.all([next.call(check,'POST',{}),next.call(check,'POST',{})]);
+  const prepare=async()=>{
+    await next.call(path+'/enabled','PATCH',{enabled:true});
+    const instance=(await row()).instanceId;
+    const pending=await next.call(path+'/inspect','POST',{});
+    expect(pending.operation).toBe('reinstall');
+    expect(requests).toHaveLength(4);
+    expect(requests.at(-1)).toBe(url+'/releases/download/v1.0.0/alice--demo-1.0.0.zip');
+    return {pending,instance};
+  };
+  const {pending,instance}=await prepare().finally(release);
+  expect(await manual).toEqual(Array(2).fill({total:1,checked:1,newer:0,failed:0,skipped:0}));
+  expect((await row()).newRelease).toBeUndefined();
   expect((await row()).instanceId).toBe(instance);
-  expect(requests).toHaveLength(11);
   const accepted=await next.call('/plugins/install','POST',{installId:pending.installId});
   expect(accepted.item.instanceId).not.toBe(instance);
-  expect((await row()).upgrade).toBeUndefined();
-  expect(requests).toHaveLength(11);
+  expect((await row()).newRelease).toBeUndefined();
+  expect(requests).toHaveLength(4);
   const stale=await next.call(path+'/inspect','POST',{});
   await next.call(path+'/enabled','PATCH',{enabled:false});
   await expect(next.call('/plugins/install','POST',{installId:stale.installId})).rejects.toThrow('PLUGIN_INSTALL_CONFLICT');
@@ -346,17 +479,17 @@ it('accepts a pending preview across a same-commit check but rejects an interven
 });
 
 it.each([
-  ['sillyrealms/plugin-vn','sillyrealms/vn','GITHUB_PLUGIN_ID_MISMATCH'],
-  ['alice/vn','sillyrealms/vn','GITHUB_PLUGIN_ID_MISMATCH'],
-  ['alice/vn','Alice/VN','GITHUB_PLUGIN_ID_MISMATCH'],
-  ['alice/night.mode','alice/night.mode','GITHUB_PLUGIN_ID_MISMATCH'],
-])('rejects %s claiming %s before requesting an archive',async(repo,id,code)=>{
-  const {state,url,requests}=releases(repo);
+  ['sillyrealms/plugin-vn','sillyrealms/vn','GITHUB_PLUGIN_ID_MISMATCH',1],
+  ['alice/vn','sillyrealms/vn','GITHUB_PLUGIN_ID_MISMATCH',1],
+  ['alice/vn','Alice/VN','INVALID_REQUEST',1],
+  ['alice/night.mode','alice/night.mode','GITHUB_PLUGIN_ID_MISMATCH',0],
+] as const)('rejects %s claiming %s without publishing the archive',async(repo,id,code,count)=>{
+  const {state,url,downloads}=releases(repo);
   state.id=id;
   const {call}=await service();
   const previous=await call('/plugins');
   await expect(call('/plugins/inspect','POST',{url})).rejects.toThrow(code);
-  expect(requests.some(r=>r.includes('/zipball/')||r.includes('codeload.github.com'))).toBe(false);
+  expect(downloads).toHaveLength(count);
   expect(await call('/plugins')).toEqual(previous);
 });
 
@@ -372,7 +505,7 @@ it('uses the canonical API name and treats independent releases under the platfo
   await server.close();
   const app=await service(undefined,undefined,undefined,options);
   const row=async()=>(await app.call('/plugins')).items.find((item:{id:string})=>item.id===state.id);
-  expect((await row()).upgrade).toBeUndefined();
+  expect((await row()).newRelease).toBeUndefined();
   expect(await row()).toMatchObject({source:'github',enabled:false,github:{repository:state.fullName}});
   state.fullName=state.repo;
   const next=await app.call(path+'/inspect','POST',{});
@@ -391,21 +524,21 @@ it.each([
   ['transferred',{fullName:'bob/demo'},'PLUGIN_ORIGIN_CONFLICT'],
   ['recreated',{repositoryId:9876},'PLUGIN_ORIGIN_CONFLICT'],
   ['misidentified',{id:'bob/demo'},'GITHUB_PLUGIN_ID_MISMATCH'],
-] as const)('blocks both startup checks and targeted updates for a %s repository or release',async(_,change,code)=>{
-  const {state,url,requests}=releases();
-  const {call,server,options}=await service();
+] as const)('rejects a %s repository or release during preflight even if a newer version is advertised',async(_,change,code)=>{
+  const {state,url,requests,downloads}=releases();
+  const {call}=await service();
   const {installId}=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId});
-  await server.close();
-  requests.length=0;
+  requests.length=downloads.length=0;
   const id=state.id,path='/plugins/'+id;
-  Object.assign(state,change,{version:'1.1.0',sha:'2'.repeat(40)});
-  const app=await service(undefined,undefined,undefined,options);
-  const row=async()=>(await app.call('/plugins')).items.find((item:{id:string})=>item.id===id);
-  await expect.poll(()=>requests.length).toBeGreaterThanOrEqual(2);
-  expect((await row()).upgrade).toBeUndefined();
-  await expect(app.call(path+'/inspect','POST',{})).rejects.toThrow(code);
+  Object.assign(state,change,{version:'1.1.0'});
+  const row=async()=>(await call('/plugins')).items.find((item:{id:string})=>item.id===id);
+  await call(check,'POST',{});
+  expect(requests).toEqual(['https://api.github.com/repos/'+id+'/releases/latest']);
+  if('fullName' in change)expect((await row()).newRelease).toBeUndefined();
+  else expect((await row()).newRelease.version).toBe(state.version);
+  await expect(call(path+'/inspect','POST',{})).rejects.toThrow(code);
   expect(await row()).toMatchObject({source:'github',enabled:false,version:'1.0.0',error:null,github:{repository:id}});
-  expect((await row()).upgrade).toBeUndefined();
-  expect(requests.some(r=>r.includes('/zipball/')||r.includes('codeload.github.com'))).toBe(false);
+  expect((await row()).newRelease).toBeUndefined();
+  expect(downloads).toHaveLength('id' in change?1:0);
 });

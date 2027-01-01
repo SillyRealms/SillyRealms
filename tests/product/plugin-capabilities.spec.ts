@@ -28,13 +28,15 @@ it.each([
   expect(await badges.allTextContents()).toEqual(tags);
   expect(await page.locator('dd [data-kind]:is([title],[tabindex],button,a)').count()).toBe(0);
   expect(await page.locator('dl:visible').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
-  expect(await page.getByRole('switch').count()).toBe(2);
+  expect(await page.getByRole('switch').count()).toBe(1);
+  expect(await page.locator('#plugin-pin').count()).toBe(0);
   await page.getByText('demo/test#story',{exact:true}).waitFor();
   if(process.env.SR_PRESET_SHOTS)await page.screenshot({path:process.env.SR_PRESET_SHOTS+'/capabilities-'+locale+'.png'});
   await page.locator('#plugin-enabled').click();
   await expect.poll(()=>page.locator('#plugin-enabled').isChecked()).toBe(false);
   expect(await badges.allTextContents()).toEqual(tags);
-  expect(await page.getByRole('switch').count()).toBe(2);
+  expect(await page.getByRole('switch').count()).toBe(1);
+  expect(await page.locator('#plugin-pin').count()).toBe(0);
   expect(requests.some(r=>r.path.endsWith('/capabilities'))).toBe(false);
   expect(requests.some(r=>r.path.includes('/pages/settings')||r.path.endsWith('/components')||r.path.endsWith('/extensions'))).toBe(false);
   expect(await page.locator('[data-plugin-list] a').filter({hasText:'sillyrealms/world'}).count()).toBe(0);
@@ -79,6 +81,7 @@ it('opens a settings-only plugin independently of its empty capability row',asyn
   await installZip(call,await pack(settings,'',{'components/Setting.tsx':'export default ()=> <button>配置示例</button>;'}));
   await page.goto(webOrigin+'/#/plugins/'+settings.id);
   await page.locator('#plugin-enabled').waitFor();
+  expect(await page.locator('#plugin-pin').count()).toBe(0);
   expect(await page.locator('dd [data-kind]').count()).toBe(0);
   await page.locator('dd').getByText('暂无',{exact:true}).waitFor();
   const settingsTab=page.getByRole('button',{name:'插件设置',exact:true});

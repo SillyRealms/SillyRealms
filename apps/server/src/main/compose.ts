@@ -1,3 +1,4 @@
+import {createGitHub} from '../infra/github/index.js';
 import {join,dirname} from 'node:path';
 import {createUpdates} from '../platform/app-update/index.js';
 import {updateRoutes} from '../api/routes/app-update.js';
@@ -52,6 +53,7 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
     const {db,standard,preinstalled,tasks}=workspace;
     life.own(db.close);
     await cleanAbandonedAssetBatches(root);
+    const github=createGitHub(root);
     const sessions=createSessions(db);
     const threads=createThreads(db);
     threads.host.recover();
@@ -82,7 +84,7 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
       },requireAvailable:presets.requireAvailable,
       requireText:models.requireText,bindText:models.bindText,defaultModel:()=>models.existingModelId(settings.get().defaultApiModelConfigId)},createPluginInstances);
     const host=createPluginRuntime(runtime,presets.install);
-    plugins=createPlugins(db,root,host,{changed:hub.pluginsChanged,preset:presets.impact,
+    plugins=createPlugins(db,root,host,{github,changed:hub.pluginsChanged,preset:presets.impact,
       preinstalled,onManual:id=>tasks.finish('plugins',id)});
     life.own(plugins.close);
     db.transaction(()=>{presets.ensure();settings.ensure({defaultAgentId:standard.id});});
@@ -131,7 +133,7 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
     const original=options.update;
     const update=original?.build.publicKey&&original.install&&original.build.platform!=='web'?
       await trackReplacement(root,original.build,original.install):original;
-    const updates=update&&createUpdates({host:update,signal:life.signal,schema:migrations.current,
+    const updates=update&&createUpdates({github,host:update,signal:life.signal,schema:migrations.current,
       path:join(dirname(root),update.build.platform==='android-arm64'?'sr-update.apk':'sr-update.bin'),busy:()=>writes>0||runtime.busy(),
       backup:()=>snapshot(root,db.backup)});
     if(updates){

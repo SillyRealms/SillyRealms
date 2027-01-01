@@ -45,6 +45,7 @@ export async function snapshot(root:string,backup:(path:string)=>Promise<number>
   const draft=await mkdtemp(join(directory,'.pending-'));
   try{
     await cp(root,draft,{recursive:true,filter:async src=>{
+      if(src===join(root,'.runtime','updates'))return false;
       if(dirname(src)===root&&/^(?:\.sr-v3\.pid|(?:application|trace)\.sqlite(?:-.*)?)$/.test(basename(src)))return false;
       if((await lstat(src)).isSymbolicLink())throw Error('UNSAFE_BACKUP_PATH');
       return true;

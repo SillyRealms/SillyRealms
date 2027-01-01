@@ -58,8 +58,9 @@ export function createPluginManifestSchema(validatePath?:(value:string)=>string)
     locales:z.partialRecord(z.enum(['zh-CN','en','ja']),path).optional(),
     ui:ui.optional(),pages:pages.optional(),pinned:z.boolean().optional(),runtime:runtime.optional(),
     agents:z.array(agent).nonempty().refine(rows=>unique(rows.map(a=>a.id))).optional(),
-  }).refine(value=>!value.pinned||!!value.pages,{path:['pinned'],message:'PLUGIN_PAGES_REQUIRED'})
-    .meta({if:{required:['pinned'],properties:{pinned:{const:true}}},then:{required:['pages']}});
+  }).refine(value=>!value.pinned||!!value.pages?.home,{path:['pinned'],message:'PLUGIN_HOME_REQUIRED'})
+    .meta({if:{required:['pinned'],properties:{pinned:{const:true}}},
+      then:{required:['pages'],properties:{pages:{required:['home']}}}});
 }
 
 export const pluginManifestSchema=createPluginManifestSchema();

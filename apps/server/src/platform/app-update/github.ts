@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {createHash,createPublicKey,verify} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import {z} from 'zod';
@@ -20,20 +21,13 @@ export type Selection={candidate?:UpdateCandidate;pkg?:Package;listed:boolean};
 export type Transport=typeof fetch;
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 function client(transport:Transport){
-  let resumeAt=0;
   return async function request(url:string,signal:AbortSignal,download=false){
-    if(Date.now()<resumeAt)throw Error('rate');
     for(let redirects=0;redirects<=3;redirects++){
-      const res=await transport(url,{signal,redirect:'manual',headers:{'User-Agent':'SillyRealms-Update',
+      const res=await (download?fetch:transport)(url,{signal,credentials:'omit',redirect:'manual',headers:{'User-Agent':'SillyRealms-Update',
         Accept:download?'application/octet-stream':'application/vnd.github+json'}});
       if(res.status===200&&res.body)return res;
       await res.body?.cancel();
-      if(res.status===429||res.status===403){
-        const seconds=Number(res.headers.get('retry-after'));
-        const reset=Number(res.headers.get('x-ratelimit-reset'))*1000;
-        resumeAt=Math.min(Date.now()+3600_000,Math.max(Date.now()+1000*(seconds>0?seconds:60),reset||0));
-        throw Error('rate');
-      }
+      if(res.status===403)throw Error('denied');
       if(res.status===404)throw Error('changed');
       if(!download||![301,302,303,307,308].includes(res.status))throw Error('network');
       const next=new URL(res.headers.get('location')??'',url);
@@ -64,7 +58,7 @@ function file(row:Release,name:string){
 function parse<T>(schema:z.ZodType<T>,raw:string){
   try{return schema.parse(JSON.parse(raw));}catch{throw Error('invalid');}
 }
-export function source(build:UpdateBuild,schema:number,transport:Transport=fetch){
+export function source(build:UpdateBuild,schema:number,transport:Transport){
   const request=client(transport);
   const android=build.platform==='android-arm64';
   function eligible(row:Release){
@@ -122,7 +116,7 @@ export function source(build:UpdateBuild,schema:number,transport:Transport=fetch
     const id=candidate.id.split('-')[0];
     const row=parse(release,await bytes(await request(releases+'/'+id,signal),1024**2));
     const result=await select(row,signal);
-    if(!result?.pkg||result.candidate?.id!==candidate.id)throw Error('changed');
+    if(!result?.pkg||!isDeepStrictEqual(result.candidate,candidate))throw Error('changed');
     return {id,row,pkg:result.pkg};
   }
   async function download(candidate:UpdateCandidate,path:string,signal:AbortSignal,progress:(total:number)=>void){

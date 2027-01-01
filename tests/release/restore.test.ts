@@ -5,7 +5,7 @@ import {readFile,cp,readdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {innBundle} from '../fixtures/shop.js';
 import {service} from '../fixtures/server.js';
-import {pack} from '../fixtures/plugins/index.js';
+import {manifest,pack} from '../fixtures/plugins/index.js';
 import {modelServer} from '../fixtures/model-server.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 
@@ -22,7 +22,7 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   const original=await call(thread);
   expect(original.items).toHaveLength(2);
   expect(model.requests).toHaveLength(1);
-  const {installId}=await call('/plugins/inspect','POST',await pack());
+  const {installId}=await call('/plugins/inspect','POST',await pack({...manifest,pages:{...manifest.pages,home:'components/Scene.tsx'}}));
   const {item:plugin}=await call('/plugins/install','POST',{installId});
   expect(plugin.enabled).toBe(false);
   await call('/plugins/'+plugin.id+'/pinned','PATCH',{installationRevision:plugin.installationRevision,pinned:true});

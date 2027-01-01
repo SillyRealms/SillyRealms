@@ -70,8 +70,8 @@ export function withdraw(root:string,id:string,version:string,commit:()=>void){
     await rm(tmp,{recursive:true,force:true});
   }};
 }
-type StageOptions={sha256?:string;wrapped?:boolean;onDownload?:(bytes:number)=>void;onVerify?:()=>void};
-async function extract(root:string,bytes:Uint8Array|Readable,signal:AbortSignal,{wrapped,sha256,onDownload,onVerify}:StageOptions){
+type StageOptions={sha256?:string;expectedSize?:number;onDownload?:(bytes:number)=>void;onVerify?:()=>void};
+async function extract(root:string,bytes:Uint8Array|Readable,signal:AbortSignal,{expectedSize,sha256,onDownload,onVerify}:StageOptions){
   const directory=join(root,'plugins');
   await mkdir(directory,{recursive:true});
   if(!(await lstat(directory)).isDirectory())throw Error('PLUGIN_PATH');
@@ -84,8 +84,9 @@ async function extract(root:string,bytes:Uint8Array|Readable,signal:AbortSignal,
     let size=0,nextReport=0;
     const limit=new Transform({transform(chunk:Buffer,_enc,next){
       size+=chunk.length;
-      hash?.update(chunk);
       if(size>maxArchive)return next(Error('PLUGIN_SIZE_LIMIT'));
+      if(expectedSize!==undefined&&size>expectedSize)return next(Error('PLUGIN_DIGEST_MISMATCH'));
+      hash?.update(chunk);
       if(onDownload&&Date.now()>=nextReport){
         nextReport=Date.now()+400;
         onDownload(size);
@@ -93,7 +94,7 @@ async function extract(root:string,bytes:Uint8Array|Readable,signal:AbortSignal,
       next(null,chunk);
     }});
     await pipeline(bytes instanceof Uint8Array?Readable.from([bytes]):bytes,limit,createWriteStream(source,{flags:'wx'}),{signal});
-    if(hash&&hash.digest('hex')!==sha256)throw Error('PLUGIN_DIGEST_MISMATCH');
+    if(expectedSize!==undefined&&size!==expectedSize||hash&&hash.digest('hex')!==sha256)throw Error('PLUGIN_DIGEST_MISMATCH');
     onVerify?.();
     await mkdir(stage);
     try{
@@ -104,7 +105,6 @@ async function extract(root:string,bytes:Uint8Array|Readable,signal:AbortSignal,
       throw Error('INVALID_PLUGIN_PACKAGE',{cause:error});
     }
     const bare=existsSync(join(stage,'manifest.json'));
-    if(bare&&wrapped)throw Error('INVALID_PLUGIN_PACKAGE');
     const contents=bare?stage:join(stage,(await readdir(stage))[0]!);
     return {tmp,stage:contents,cleanup,retainBackup:()=>{retain=true;}};
   }catch(error){await cleanup();throw error;}

@@ -6,9 +6,9 @@
 
 ## 应用更新
 
-启动选项 update 由可信宿主注入。配置公钥与安装能力的桌面和 Android 入口在 ready 后启动一次检查。Web 只返回本地版本。原生应用更新检查独立于插件的检查周期。未配置的嵌入服务不注册此模块。管理页 GET /api/v1/app-update 读取本地状态，wait=1 等待已在途检查。POST /api/v1/app-update/check 接受空 JSON 对象，合并并发检查。每个 POST 必须来自管理端 Origin，拒绝会话绑定。仅有验证公钥和安装器的原生入口注册 upgrade 与 cancel 两个子路径。前者接收 candidate、requestId 和可选的 open，后者仅接收进行中下载的 task。客户端无法注入地址和安装路径。
+启动选项 update 由可信宿主注入。配置公钥与安装能力的桌面和 Android 入口在 ready 后首次检查，此后只在距本次构建上次成功检查超过 24 小时的启动时自动检查。Web 只返回本地版本。原生应用和每个插件独立保存成功时间，同一工作区共享 GitHub REST 限流。`checkedAt` 与 `retryAt` 分别是可选的上次成功时间和最早可重试时间，使用 Unix 毫秒。未配置的嵌入服务不注册此模块。管理页 GET /api/v1/app-update 读取本地状态，wait=1 等待已在途检查。POST /api/v1/app-update/check 接受空 JSON 对象，合并并发检查。每个 POST 必须来自管理端 Origin，拒绝会话绑定。仅有验证公钥和安装器的原生入口注册 upgrade 与 cancel 两个子路径。前者接收 candidate、requestId 和可选的 open，后者仅接收进行中下载的 task。客户端无法注入地址和安装路径。
 
-状态从 checking 进入 empty、current、available 或 failed。用户确认后进入 downloading、preparing、installing。桌面手动安装下载后停在 downloaded。再次提交同一候选、新 requestId 和 open=true 后重新核验版本、备份并交给系统打开。打开成功解除写入限制，只有新进程报告的版本才能确认升级。取消下载回到 available。交接失败恢复原服务的写入。进程重启后由宿主报告实际安装版本，重新选择候选。安装权限与插件及世界发布接口独立。
+状态从 checking 进入 empty、current、available 或 failed。用户确认后进入 downloading、preparing、installing。桌面手动安装下载后停在 downloaded。再次提交同一候选、新 requestId 和 open=true 后重新核验版本、备份并交给系统打开。打开成功解除写入限制，只有新进程报告的版本才能确认升级。取消下载回到 available。交接失败恢复原服务的写入。进程重启后由宿主报告实际安装版本。相同构建可恢复上次展示结果，不恢复下载任务和安装权。下载或打开前复核发行身份和签名，继续由原生宿主独立验签。安装权限与插件及世界发布接口独立。
 
 ## 启动与访问
 
@@ -58,10 +58,11 @@
 | POST plugins/{完整 ID}/inspect | GitHub 传空 JSON 对象，本地上传 ZIP。只允许已装 ID 和原来源。GitHub 还需匹配已绑定的数字仓库 ID。[仓库身份](plugins.md#公开仓库与版本)冲突返回 `PLUGIN_ORIGIN_CONFLICT`，清单与仓库全名不符返回 `GITHUB_PLUGIN_ID_MISMATCH` |
 | POST plugins/install、DELETE plugins/inspect/:installId | 发布只接收 `{installId}`，拒绝直接提交 ZIP。取消释放未领取凭证。凭证仅限本次服务，10 分钟内有效 |
 | GitHub 预检进度 | 上述两个预检入口传 JSON 并指定 `Accept: text/event-stream` 时，`progress` 事件中的 `phase` 依次为 `checking`、`downloading`、`verifying`。下载中可带累计接收的 `bytes`。以 `result` 返回预检结果，或以 `error` 返回错误。取消流会中止在途请求。默认 JSON 响应及本地 ZIP 流程保持不变 |
-| GET plugins/updates | 全局管理 SSE，事件 `updates` 含 count、可选 id 和 reason。首帧 snapshot，变更分 catalog、pin、upgrade。只读本地状态 |
-| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /pages、GET /pages/{home 或 settings}、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表返回 `installationRevision` 和 `instanceId`，分别标识本进程的安装与当前加载实例。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
-| GET plugins/navigation、GET plugins/{完整 ID}/icon | 有序 pinnedPlugins 与活动项 items。图标仅允许读取与 revision 匹配的当前声明文件 |
-| PATCH plugins/{完整 ID}/pinned | 提交 installationRevision 和布尔 pinned。无页面禁止新增固定。固定变更仅通知管理端 |
+| POST plugins/updates/check | 仅管理端，空对象，无查询参数。手动检查已装 GitHub 插件，跳过时间缓存并复用在途检查。`total` 为目标数，`checked` 为成功数，`newer` 为其中发现新版数，`failed` 为检查失败数，`skipped` 为限流、取消等跳过数。可返回 `retryAt` |
+| GET plugins/updates | 全局管理 SSE，事件 `updates` 含 count、可选 id 和 reason。首帧 snapshot，变更分 catalog、pin、upgrade。count 为有新版提示的数量，同一项提示版本变化也发送 upgrade。只读本地状态 |
+| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /pages、GET /pages/{home 或 settings}、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表包含 `items` 和可选 `retryAt`。GitHub 项的 `github` 展示仓库名和 `releaseId`、`assetId`、`sha256`，旧快照展示真实 `commit`。可选 `newRelease: {version, checkedAt}` 仅表示发现新版。管理列表返回 `installationRevision` 和 `instanceId`，分别标识本进程的安装与当前加载实例。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
+| GET plugins/navigation、GET plugins/{完整 ID}/icon | pinnedPlugins 按顺序保留固定偏好，items 仅包含已启用、加载成功且声明主页的固定插件，page 始终为 home。图标仅允许读取与 revision 匹配的当前声明文件 |
+| PATCH plugins/{完整 ID}/pinned | 提交 installationRevision 和布尔 pinned。设为 true 需要 pages.home，否则返回 PLUGIN_PAGE_MISSING。允许取消已有固定。固定变更仅通知管理端 |
 | POST sessions/:id/assets/get、sessions/:id/assets/read | 校验会话访问权和组件绑定。查询返回来源、文件页或单个文件，读取返回二进制响应，整读上限 100,000,000 字节 |
 | GET / HEAD assets/resolved/:ticket | 单文件只读凭证，复核会话、调用者、目标实例和打开的文件身份，支持 Range 和 ETag。文件覆盖、来源换版或重启后重新查询 |
 | POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。上传只接受绑定所有者，返回文件描述和 created。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |

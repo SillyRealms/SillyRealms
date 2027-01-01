@@ -73,19 +73,37 @@ it('only writes package enablement and clears the entire origin on local replace
   expect(statements.some(sql=>sql.includes('disabled_capabilities'))).toBe(false);
 });
 
+it('replaces a commit snapshot with the verified Release identity and rejects mixed or incomplete origins',async()=>{
+  const dir=await createScratch(),db=openDatabase(dir);
+  onTestFinished(async()=>{db.close();await dir.dispose();});
+  db.exec(schema);
+  const records=installed(db),id='example/memory';
+  const repo={repositoryId:'123',repository:'Example/Memory'};
+  const snapshot={...repo,commit:'1'.repeat(40)};
+  const asset={...repo,releaseId:'41',assetId:'78',sha256:'a'.repeat(64)};
+  records.put(id,'1.2.0','github',true,snapshot);
+  const received={...asset,checkedAt:123,notes:'Release notes'};
+  records.put(id,'1.3.0','github',true,received);
+  expect(installed(db).list()[0]?.install.github).toEqual(asset);
+  for(const invalid of [{...snapshot,...asset},{...asset,assetId:'0'},{...asset,sha256:''}]){
+    expect(()=>records.put(id,'1.4.0','github',true,invalid)).toThrow('PLUGIN_ORIGIN_CONFLICT');
+  }
+  expect(JSON.parse(String(db.prepare('SELECT metadata FROM plugins WHERE id=?').get(id)?.metadata))).toEqual(asset);
+});
+
 it('restores the plugin and its files before unregistering if clearing private data fails',async()=>{
   const dir=await createScratch(),db=openDatabase(dir);
   db.exec(schema);
   const id='demo/rollback',version='1.2.3',addr={scope:'settings',scopeId:'',key:'keep'};
   const file=join(dir.root,'plugins',id,version);
-  const source=JSON.stringify({id,name:'Demo',version,specVersion:pluginSpec,pages:{settings:'components/Settings.tsx'}});
+  const source=JSON.stringify({id,name:'Demo',version,specVersion:pluginSpec,pages:{home:'components/Home.tsx'}});
   let changes=0;
   const app=createPlugins(db,dir.root,{inUse:()=>false,inspect:async()=>{},prepareAttachment:()=>undefined,installPreset:()=>{}},
     {changed:()=>{changes++;}});
   onTestFinished(async()=>{await app.close();db.close();await dir.dispose();});
   await mkdir(join(file,'components'),{recursive:true});
   await writeFile(join(file,'manifest.json'),source);
-  await writeFile(join(file,'components','Settings.tsx'),'export default ()=>null;');
+  await writeFile(join(file,'components','Home.tsx'),'export default ()=>null;');
   installed(db).put(id,version,'local',true);
   await app.start();
   const current=app.list()[0]!;

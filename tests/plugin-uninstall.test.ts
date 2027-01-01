@@ -36,6 +36,9 @@ it('uninstalls without sweeping sessions, retains sparse preferences on read and
   await expect(call(path+'/retry','POST',{},headers)).rejects.toThrow('SESSION_FORBIDDEN');
   await expect(call('/plugins/inspect','POST',zip,headers)).rejects.toThrow('SESSION_FORBIDDEN');
   await expect(call('/plugins/install','POST',{installId:randomUUID()},headers)).rejects.toThrow('SESSION_FORBIDDEN');
+  const settings=await call(path+'/pages/settings');
+  for(const binding of [headers,{'X-SR-Binding':settings.binding.token}])
+    await expect(call('/plugins/updates/check','POST',{},binding)).rejects.toThrow('SESSION_FORBIDDEN');
   const installed=await get(call);
   expect(installed).not.toHaveProperty('capabilities');
   const change={installationRevision,kind:'variables',enabled:false};
@@ -141,9 +144,10 @@ it('removes GitHub update eligibility and warns before a local package can read 
   await call('/plugins/'+state.id+'/enabled','PATCH',{enabled:true});
   await call('/plugins/'+state.id+'/data/set','POST',{...key,value:123});
   await server.close();
-  state.sha='b'.repeat(40);state.version='1.2.0';
+  state.version='1.2.0';state.releaseId++;
   const next=await service(undefined,undefined,undefined,options);
-  await expect.poll(async()=>(await get(next.call,state.id)).upgrade?.version).toBe(state.version);
+  expect(await next.call('/plugins/updates/check','POST',{})).toMatchObject({total:1,checked:1,newer:1});
+  expect((await get(next.call,state.id)).newRelease.version).toBe(state.version);
   const streamReader=stream(await next.request('/plugins/updates'));
   expect(await streamReader.until('updates')).toMatchObject({count:1});
   await remove(next.call,(await get(next.call,state.id)).installationRevision,false,state.id);
@@ -152,6 +156,7 @@ it('removes GitHub update eligibility and warns before a local package can read 
   await next.server.close();
   requests.length=0;
   const last=await service(undefined,undefined,undefined,options);
+  expect(await last.call('/plugins/updates/check','POST',{})).toMatchObject({total:0});
   const local=await last.call('/plugins/inspect','POST',await pack({...manifest,id:state.id}));
   expect(local).toMatchObject({operation:'install',previous:null,retainedData:true,source:'local'});
   await last.call('/plugins/install','POST',{installId:local.installId});
@@ -172,13 +177,15 @@ it('cancels an in-flight check without allowing stale data or notifications to r
     signal.addEventListener('abort',()=>{aborted=true;reject(signal.reason);},{once:true});
   });
   const next=await service(undefined,undefined,undefined,options);
+  const checking=next.call('/plugins/updates/check','POST',{});
   await expect.poll(()=>started).toBe(true);
   const updates=stream(await next.request('/plugins/updates'));
   expect(await updates.until('updates')).toEqual({count:0,reason:'snapshot'});
   await remove(next.call,(await get(next.call,state.id)).installationRevision,false,state.id);
   expect(aborted).toBe(true);
+  expect(await checking).toEqual({total:1,checked:0,newer:0,failed:0,skipped:1});
   await installZip(next.call,await pack({...manifest,id:state.id}));
-  expect((await get(next.call,state.id)).upgrade).toBeUndefined();
+  expect((await get(next.call,state.id)).newRelease).toBeUndefined();
   expect(await get(next.call,state.id)).toMatchObject({source:'local',enabled:true});
   await updates.cancel();
 });

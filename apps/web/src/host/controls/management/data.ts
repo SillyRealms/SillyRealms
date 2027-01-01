@@ -2,6 +2,19 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {api, ApiError} from '../../client/request.js';
 import {useTranslation} from 'react-i18next';
 import {errorMessage} from '../../../ui/i18n/errors.js';
+import {formatDate} from '../../../ui/i18n/format.js';
+
+// Only re-enable the control at the deadline. No request is made by this timer.
+export function useRetryTime(retryAt:number|undefined){
+  const [tick,refresh]=useState(0);
+  const waiting=retryAt!==undefined&&retryAt>Date.now();
+  useEffect(()=>{
+    if(!waiting)return;
+    const timer=window.setTimeout(()=>refresh(n=>n+1),Math.min(retryAt-Date.now()+1,2_147_483_647));
+    return ()=>window.clearTimeout(timer);
+  },[waiting,retryAt,tick]);
+  return waiting?formatDate(retryAt,{dateStyle:'short',timeStyle:'medium'}):undefined;
+}
 
 export type Page<T> = {items:T[]; hasMore:boolean; nextCursor:string|null};
 export function withCursor(path:string, cursor:string) {

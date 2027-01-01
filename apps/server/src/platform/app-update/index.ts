@@ -1,6 +1,9 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {rm} from 'node:fs/promises';
 import type {InstallRequest,UpdateBuild,UpdateView} from '@sillyrealms/contracts/app-update';
+import {z} from 'zod';
+import {fresh,type GitHub} from '../../infra/github/index.js';
+import {compareVersions,updateTarget,updateVersion} from '@sillyrealms/contracts/app-update';
 import {source} from './github.js';
 
 export type UpdateHost={
@@ -9,26 +12,59 @@ export type UpdateHost={
   install?:(request:InstallRequest)=>Promise<void>;
 };
 type Options={
-  signal:AbortSignal;host:UpdateHost;schema:number;path:string;
+  github:GitHub;signal:AbortSignal;host:UpdateHost;schema:number;path:string;
   busy:()=>boolean;backup:()=>Promise<void>;
 };
 function reason(error:unknown):NonNullable<UpdateView['error']>{
   if((error as NodeJS.ErrnoException)?.code==='ENOSPC')return 'space';
-  if(error instanceof Error)for(const code of ['busy','rate','changed','invalid','backup','install'] as const)
+  if(error instanceof Error&&error.message==='GITHUB_RATE_LIMIT')return 'rate';
+  if(error instanceof Error)for(const code of ['busy','denied','changed','invalid','backup','install'] as const)
     if(error.message===code)return code;
   return 'network';
 }
 
-export function createUpdates(options:Options,remote=source(options.host.build,options.schema)){
+const cached=z.strictObject({
+  format:z.literal(1),build:z.string(),checkedAt:z.int().nonnegative(),listed:z.boolean(),
+  candidate:z.strictObject({id:z.string().regex(/^[1-9]\d*-[a-f0-9]{64}$/),version:z.string().regex(updateVersion),
+    notes:z.string().max(32000),published:z.string().max(128),size:z.int().positive().max(1024**3),manual:z.boolean()}).optional(),
+});
+
+export function createUpdates(options:Options,remote=source(options.host.build,options.schema,options.github.request)){
   const {signal,host,path}=options;
   const {version,platform,publicKey}=host.build;
   const base={version,platform,installable:platform!=='web'&&!!publicKey&&!!host.install};
+  const {github}=options,cache=github.files.app;
+  const build=createHash('sha256').update(JSON.stringify([version,platform,host.build.versionCode,
+    !!host.build.manual,publicKey,options.schema])).digest('hex');
+  const previousCheck=base.installable?cached.safeParse(cache.read()).data:undefined;
+  let checkedAt:number|undefined;
   let state:UpdateView={...base,phase:'idle'};
+  if(previousCheck&&previousCheck.build===build&&previousCheck.checkedAt<=Date.now()){
+    const {candidate,listed}=previousCheck;
+    if(!candidate||listed&&compareVersions(candidate.version,version)>0&&
+      candidate.manual===updateTarget(host.build,candidate.version).manual){
+      state=candidate?{...base,phase:'available',candidate}:{...base,phase:listed?'current':'empty'};
+      checkedAt=previousCheck.checkedAt;
+    }
+  }
+  function view():UpdateView{
+    const retryAt=base.installable&&github.retryAt();
+    return {...state,...checkedAt!==undefined&&{checkedAt},...retryAt&&{retryAt}};
+  }
+  function invalidate(code:string){
+    if(code!=='changed'&&code!=='invalid')return;
+    checkedAt=undefined;
+    cache.remove();
+  }
   let checking:Promise<UpdateView>|undefined;
   let transfer:{controller:AbortController;done:Promise<void>}|undefined;
   let ready=false;
   let lastRequest:string|undefined;
   let interrupted=host.interrupted;
+  if(interrupted&&checkedAt!==undefined&&fresh(checkedAt)){
+    state.error='install';
+    interrupted=false;
+  }
   function check(){
     if(!base.installable)return Promise.resolve(state);
     if(checking)return checking;
@@ -38,12 +74,15 @@ export function createUpdates(options:Options,remote=source(options.host.build,o
     state={...base,phase:'checking',...previous&&{candidate:previous}};
     checking=remote.check(AbortSignal.any([signal,AbortSignal.timeout(8000)])).then(({candidate,listed})=>{
       state=candidate?{...base,phase:downloaded&&candidate.id===previous?.id?'downloaded':'available',candidate}:{...base,phase:listed?'current':'empty'};
+      checkedAt=Date.now();
+      cache.write({format:1,build,checkedAt,listed,candidate});
       if(interrupted){state={...state,error:'install'};interrupted=false;}
-      return state;
+      return view();
     }).catch(error=>{
       const code=reason(error);
+      invalidate(code);
       state={...base,phase:'failed',error:code,...previous&&code!=='changed'&&code!=='invalid'&&{candidate:previous}};
-      return state;
+      return view();
     }).finally(()=>{checking=undefined;});
     return checking;
   }
@@ -71,6 +110,7 @@ export function createUpdates(options:Options,remote=source(options.host.build,o
     }catch(error){
       await rm(path,{force:true}).catch(()=>{});
       const code=reason(error);
+      invalidate(code);
       state=controller.signal.aborted?{...base,phase:'available',candidate}:
         {...base,phase:'failed',error:code,...code!=='changed'&&code!=='invalid'&&{candidate}};
     }finally{transfer=undefined;}
@@ -78,8 +118,12 @@ export function createUpdates(options:Options,remote=source(options.host.build,o
   return {
     installable:base.installable,
     locked:()=>state.phase==='preparing'||state.phase==='installing',
-    ready(){if(!ready){ready=true;void check();}},
-    read:async(wait=false)=>wait&&checking?checking:state,
+    ready(){
+      if(ready)return;
+      ready=true;
+      if(checkedAt===undefined||!fresh(checkedAt))void check();
+    },
+    read:async(wait=false)=>wait&&checking?checking:view(),
     check,
     upgrade(id:string,requestId:string,opening=false){
       if(!base.installable||state.candidate?.id!==id)throw Error('UPDATE_CONFLICT');

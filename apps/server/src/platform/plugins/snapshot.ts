@@ -1,11 +1,8 @@
-import {createHash} from 'node:crypto';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {isDeepStrictEqual} from 'node:util';
-import {download,latest} from './github.js';
+import {download,installationSource} from './github.js';
 import {inspectScript} from './signature.js';
-import {maxArchive} from './archive.js';
 import {preinstalledPlugin,stagePreinstall} from './preinstall.js';
 export {preinstalledPlugin} from './preinstall.js';
 
@@ -34,19 +31,18 @@ export const verifyActionSuggestions=(item:Snapshot,input:Uint8Array)=>verify(it
 
 export async function fetchSnapshot(repository:string){
   const signal=AbortSignal.timeout(120_000);
-  const {github,manifest}=await latest(repository,signal);
-  if(!manifest)throw Error('PLUGIN_INCOMPATIBLE');
+  const release=await installationSource(repository,signal);
+  const {github,id,version}=release;
   const chunks:Buffer[]=[];
   let size=0;
-  for await(const chunk of await download(github,signal)){
+  for await(const chunk of await download(release,signal)){
     size+=chunk.length;
-    if(size>maxArchive)throw Error('PLUGIN_SIZE_LIMIT');
+    if(size>release.size)throw Error('PLUGIN_DIGEST_MISMATCH');
     chunks.push(chunk);
   }
+  if(size!==release.size)throw Error('PLUGIN_DIGEST_MISMATCH');
   const bytes=Buffer.concat(chunks);
-  const {id,version}=manifest;
-  const item=preinstalledPlugin.parse({...github,id,version,file:id.replace('/','--')+'.zip',
-    sha256:createHash('sha256').update(bytes).digest('hex')});
-  if(!isDeepStrictEqual(manifest,await verifySnapshot(item,bytes)))throw Error('PLUGIN_RELEASE_CONFLICT');
+  const item=preinstalledPlugin.parse({...github,id,version,file:id.replace('/','--')+'.zip'});
+  await verifySnapshot(item,bytes);
   return {item,bytes};
 }

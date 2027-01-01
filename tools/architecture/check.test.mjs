@@ -532,3 +532,23 @@ test('shell and plugin management consume the public plugin page module only',t=
   rejects(run(),shell,'boundary',internal);
   rejects(run(),other,'boundary',entry);
 });
+
+test('only the composition root and update owners access the GitHub entry, with no business imports from infra',t=>{
+  const src='apps/server/src/';
+  const infra=src+'infra/github/',plugins=src+'platform/plugins/github.ts';
+  const {root,write}=fixture(t,{
+    [infra+'index.ts']:"import './cache.js'",[infra+'cache.ts']:'',
+    [src+'main/compose.ts']:"import '../infra/github/index.js'",
+    [plugins]:"import '../../infra/github/index.js'",
+    [src+'platform/app-update/index.ts']:"import '../../infra/github/index.js'",
+  });
+  assert.deepEqual(check(root,modules),[]);
+  for(const [from,path,target] of [
+    [src+'api/routes/plugins.ts','../../infra/github/index.js',infra+'index.ts'],
+    [plugins,'../../infra/github/cache.js',infra+'cache.ts'],
+    [infra+'index.ts','../../platform/plugins/github.js',plugins],
+  ]){
+    write(from,"\nimport '"+path+"'");
+    rejects(check(root,modules),from,'boundary',target);
+  }
+});
