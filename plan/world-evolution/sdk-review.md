@@ -22,7 +22,7 @@
 
 ### 自动更新与命令
 
-- [舞台插槽](../../docs/authoring.md)支持在 `floating` 挂载单个逻辑组件。组件用 `useSRCommand` 注册唯一命令，用本地 React 状态呈现[结果通知](design.md#51-执行结果通知)，空闲时返回 `null`。[现有 UI 服务](../../packages/sr-sdk/src/ui.ts)未提供通用通知方法。无需声明输入框按钮或扩展平台 SDK。
+- [舞台插槽](../../docs/authoring.md)支持在 `floating` 挂载单个逻辑组件。组件用 `useSRCommand` 注册唯一命令，在任务开始时通过 `useSRUI().reveal` 唤醒同来源的 `story.after` 面板。v0.0.2 两个入口用 `useSRUIState` 共享进度和激活状态，隐藏时保留[结果通知](design.md#51-执行结果通知)。[现有 UI 服务](../../packages/sr-sdk/src/ui.ts)未提供通用通知方法。无需声明输入框按钮或扩展平台 SDK。
 - [平台事件](../../packages/contracts/src/session-events.ts)中的 `agent.finished` 由[执行生命周期](../../apps/server/src/platform/session-runtime/execution.ts)发布。使用 `events.subscribe(['agent.finished'], listener)` 限定平台来源。仅处理当前存档、`mode === 'run'`、`status === 'completed'`、`threadId === 'main'` 的通知。此时数据包含 `executionId`、`runId` 和 `agentId`，不含叙事正文。此前已经发布 `run.settled`，无需重复订阅。临时更新自身也有执行终态，由模式过滤。
 - [前端 SDK](../../packages/sr-sdk/src/types.ts)通过事件定位自动更新目标 T。手动入口通过 `useSRCommand` 获取 `rawArgs` 和 `signal`，用 `runs.query({threadId:'main',limit:1},{signal})` 读取当前尾轮。无世界时用 `useSRWorld({optional:true})` 安全跳过。两条路径都只处理已成功完成的主线叙事尾轮。
 - 调用 `state.previousRunSnapshot({threadId:'main',runId:T.id})` 取得 P，直接用 `previous.values` 生成[合并字段定义与实际值的指令](design.md#31-更新指令与内嵌示例)。[线程查询](../../apps/server/src/platform/threads/index.ts)先验证目标轮可见，再严格排除 T。快照读取与 `state.update` 不接收 `signal`，插件在异步读取完成后、写入前检查取消。

@@ -31,7 +31,7 @@
   },
   "preinstall/plugins/sillyrealms--state-memory.zip": {
     "status": "pending",
-    "evidence": "SillyRealms/state-memory 0.0.1，提交 97e87fe3fe513ed402bbe18868b721156e55d715。正式 Release 归档保留插件的 Apache-2.0 LICENSE，已逐文件核对构建内容。社区版随包再发行审核待确认。",
-    "sha256": "f964df01a658ac9eba1da3be0f55c8cbd441fbe3ecd6b236c066869c5cb6cb7d"
+    "evidence": "SillyRealms/state-memory 0.0.2，提交 278eb4135aad97be0704b74655a19117846da039。正式 Release 归档保留插件的 Apache-2.0 LICENSE，已逐文件核对构建内容。社区版随包再发行审核待确认。",
+    "sha256": "a72ca6dcdbd39ee6dc0e55dad28a55483ccf0b055203c436d7ca39dd41bfa713"
   }
 }

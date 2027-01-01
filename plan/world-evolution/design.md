@@ -6,7 +6,7 @@
 
 **首版交付**　[状态与记忆 v0.0.1](https://github.com/SillyRealms/state-memory/releases/tag/v0.0.1) 已由 [SillyRealms/state-memory](https://github.com/SillyRealms/state-memory) 独立发布，主仓从 GitHub 获取原始归档用于新工作区预装，默认关闭。首版对开局和漏轮采用[第 4.3 节](#43-开局与快照缺失)所述处理。
 
-本文描述独立插件 `sillyrealms/state-memory`。首版只处理当前存档 `main` 线程的 `data.state.run`。**玩家交互仅保留一条命令 `/update-world-state` 和执行结果通知**。不提供更新按钮、状态面板、Home 或 Settings，不涉及 `global`、`session`、增强条目、人物识别或记忆召回。
+本文描述独立插件 `sillyrealms/state-memory`。首版只处理当前存档 `main` 线程的 `data.state.run`。[v0.0.2](https://github.com/SillyRealms/state-memory/releases/tag/v0.0.2) 在叙事附属区展示世界状态，保留唯一命令 `/update-world-state`。不提供更新按钮、Home 或 Settings，不涉及 `global`、`session`、增强条目、人物识别或记忆召回。
 
 ## 1. 范围与依据
 
@@ -431,7 +431,12 @@ Instruction: Recalculate the entire latest turn from the pre-turn state, incorpo
 
 ### 5.1 执行结果通知
 
-自动更新和手动重算共用会话内的短暂通知。每次实际执行只显示一次最终结果，不在收到 `agent.finished` 或模型返回时提前报成功。通知自动消失，不抢输入焦点，不写入对话历史。
+v0.0.2 通过 [叙事附属区](../../docs/runtime/stage.md#叙事附属区)展示进度和结果。自动更新取得执行权后、手动重算受理时各调用一次 `useSRUI().reveal('world-state')`。插件只在开始时唤醒标签。收起或切换至「行动建议」后任务继续，完成时不会重新打开。
+
+- 面板激活时就地反馈，隐藏或停用时通过短暂通知反馈。只有保存确认后才报告更新成功。取消、删轮、开始下一轮都清除旧任务状态。
+- 通过 `useSRUIState()` 共享任务和标签是否激活。快照来自 State API。面板可见时读取最近保存值，响应 `state.changed`。仅当快照属于 T 时与 P 比较。开局直接显示已保存值，缺失本轮快照时标明较早状态的来源。
+- 按世界卡定义顺序预览前两个变化的根字段，提供全部字段入口。标量显示旧值和新值，数组和对象按整个根字段计一次，展开可查看说明和最新完整值。卡片内滚动，最大高度取 220px 和视口高度 35% 的较小值。对照由快照生成，无需存储变化记录。
+- 关闭「世界状态」面板仍可触发更新。停用「世界状态更新」逻辑组件才会移除命令及自动执行入口。
 
 | 结果 | 判定 | 通知示例 |
 |---|---|---|
@@ -445,22 +450,28 @@ Instruction: Recalculate the entire latest turn from the pre-turn state, incorpo
 
 ## 6. 工程范围与交付
 
-服务端只注册动态贡献。前端通过一个 `floating` 插槽挂载会话组件，负责订阅事件、注册命令和显示结果通知。没有通知时返回 `null`，不占用输入框工具栏。
+服务端只注册动态贡献。前端 `floating` 组件持有命令、更新任务和通知，`story.after` 组件独立读取并展示快照。
 
 ```json
 {
   "specVersion": "0.4",
   "id": "sillyrealms/state-memory",
   "name": "状态与记忆",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "runtime": {
     "entry": "quickjs",
     "path": "runtime/main.js",
     "dynamicContext": true
   },
   "ui": {
-    "components": [{"id":"Commands","path":"components/Commands.tsx"}],
-    "slots": [{"id":"commands","slot":"floating","name":"世界状态更新","component":"Commands"}]
+    "components": [
+      {"id":"Commands","path":"components/Commands.tsx"},
+      {"id":"WorldState","path":"components/WorldState.tsx"}
+    ],
+    "slots": [
+      {"id":"commands","slot":"floating","name":"世界状态更新","component":"Commands"},
+      {"id":"world-state","slot":"story.after","name":"世界状态","component":"WorldState"}
+    ]
   }
 }
 ```
@@ -475,6 +486,8 @@ plugins/state-memory/
 ├── src/runtime.js → runtime/main.js                       动态上下文源码和发布入口
 ├── components/
 │   ├── Commands.tsx、session.js、feedback.js               注册、订阅、初始化、取消与结果通知
+│   ├── WorldState.tsx、StateValue.tsx、panelStyles.js       最新快照、详情和布局
+│   ├── usePanel.tsx、changes.js                           临时界面状态和根字段比较
 │   ├── baseline.js、yaml.js、prompt.js                     开局取值、序列化、模型指令
 │   └── settle.js、operations.js、save.js                   去重、推理、OP 校验与完整快照提交
 ├── tests/                                                 作者测试与宿主验收步骤
