@@ -15,6 +15,7 @@ SillyRealms 的项目许可仅覆盖有权按该许可发布的材料。随附�
 - 《小饭馆》署名 s1nked，原卡明确禁止商用。整理与适配不改变原作条款。
 - 《教妹妹开车》署名 SR 世界创作组。THREE 与 CANNON 的声明分别位于包内 assets/THREE-LICENSE.txt 和 assets/CANNON-LICENSE.txt。图片、文本和其他脚本单独核实。
 - 预装的[行动建议](https://github.com/SillyRealms/action-suggestions)和[状态与记忆](https://github.com/SillyRealms/state-memory)分别保留各自原始 ZIP 中的 Apache-2.0 LICENSE。行动建议随附的编辑器和图标声明在该归档的 licenses/editor-licenses.txt 与 licenses/icon-license.txt。
+- [剧情插画](https://github.com/SillyRealms/story-illustrations)独立发布。预装原件未声明许可，随社区版再发行的授权范围待核实，见[发行内容记录](distribution/rights.json)。
 - 主题和预设按各自来源核查。不得由作者名称推定许可。
 
 以上清单用于追踪已识别材料，不能替代对最终安装包、动态下载内容及对应源码的人工核查。

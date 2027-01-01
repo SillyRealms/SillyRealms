@@ -31,7 +31,12 @@
   },
   "preinstall/plugins/sillyrealms--state-memory.zip": {
     "status": "pending",
-    "evidence": "SillyRealms/state-memory 0.0.2，提交 278eb4135aad97be0704b74655a19117846da039。正式 Release 归档保留插件的 Apache-2.0 LICENSE，已逐文件核对构建内容。社区版随包再发行审核待确认。",
-    "sha256": "a72ca6dcdbd39ee6dc0e55dad28a55483ccf0b055203c436d7ca39dd41bfa713"
+    "evidence": "SillyRealms/state-memory 0.0.3，提交 fd28fff2e212bd5a67afea1fa1cc9a63c2a352c3。已逐文件核对正式 Release 附件与标签源码。归档保留插件的 Apache-2.0 LICENSE。社区版随包再发行审核待确认。",
+    "sha256": "7903dfff8dc3f3e5792321cff9c846c55c9cabf1b03612918e1358684e1dd52c"
+  },
+  "preinstall/plugins/sillyrealms--story-illustrations.zip": {
+    "status": "pending",
+    "evidence": "SillyRealms/story-illustrations 0.0.4，提交 510352bfc0b86a19391d160a0cfaa49ece4cb379。已逐文件核对正式 Release 附件与标签源码。该版本未声明许可。社区版随包再发行审核待确认。",
+    "sha256": "84b71439a2d77f6a421f8726895eb13ee2dff42ae92685c71ea0b4cdaec2f896"
   }
 }

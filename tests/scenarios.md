@@ -7,7 +7,7 @@
 | 浏览器冷启动及路由分包缺失 | 世界库进入详情与模型页、模拟模型模块 404 后点击重试 | 按路由加载、重试保留目标、连接测试只在点击后发送一次 | 不预载会话与详情、不自动刷新 | [页面加载](product/page-loading.spec.ts)、[资源交付](release/standalone.test.mjs) |
 | 无组件的会话和并发挂载的两个组件 | 打开会话、编辑草稿，再带组件进入 | 无组件时跳过编译器和 Wasm，有组件时每个文档仅加载一份 | 不阻塞基础输入，不因一个调用取消而中止其他调用 | [编译器加载](stage/compiler-loading.spec.ts)、[并发取消](../apps/web/src/frame/loader.test.ts) |
 | 应用升级 | 启动、手查、查看版本、取消、验证失败与安装拒绝 | 分端选版，设置红点，双按钮对话框，按任务取消并保护用户库 | 无弹窗打扰、无跨端误装、Web 无安装路由 | [接口](app-update.test.ts)、[浏览器](product/app-update.spec.ts)、[签名](../tools/release/update-manifest.test.mjs) |
-| GitHub 预装与软删除 | 离线首次启动、分别启用、更新、停用、卸载、重启及手动换源 | 新工作区安装全部锁定原件且默认关闭。卸载其中一项不影响其余插件，卸载后预检仅显示候选版本 | 损坏的包独立重试，不覆盖已有安装或恢复已卸载项 | [实际发行清单](initialization.test.ts)、[预装](preinstall.test.ts)、[发行包](release/standalone.test.mjs)、[卸载界面](product/plugin-uninstall.spec.ts) |
+| GitHub 预装与软删除 | 离线首次启动、分别启用、更新、停用、卸载、重启及手动换源 | 新工作区按[清单](../distribution/manifest.json)安装全部原件且默认关闭，分别保留提交或 Release 附件来源。卸载一项不影响其余插件，卸载后预检仅显示候选版本 | 损坏的包独立重试。已有工作区不补装新增项、不覆盖原安装、不恢复已卸载项 | [初始化](initialization.test.ts)、[预装](preinstall.test.ts)、[发行包](release/standalone.test.mjs)、[卸载界面](product/plugin-uninstall.spec.ts) |
 | 插件来源与完整 ID | 模拟仓库改名、转移、同名重建、大小写变化及同 ID 跨渠道覆盖 | 仅规范全名小写与清单 ID 一致才可在线安装，来源限于 github 和 local | 仓库身份错配时拒绝下载，包内 ID 错配时拒绝安装，定向更新不换源 | [安装](plugin-install.test.ts)、[启动与存储](../apps/server/src/platform/plugins/store.test.ts)、[管理页面](product/plugin-install.spec.ts) |
 | 应用与插件共用 GitHub 配额 | 启动、多窗口手查、重启、限流恢复 | 同工作区按目标保存结果，手查不重置其他目标，成功时间超过 24 小时才在启动时重查 | 限流期间预检与检查不出网，已有应用候选安装前再次验签 | [跨模块测试](github-update-check.test.ts)、[应用更新](app-update.test.ts) |
 | 通用 GitHub Release 与本地 ZIP | 安装、重启、检查缓存、更新及换源 | 每项独立缓存 24 小时，单次请求发现新版。预检复核来源、附件与清单，显示下载进度，确认使用同一包 | 无直接上传发布、无自动升级、无陈旧结果回写 | [安装接口](plugin-install.test.ts)、[管理页面](product/plugin-install.spec.ts) |

@@ -37,12 +37,23 @@
       },
       {
         "source": "sillyrealms--state-memory.zip",
-        "repositoryId": "1520437663",
         "repository": "SillyRealms/state-memory",
-        "commit": "278eb4135aad97be0704b74655a19117846da039",
+        "repositoryId": "1520437663",
+        "releaseId": "506567405",
+        "assetId": "984228668",
+        "sha256": "7903dfff8dc3f3e5792321cff9c846c55c9cabf1b03612918e1358684e1dd52c",
         "id": "sillyrealms/state-memory",
-        "version": "0.0.2",
-        "sha256": "a72ca6dcdbd39ee6dc0e55dad28a55483ccf0b055203c436d7ca39dd41bfa713"
+        "version": "0.0.3"
+      },
+      {
+        "source": "sillyrealms--story-illustrations.zip",
+        "repository": "SillyRealms/story-illustrations",
+        "repositoryId": "1512705479",
+        "releaseId": "506567408",
+        "assetId": "984228702",
+        "sha256": "84b71439a2d77f6a421f8726895eb13ee2dff42ae92685c71ea0b4cdaec2f896",
+        "id": "sillyrealms/story-illustrations",
+        "version": "0.0.4"
       }
     ]
   }

@@ -32,7 +32,9 @@
 
 ## 管理插件
 
-新工作区首次启动会从发行包安装[行动建议](https://github.com/SillyRealms/action-suggestions)和[状态与记忆](https://github.com/SillyRealms/state-memory)，两者默认关闭，来源显示为「GitHub」。可在插件页分别开启。行动建议的建议面板独立于叙事预设的依赖列表。已有工作区升级时会保留你的安装、停用或卸载选择。如需使用新增的预装插件，可通过下方的 GitHub 安装入口手动添加。
+新工作区首次启动会从发行包离线安装[行动建议](https://github.com/SillyRealms/action-suggestions)、[状态与记忆](https://github.com/SillyRealms/state-memory)和[剧情插画](https://github.com/SillyRealms/story-illustrations)。三个插件均默认关闭，来源显示为「GitHub」，可在插件页分别开启。
+
+已有工作区升级时会保留已安装的版本及启停、卸载选择。需要新增的插件时，复制上方对应的 GitHub 仓库地址手动安装。已安装的 GitHub 插件可通过「检查更新」获取新版。
 
 在「插件」选择「安装插件」，粘贴公开 GitHub 仓库地址或选择本地 ZIP。核对版本、来源、声明、预设影响及风险后确认。换源覆盖会让新插件继续使用原 ID 下的私有数据，请核对作者与仓库。GitHub 插件使用最新正式 Release 的标准 ZIP 附件。服务首次启动或上次成功检查超过 24 小时后，分别检查每个 GitHub 插件。也可点击插件页的「检查更新」。发现新版时，插件详情标题的 GitHub 标签右侧会出现红色上箭头和版本号。点击图标或版本号后，平台复核仓库身份、包内容和兼容性，通过后可查看说明并确认升级。刷新页面不会在线检查。本地插件统一从「安装插件」选择「本地 ZIP」。上传相同插件 ID 的安装包后，核对版本并确认升级、重装或降级。重装同版本 GitHub 插件时，从「安装插件」再次输入仓库地址。
 
