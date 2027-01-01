@@ -1,6 +1,6 @@
 # 记忆插件首版技术方案
 
-> **旧稿，已并入「状态与记忆」**　以下内容仅保留设计沿革，不再单独实施。以[合并方案](../world-evolution/design.md)、[任务清单](../world-evolution/tasks.md)和[通用 SDK 评审](../world-evolution/sdk-review.md)为准。
+> **旧稿，已并入「状态与记忆」**　以下内容仅保留设计沿革，不再单独实施。现分为[世界状态更新 MVP](../world-evolution/design.md)和[后续增强状态与记忆](../world-evolution/enhanced/design.md)。记忆相关任务见[后续清单](../world-evolution/enhanced/tasks.md)，接入边界见[SDK 评审](../world-evolution/sdk-review.md)。
 
 2026-12-29 · 待评审 · [实施任务与验收](tasks.md) · [上下文协议](#8-上下文协议) · [恢复规则](#9-并发删轮与恢复)
 
