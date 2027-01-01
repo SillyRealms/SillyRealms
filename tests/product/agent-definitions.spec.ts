@@ -29,7 +29,14 @@ it.each([[1280,'warm-white'],[375,'neutral-gray'],[355,'neutral-gray']] as const
   await dialog.waitFor();
   const help=dialog.getByRole('button',{name:'插件在预设中的作用'});
   const heading=dialog.getByRole('heading',{name:'添加插件',exact:true});
-  const titleBox=(await heading.boundingBox())!,helpBox=(await help.boundingBox())!;
+  // Sample both positions in one frame while the dialog is animating in.
+  const [titleBox,helpBox]=await heading.evaluate((title,button)=>{
+    const box=(el:typeof title)=>{
+      const {x,y,width,height}=el.getBoundingClientRect();
+      return {x,y,width,height};
+    };
+    return [box(title),box(button)] as const;
+  },await help.elementHandle());
   expect(helpBox.x).toBeGreaterThanOrEqual(titleBox.x+titleBox.width);
   expect(Math.abs(helpBox.y+helpBox.height/2-titleBox.y-titleBox.height/2)).toBeLessThan(2);
   expect(await row('a').locator('[data-kind]').allTextContents()).toEqual(['模板变量','动态上下文','工具']);
