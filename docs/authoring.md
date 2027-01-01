@@ -2,9 +2,9 @@
 
 世界卡把界面写进 `data.ui`。插件把界面写进 `manifest.json` 顶层 `ui`。会话中所有启用的贡献共享平台提供的阅读区和输入框。服务端脚本负责变量、上下文、工具和生命周期 Hook。纯 UI 插件只需清单和用到的组件文件。
 
-## 前端 SDK 0.5.0
+## 前端 SDK 0.6.0
 
-组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 15。服务端脚本使用 `@sillyrealms/plugin-sdk` 0.4.0。升级时需更新源码并重新生成声明，旧入口没有别名。
+组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 16。服务端脚本使用 `@sillyrealms/plugin-sdk` 0.4.0。升级时需更新源码并重新生成声明，旧入口没有别名。
 
 | 用途 | Hook | 能力 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 | 事件 | `useSRSessionEvents()` | subscribe 返回取消函数 |
 | 线程 | `useSRThreadAPI()` | create、list、get、delete、usage |
 | 轮次 | `useSRRunAPI()` | query、get、deleteTail、stop、getData、queryData、setData、deleteData |
-| 世界状态 | `useSRStateAPI()` | query、update，作用域见[状态读写](runtime/stage.md#世界状态与组件) |
+| 世界状态 | `useSRStateAPI()` | query、update、latestRunSnapshot、previousRunSnapshot，作用域见[状态读写](runtime/stage.md#世界状态与组件) |
 | 推理 | `useSRAgentAPI()`、`useSRModelConfigAPI()` | 正式 run、临时 execute、直接 complete，以及模型配置 list、describe |
 | 生成与文件 | `useSRCapabilityAPI()`、`useSRAssetAPI()` | generateImages、tts，以及文件 get、read、write |
 | 插件 | `useSRPlugin()` | 本插件 pluginData |
@@ -93,6 +93,18 @@ export function useStoryActions() {
 ```
 
 三种方法均可传 `modelConfigId`、`tag` 和生成参数 `options.temperature`、`options.thinkingLevel`。省略模型时使用存档选择。用途标记 `tag` 只向发起插件实例的 Hook 公开，不能用于鉴权。调用控制 `signal`、`timeoutMs`、`onEvent` 放在第二个参数。只有 `run` 接受 `onAccepted`。
+
+`onEvent` 只接收本次请求的 `agent.delta`、`agent.tool`、`agent.usage`。`run`、`execute` 还支持 `agent.compacting`、`agent.compacted`。通过 `await` 取得本次调用结果或捕获异常。要观察当前会话内的其他调用，订阅[平台事件](runtime/session-runtime.md#平台事件)。
+
+```tsx
+const events = useSRSessionEvents()
+useEffect(() => events.subscribe(['agent.finished'], ({ data }) => {
+  if (data.mode !== 'run' || data.status !== 'completed' || data.threadId !== 'main') return
+  console.log(data.executionId, data.runId, data.agentId)
+}), [events])
+```
+
+`agent.started` 与 `agent.finished` 的 `executionId` 一一对应。执行通知只传公开元数据。需要持久化后的轮次详情时，可按 `threadId`、`runId` 调用 `runs.get`。
 
 `complete` 默认没有工具或技能。通过 `plugins: ['studio/shop']` 可加载该插件允许模型调用的工具和技能。消息按原顺序发送，工具续调保留完整前缀。每次请求均检查输入和预留输出，超限返回 `CONTEXT_WINDOW_EXCEEDED`。如果模型的最大输出量占满整个窗口，可在 `options.maxOutputTokens` 指定较小的预留值。两个临时方法都返回 `text`、`finishReason` 和 `usage`，`length` 表示截断。
 
@@ -416,7 +428,7 @@ async function removeLastPrivateTurn(runId: string) {
 
 ## 数据与时机
 
-- 使用组件 SDK 的 `useSRSessionEvents()` 订阅 `run.completed`，并按 threadId 判断是否处理。发送主线消息可先读取并检查 `session.runtimeConfig.agentId`。订阅随组件卸载释放，离页后已受理的正式轮次仍可由[服务端 Hook](runtime/plugins.md#hook-名称和触发资格)处理。
+- 使用组件 SDK 的 `useSRSessionEvents()` 订阅 `run.settled`，按 `threadId` 和 `data.status === 'completed'` 筛选成功轮次。发送主线消息可先读取并检查 `session.runtimeConfig.agentId`。订阅随组件卸载释放，离页后已受理的正式轮次仍可由[服务端 Hook](runtime/plugins.md#hook-名称和触发资格)处理。
 - 服务端脚本按需要在清单 `runtime` 声明 variables、dynamicContext、tools、hooks，导出同名实现。`variables` 提供结构化值，明确引用时才读取。`dynamicContext` 返回数组，每项含 key、title、content、retention，可选 detail 和 dedup。平台填写来源和消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。
 - 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。`execute` 有真实线程时可读取历史窗口，`complete` 没有线程窗口。
 - 在 `runtime.hooks` 声明 `"agentFinished"` 并绑定 `plugin.hook('agentFinished', handler)`。执行通知按启用实例投递，无须加入预设。回调使用 `(param, ctx)`，从 `ctx.execution` 读取身份。只有正式成功结算的终态能按版本写入原轮。临时成功的正文只交付直接调用方及发起插件实例。服务端 Hook 无法发起推理。前端主动发起的每次推理都有独立的[观测与用量](runtime/trace.md)。
@@ -425,7 +437,7 @@ async function removeLastPrivateTurn(runId: string) {
 
 ## 世界卡轮次状态
 
-在 `data.state.run` 中按显示顺序定义开局字段。`opening.state.run` 按字段 ID 覆盖该开局的值。以下是世界卡片段，仍需保留完整作品的其他必填内容。
+在 `data.state.run` 中按显示顺序定义轮次字段。`data.openings[].state.run` 按字段 ID 声明某个开局的覆盖值。以下是世界卡片段，仍需保留完整作品的其他必填内容。
 
 ```json
 {
@@ -444,9 +456,17 @@ async function removeLastPrivateTurn(runId: string) {
 }
 ```
 
-此开局在建档事务中向开局轮次的通用 RunData 写入 gold 为 0、energy 为 10。只覆盖值，保留字段类型、范围和规则。未定义轮次字段时不写入。已有存档重开或更换预设 不会重复初始化。全局和会话作用域仍分别在安装与建档时初始化。
+此开局预览显示 `gold` 为 0、`energy` 为 10。字段定义和开局覆盖可通过 `world.state` 和 `world.openings` 读取。建档和后续叙事都不会自动写入轮次状态。全局和会话状态仍分别在安装与建档时初始化。
 
-在模板中通过 `state.global`、`state.session`、`state.run` 按字段 ID 读取实际值，例如 `<%- state.run.gold %>`。作者定义从 `world.state` 读取。组件用 `useSRState('gold', {scope:'run'})` 跟随最近值，指定 runId 才可调用 set。详见[状态读写](runtime/world.md#状态读写)。
+模板通过 `state.global`、`state.session`、`state.run` 按字段 ID 读取实际值。还没有保存轮次状态时，`state.run` 为空对象，组件的 `useSRState('gold', {scope:'run'})` 查询完成后返回 `exists: false`。首次写入要用 `useSRStateAPI().update` 指定已有轮次的 `runId`，同时提交 `gold` 和 `energy` 两个根字段。此后可用 `useSRState('gold', {scope:'run', runId})` 的 `set` 单独更新金币。详见[状态读写](runtime/world.md#状态读写)。
+
+会话组件通过 `const state = useSRStateAPI()` 获取服务，插件脚本使用授权的 `ctx.state`。两端都可按下表读取世界状态。两个快照方法返回 `RunSnapshot | null`，有值时通过 `snapshot.values.gold` 读取金币，通过 `snapshot.runId` 和 `snapshot.version` 确认来源。
+
+| 使用场景 | 调用 |
+| --- | --- |
+| 查看最新已保存的完整状态 | `await state.latestRunSnapshot()` |
+| 重算指定轮次，读取它之前最近保存的完整状态 | `await state.previousRunSnapshot({ runId })` |
+| 读取截至指定轮次的金币，包含该轮已保存的修改 | `await state.query({ scope: 'run', runId }, ['gold'])` |
 
 ## 工具名称
 

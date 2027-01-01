@@ -1,4 +1,4 @@
-import {createDefineRuntime,type RuntimePlugin,type PluginEntry} from './index.js';
+import {createDefineRuntime,type RuntimePlugin,type PluginEntry,type RunSnapshot} from './index.js';
 
 const runtime={
   variables:['region','season'],dynamicContext:true,
@@ -51,6 +51,12 @@ export const entry:PluginEntry=defineRuntime(plugin=>{
     // @ts-expect-error No server-side Agent invocation.
     ctx.agent;
     if(ctx.execution.mode==='run'&&param.status==='completed'&&param.text!==undefined){
+      if(ctx.state){
+        const latest:RunSnapshot|null=await ctx.state.latestRunSnapshot();
+        if(latest)await ctx.state.previousRunSnapshot({runId:latest.runId,threadId:latest.threadId});
+        // @ts-expect-error Previous snapshots require an explicit anchor run.
+        await ctx.state.previousRunSnapshot({});
+      }
       if(ctx.runData&&'set' in ctx.runData)await ctx.runData.set({key:'result',value:param.text});
     }
   });

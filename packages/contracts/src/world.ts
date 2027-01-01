@@ -48,6 +48,8 @@ export type BoundWorld=WorldDefinition & Readonly<{userCharacterId:string;openin
 
 const stored=z.strictObject({scope:z.enum(['global','session'])});
 const run=z.strictObject({scope:z.literal('run'),threadId:id.optional(),runId:id});
+export const latestRunSnapshotRequest=run.pick({threadId:true});
+export const previousRunSnapshotRequest=run.pick({threadId:true,runId:true});
 export const stateTarget=z.union([stored,run.partial({runId:true})]);
 export const stateWriteTarget=z.union([stored,run]);
 export const stateChange=z.union([stored.extend({path:id,value:z.json()}),run.required().extend({path:id,value:z.json()})]);
@@ -55,12 +57,22 @@ export type StateTarget=z.infer<typeof stateTarget>;
 export type StateWriteTarget=z.infer<typeof stateWriteTarget>;
 export type StateChange={path:string;value:Json}&(z.infer<typeof stored>|Required<z.infer<typeof run>>);
 export type Field={path:string;value?:Json};
+export type RunSnapshot=Readonly<{
+  threadId:string;
+  runId:string;
+  version:number;
+  values:Readonly<Record<string,Json>>;
+}>;
 export type WriteResult={
   scope:StateTarget['scope'];path:string;success:boolean;errorCode:string|null;errorMessage:string|null;
   stateScope?:StateTarget['scope'];statePath?:string;rulePath?:string;
 };
 export interface StateReader {
   query(target:StateTarget,paths?:readonly string[]):Promise<readonly Field[]>;
+  /** 可见范围内最近一次实际保存的世界状态快照。没有快照时返回 null。 */
+  latestRunSnapshot(options?:z.input<typeof latestRunSnapshotRequest>):Promise<RunSnapshot|null>;
+  /** 严格早于指定轮次的最近一份快照。跳过未保存状态的轮次。 */
+  previousRunSnapshot(options:z.input<typeof previousRunSnapshotRequest>):Promise<RunSnapshot|null>;
 }
 export interface StateAPI extends StateReader {
   update(target:StateWriteTarget,updates:readonly {path:string;value:Json}[]):Promise<readonly WriteResult[]>;

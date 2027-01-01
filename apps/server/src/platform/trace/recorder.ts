@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import type {Observation,Span,NodeStatus,Meta} from '@sillyrealms/contracts/observation';
+import type {Observation,Span,NodeStatus,Meta,PayloadPart} from '@sillyrealms/contracts/observation';
 import type {Summary,NodeInfo,TraceStart} from '@sillyrealms/contracts/trace';
 import type {Store} from './store.js';
 
@@ -45,11 +45,11 @@ export function recorder(start:TraceStart,enqueue:(item:Summary,task?:Write)=>vo
       item.pendingNodes++;
       const save=()=>queue(db=>db.node(executionId,node));
       save();
-      function put(part:string,value:unknown){
+      function put(part:PayloadPart,value:unknown){
         if(value===undefined||node.endedAt!==null)return;
         try{
           const snapshot=encode(value);
-          if(snapshot!==undefined)queue(db=>db.payload(nodeId,part,snapshot+(part==='response'?'\n':'')));
+          if(snapshot!==undefined)queue(db=>db.payload(nodeId,part,snapshot));
         }catch{item.incomplete=true;queue();}
       }
       function end(status:Exclude<NodeStatus,'running'>='completed',extra?:Meta){

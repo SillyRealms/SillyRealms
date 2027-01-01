@@ -8,6 +8,8 @@ export function useSRStateAPI(){
   const invoke=useInvoke();
   return useMemo<StateAPI>(()=>({
     query:(target,paths,opts)=>invoke('state.query',{target,...paths&&{paths}},opts),
+    latestRunSnapshot:(options={})=>invoke('state.latestRunSnapshot',options),
+    previousRunSnapshot:options=>invoke('state.previousRunSnapshot',options),
     update:(target,updates)=>invoke('state.update',{target,updates}),
   }),[invoke]);
 }
@@ -39,7 +41,7 @@ export function useSRState(path:string,input:StateTarget){
     show(empty);
     void refresh();
     const related=(a:string,b:string)=>a===b||a.startsWith(b+'.')||a.startsWith(b+'[');
-    const off=events.subscribe(['state.changed','run.created','run.deleted','run.completed','run.stopped'],event=>{
+    const off=events.subscribe(['state.changed','run.created','run.deleted','run.settled'],event=>{
       if(event.event!=='state.changed'){
         if(scope==='run'&&event.data.threadId===threadId&&(!runId||event.event==='run.deleted'))void refresh();
         return;

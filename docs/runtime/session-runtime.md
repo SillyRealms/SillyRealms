@@ -42,7 +42,7 @@ Session Runtime 校验访问、组件 Binding、目标和参数，生成唯一 e
 
 每次已开始的执行只派发一次 `agentFinished`。正式执行等待结算结果并释放线程凭证。提交成功、保存中止结果、受理失败和结算失败分别投影真实的身份、用量与结算信息。只有成功提交的正式终态允许写入原轮，回调内按原线程、轮次、来源、版本和删除边界校验。临时调用只提供所绑定目标内的读取权限，完整临时正文和 tag 仅投影给发起调用的插件原实例。具体规则见[插件权限](plugins.md#hook-中的数据读写)。
 
-订阅者独立于推理能力。异步回调持有自身的实例和取消信号，执行结果无需等待回调。回调返回、失败、超时或关服后释放权限。服务端脚本无 Agent 调用端口。PluginData 独立提交。前端 `run.completed` 仍由正式成功事实产生，插件自定义事件与平台 Hook 分开处理。
+订阅者独立于推理能力。异步回调持有自身的实例和取消信号，执行结果无需等待回调。回调返回、失败、超时或关服后释放权限。服务端脚本无 Agent 调用端口。PluginData 独立提交。前端收到执行或轮次终态时，插件回调可能仍未完成。
 
 ## 上下文接纳
 
@@ -52,13 +52,32 @@ Provider 读取受理前固定的 Thread 窗口。Agent 排除撤销的来源后
 
 ## 会话事件
 
-`GET /sessions/:id/events` 用 SSE 类型 `session.event` 投递公开事件，数据为必填的 `{provider,event,data}`。Host 与 Frame 使用同一契约验证来源、名称、业务字段和目标。Frame 协议 15 的 `notification` 保留这三个字段。服务端 Hook 使用小驼峰名称，平台及自定义事件仍按原名订阅和发布，二者没有名称转换。服务端、Host 与 Frame 配套升级或回退，缺失来源的旧格式直接拒绝。
+`GET /sessions/:id/events` 用 SSE 类型 `session.event` 投递公开事件，数据为必填的 `{provider,event,data}`。Host 与 Frame 使用同一契约验证来源、名称、业务字段和目标。Frame 协议 16 的 `notification` 保留这三个字段。服务端 Hook 使用小驼峰名称，平台及自定义事件仍按原名订阅和发布，二者没有名称转换。服务端、Host 与 Frame 配套升级或回退，缺失来源的旧格式直接拒绝。
 
-- 原生会话、Thread、Run 和已有状态通知标记为 null，run.created 带实际 agentId。Run 数据中的 `data.provider` 仍表示模型服务商。只有来自平台的通知能改变生成状态、读取历史、删除轮次或刷新配置。单次 Agent 请求的 SSE 格式保持独立，只从会话中心转发该 Run 的平台进度。
+- 平台通知的 `provider` 为 null。Run 数据中的 `data.provider` 表示模型服务商。单次 Agent 请求的进度由执行观察器独立发送给调用方，见[请求流](server.md)。
 - [Hook 和媒体通知](plugins.md#订阅会话事件)使用真实 ProviderRef。分派 Hook 时捕获实例、会话、Thread 和已受理的 Run。`agentStarted` 和临时执行没有正式 runId。普通 Hook 可以晚于主任务结算，目标始终不变。回调结束、抛错或取消后，旧引用失效。
 - 会话删除控制仅关闭连接，内部 `trace.changed`、`world.changed` 和 `plugins.changed` 只送给 Host。插件不得发布控制消息保留名。
 
 同一回调按调用顺序发布，跨来源不保证顺序。无页面时可以成功，完成只表示服务端已接受。事件不落库、不重放，切换会话、重进或重新挂载时应重读权威数据。发布失败不会回滚已提交内容或自动重试推理。
+
+### 平台事件
+
+| 事件 | 会话内可观察的事实 |
+| --- | --- |
+| `session.configuration.updated` | 存档配置已变更。新建存档后直接读取首屏与开场轮次 |
+| `thread.created`、`thread.deleted` | 线程创建或删除已提交 |
+| `agent.started`、`agent.finished` | 绑定到当前会话的一次执行开始或结束，按 `executionId` 配对 |
+| `run.created` | 正式受理提交，含实际 `agentId`、`runId` 和用户消息 |
+| `run.delta`、`run.tool`、`run.usage` | 正式轮次的消息增量、工具记录和累计用量 |
+| `run.compacting`、`run.compacted` | 正式轮次上下文压缩开始、完成。后者带已提交的 `entryId` |
+| `run.settled` | 轮次终态提交完成。成功时 `status: 'completed'` 且 `stopReason: null`，停止时 `status: 'stopped'` 且 `stopReason` 为具体原因 |
+| `run.settlement_failed` | 受理后未能提交终态，携带目标与 `errorCode`。重新查询该轮，不能推断已停止或已完成 |
+| `run.deleted` | 尾轮删除已提交，含删除后的最新位置 |
+| `state.changed` | 世界状态字段变化。即使带有历史轮次 ID，也只更新相应状态订阅 |
+
+执行事件只携带 `sessionId`、`executionId`、`mode`、公开的 `caller`、`agentId` 和毫秒时间戳 `timestamp`。会话中的 `run` 和 `execute` 另带 `threadId`。`complete` 的 `agentId` 为 null，省略线程。只有已受理的正式执行在结束时带 `runId`。结束通知的 `status` 为 `completed`、`failed` 或 `cancelled`，与 `agentFinished` 一致。执行通知不携带输入、回复、私有 tag、凭据或实例标识。无会话目标时不广播。
+
+服务端先发布 `agent.started`。正式受理后发布 `run.created`，结束时先发布 `run.settled` 或 `run.settlement_failed`，再发布 `agent.finished`。正式受理前的执行失败和临时调用都没有轮次事件。身份校验未通过时没有执行事件。一个已提交的 `stopped` 轮次可对应主动取消的 `cancelled` 或推理失败、截断的 `failed`。临时结果的 `finishReason: 'length'` 也对应 `failed`。调用方应独立处理 Promise 返回值和异常，跨连接不保证到达顺序。
 
 ## 删除尾轮
 

@@ -11,7 +11,7 @@ import css from './Trace.module.css';
 type Target={trace:TraceClient;item:Summary};
 type Selected={node:NodeInfo;part?:string;parent?:NodeInfo};
 export function TimelineView({trace,item,active}:Target&{active:boolean}){
-  const {t}=useLabels();
+  const {t,reason}=useLabels();
   const [timeline,set]=useState<Timeline>(),[selected,select]=useState<Selected>();
   const [limit,more]=useState(30),[error,fail]=useState(false);
   const id=item.executionId;
@@ -40,7 +40,7 @@ export function TimelineView({trace,item,active}:Target&{active:boolean}){
   if(!timeline)return <p className={css.note}>{t('读取链路…','Loading…','読込中…')}</p>;
   return <div className={css.timeline}>
     {item.reason&&item.reason!=='stop'&&
-      <p className={css.note}>{t('结束原因','Reason','終了理由')} · {item.reason}</p>}
+      <p className={css.note}>{t('结束原因','Reason','終了理由')} · {reason(item.reason)}</p>}
     {item.pendingNodes>0&&item.endedAt!==null&&<p className={css.note}>{t('仍有异步节点执行中','Async steps still running','非同期処理を実行中')}</p>}
     {timeline.items.map(node=><Step active={active} key={node.nodeId} trace={trace} item={item} node={node} select={select}/>)}
     {timeline.cursor&&<Button variant="text" onClick={()=>more(n=>n+30)}>{t('加载更多节点','More steps','さらに表示')}</Button>}

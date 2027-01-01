@@ -1,4 +1,3 @@
-import type {Span} from '@sillyrealms/contracts/observation';
 import type { JsonObject } from './values.js';
 
 export type Usage = Readonly<{inputTokens:number;outputTokens:number;cacheReadTokens:number;cacheWriteTokens:number;totalTokens:number;complete:boolean}>;
@@ -15,7 +14,7 @@ export type Declaration=Readonly<{name:string;description:string;parameters:Json
 export type ModelInfo=Readonly<{id:string;contextWindow:number;maxTokens:number;reasoning:boolean}>;
 export type Phase='initial'|'continuation'|'compaction';
 export type ModelRequest=Readonly<{
-  executionId?:string;observation?:Span;
+  executionId?:string;onPayload?:(payload:unknown)=>void;
   // The leading messages supplied verbatim by the caller, before any tool batches.
   preservePrefix?:number;
   messages:readonly Message[];tools:readonly Declaration[];phase:Phase|'direct';signal:AbortSignal;

@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
+import type {RunSnapshot} from '@sillyrealms/contracts/world';
 import type {Threads} from '../../platform/threads/index.js';
 import type {WorldStore} from '../store/index.js';
 import {StateValidationError} from './schema/definition.js';
@@ -9,19 +10,27 @@ import type {StateEvent,StateUpdate,StateWriteResult} from './types.js';
 export type RunStorage=Pick<Threads,'effectiveRunData'|'runData'>;
 export type Window={threadId:string;throughRunId:string|null};
 type Target={threadId?:string|undefined;runId?:string|undefined};
+type ReadTarget=Target|{threadId?:string|undefined;before:string};
 type Owner=string|{worldId:string};
 type Notify=(sessionId:string,worldId:string,data:StateEvent['data'])=>void;
 
 export function runState({saves,projection,transaction}:WorldStore,threads:RunStorage|undefined,notify:Notify){
-  function load(sessionId:Owner,target:Target,window?:Window){
+  function load(sessionId:Owner,target:ReadTarget,window?:Window){
     if(typeof sessionId!=='string'||!threads)throw Error('SESSION_REQUIRED');
     const threadId=target.threadId??window?.threadId??'main';
     if(window&&threadId!==window.threadId)throw Error('INVALID_RUN');
     const thread={sessionId,threadId};
     const worldId=saves.resolve(sessionId,'session');
-    const row=threads.effectiveRunData(thread,runNamespace,runKey,target.runId,window?.throughRunId);
+    const range='before' in target?{before:target.before}:{through:target.runId};
+    const row=threads.effectiveRunData(thread,runNamespace,runKey,range,window?.throughRunId);
     const fields=projection.definitions(worldId,'run');
     return {worldId,thread,fields,row,values:row?snapshot(row.value,fields):{}};
+  }
+  function readSnapshot(owner:string,target:ReadTarget,window?:Window):RunSnapshot|null{
+    return transaction(()=>{
+      const {thread,row,values}=load(owner,target,window);
+      return row?{threadId:thread.threadId,runId:row.runId,version:row.version,values}:null;
+    });
   }
   function write(owner:Owner,target:Target & {runId:string},updates:StateUpdate[],window?:Window):StateWriteResult[]{
     const {runId}=target;
@@ -58,5 +67,5 @@ export function runState({saves,projection,transaction}:WorldStore,threads:RunSt
         stateScope:'run',statePath:error.path,...error.rulePath&&{rulePath:error.rulePath}}));
     }
   }
-  return {read:(owner:Owner,target:Target,window?:Window)=>load(owner,target,window).values,write};
+  return {read:(owner:Owner,target:Target,window?:Window)=>load(owner,target,window).values,readSnapshot,write};
 }

@@ -1,18 +1,17 @@
 import type {AgentProgress} from '@sillyrealms/contracts/stream';
-import type {AgentControls,RunControls} from './types.js';
+import type {AgentAPI,RunControls} from './types.js';
 import {useRuntime} from './runtime.js';
 import {useMemo} from 'react';
-import type {AgentAPI} from './types.js';
 import {useInvoke,params} from './invoke.js';
 
 export function useSRAgentAPI(){
   const invoke=useInvoke();
   const runtime=useRuntime();
-  function observe<Id extends string|null>(controls?:AgentControls<Id>){
+  function observe<P extends AgentProgress>(controls?:Pick<RunControls,'onAccepted'> & {onEvent?(e:P):void}){
     return (event:string,data:unknown)=>{
       try {
-        if(event==='accepted')(controls as RunControls|undefined)?.onAccepted?.((data as {runId:string}).runId);
-        else controls?.onEvent?.({event,data} as AgentProgress<Id>);
+        if(event==='accepted')controls?.onAccepted?.((data as {runId:string}).runId);
+        else controls?.onEvent?.({event,data} as P);
       }catch(e){runtime.report(e);}
     };
   }

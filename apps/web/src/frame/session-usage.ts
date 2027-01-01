@@ -28,7 +28,7 @@ export function useSessionUsage(runtime:Runtime,open:boolean){
     if(!open)return;
     show(undefined);
     return runtime.subscribe(e=>{
-      if(e.provider===null&&(e.event==='run.completed'||e.event==='run.stopped'||e.event==='run.deleted')
+      if(e.provider===null&&(e.event==='run.settled'||e.event==='run.settlement_failed'||e.event==='run.deleted')
         &&e.data.threadId==='main')retry();
     });
   },[runtime,open]);

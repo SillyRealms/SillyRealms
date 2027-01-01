@@ -18,9 +18,9 @@ export function requester(model:BoundModel,options:GenerationOptions,signal:Abor
     let errorCode:string|undefined,writeFailure:unknown;
     notify('beforeModelRequest',step);
     const node=trace?.begin('model',{model:model.id,phase,index});
-    node?.put('input',{messages,tools,options:{...options,maxOutputTokens}});
     try {
-      result=await cancellable(local,()=>model.request({executionId,...node&&{observation:node},messages:structuredClone(messages),tools:structuredClone(tools),
+      result=await cancellable(local,()=>model.request({executionId,messages:structuredClone(messages),tools:structuredClone(tools),
+        ...node&&{onPayload:(payload:unknown)=>node.put('request',payload)},
         ...(preservePrefix!==undefined&&{preservePrefix}),
         phase,options:{...options,maxOutputTokens},maxRetries:0,signal:local,
         onPartial:snapshot=>{
@@ -32,14 +32,13 @@ export function requester(model:BoundModel,options:GenerationOptions,signal:Abor
       if(['error','aborted'].includes(result.message.stopReason)) errorCode=result.errorCode??'MODEL_FAILED';
       return result;
     } catch(error) {
-      node?.put('error',writeFailure??error);
       errorCode=signal.aborted?'RUN_STOPPED':safeCode(writeFailure??error,'MODEL_FAILED');
       throw writeFailure??error;
     } finally {
       control.abort();
       const status=signal.aborted?'cancelled' as const:errorCode?'failed' as const:'success' as const;
       const report={...step,status,...(result?.usage && {usage:result.usage}),...(errorCode && {errorCode})};
-      node?.put('result',result);
+      if(result) node?.put('response',result);
       node?.end(status==='success'?'completed':status,{...result?.usage&&{usage:result.usage},...errorCode&&{error:errorCode}});
       notify('afterModelRequest',report);
       diagnostics.push({event:'request',...report});

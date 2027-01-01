@@ -4,7 +4,7 @@ import type {WorldStore} from '../store/index.js';
 import type {StateUpdate,StateWriteResult,StateEvent,StateQueryRow} from './types.js';
 import {parseStatePath,prepareStatePatch,readSnapshotPath} from './paths.js';
 
-import {stateTarget,stateWriteTarget} from '@sillyrealms/contracts/world';
+import {latestRunSnapshotRequest,previousRunSnapshotRequest,stateTarget,stateWriteTarget} from '@sillyrealms/contracts/world';
 import {runState,type RunStorage,type Window} from './run.js';
 
 const queryRequest=z.strictObject({target:stateTarget,paths:z.array(z.string()).optional()});
@@ -57,7 +57,14 @@ export function createState(store:WorldStore,notify?:Notify,threads?:RunStorage)
       }
     });
   }
-  return {query,update};
+  function latestRunSnapshot(sessionId:string,request:unknown={},window?:Window){
+    return runs.readSnapshot(sessionId,latestRunSnapshotRequest.parse(request),window);
+  }
+  function previousRunSnapshot(sessionId:string,request:unknown,window?:Window){
+    const {threadId,runId}=previousRunSnapshotRequest.parse(request);
+    return runs.readSnapshot(sessionId,{threadId,before:runId},window);
+  }
+  return {query,update,latestRunSnapshot,previousRunSnapshot};
 }
 
 export function stateNotifications(store:Pick<WorldStore,'saves'>,deliver:(id:string,name:string,data:StateEvent['data'])=>void):Notify {

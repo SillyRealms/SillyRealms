@@ -54,7 +54,7 @@ export function Composer({state,children}:{state:State;children:ReactNode}){
   const {runtime:r,changes}=state;
   const draft=useSyncExternalStore(changes,r.draft),extensions=useSyncExternalStore(changes,state.commands);
   const prediction=useSyncExternalStore(changes,state.prediction);
-  const {status,view}=useLive(),active=r.history().activeRunId;
+  const {status,view}=useLive(),active=status==='generating'?r.history().activeRunId:null;
   const {t,i18n}=useTranslation();
   const commands=useMemo(()=>[...systemCommands(id=>t('sessions:'+id)),...extensions],[extensions,t]);
   const sources=view?.ui;

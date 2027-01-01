@@ -15,7 +15,7 @@ function checkTarget<T extends {sessionId:string}>(result:T,id:string){
 }
 export const readView=(data:unknown,id:string)=>checkTarget(sessionDetail.parse(data),id);
 export const readInfo=(data:unknown,id:string)=>checkTarget(sessionInfo.parse(data),id);
-export const protocol=15;
+export const protocol=16;
 export type Locale='zh-CN'|'en'|'ja';
 const theme=z.object({id:z.string(),mode:z.string(),colors:z.record(z.string(),z.string()),frame:z.string(),host:z.string(),reading:z.string().optional()});
 export type Theme=z.infer<typeof theme>;
@@ -59,7 +59,7 @@ const mutable=field.extend({version:z.int().nonnegative().optional()});
 const page={limit:z.int().positive().optional(),cursor:id.optional()};
 // Keep original keys for World validation, including keys that record parsers strip.
 const stateValue=z.custom<import('./stage.js').Json>(value=>z.json().safeParse(value).success);
-import {stateTarget,stateWriteTarget} from './world.js';
+import {latestRunSnapshotRequest,previousRunSnapshotRequest,stateTarget,stateWriteTarget} from './world.js';
 const group=z.strictObject({scope:id,scopeId:z.string()});
 const addr=group.extend({key:id});
 const change=addr.extend({ifMatch:z.strictObject({id,version:z.int().positive()}).optional()});
@@ -74,6 +74,8 @@ export const methods={
   'runData.get':field.extend({sessionId:id.optional()}),
   'runData.query':thread.extend({...page,key:id,sessionId:id.optional()}),'runData.set':mutable.extend({value:z.json()}),'runData.delete':mutable,
   'state.query':z.strictObject({target:stateTarget,paths:z.array(z.string()).optional()}),
+  'state.latestRunSnapshot':latestRunSnapshotRequest,
+  'state.previousRunSnapshot':previousRunSnapshotRequest,
   'state.update':z.strictObject({target:stateWriteTarget,updates:z.array(z.strictObject({path:id,value:stateValue}))}),
   'plugin.get':addr,'plugin.list':group.extend(page),'plugin.set':change.extend({value:z.json(),sort:z.int().optional()}),'plugin.delete':change,
   'models.list':z.strictObject(page),'models.describe':z.strictObject({modelConfigId:id,operation:z.literal('tts')}),

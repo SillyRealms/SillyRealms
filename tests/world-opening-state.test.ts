@@ -33,86 +33,99 @@ it('validates every opening before installation with a field-specific path',asyn
   expect(library.page().items).toEqual([]);
 });
 
-it('seeds exact roots once, preserves definitions and sparse author overrides across replacements and reopening',async()=>{
-  const {library,saves,thread,read,db,root}=await world();
+it('keeps opening overrides in the card without generating run data on creation, replacement or reopening',async()=>{
+  const {library,saves,thread,read,db,root,state}=await world();
   const c=source({money:0,bag:{updated:true}});
   await library.import(json(c));
   expect(()=>saves.create({...poor,state:{run:{money:1}}} as typeof poor)).toThrow();
   const {sessionId}=saves.create(poor),t={sessionId,threadId:'main'};
   const opening=thread.tip(t)!.runId;
-  const row=()=>thread.runData(t,opening,'world').get('state');
-  const first=row();
-  expect(first).toMatchObject({version:1,value:{values:{money:0,marketClosed:true,stallId:'001',bag:{updated:true}}}});
-  expect(first?.value).toStrictEqual({values:{money:0,marketClosed:true,stallId:'001',bag:{updated:true}}});
-  expect(library.details('demo').openings[1]?.state).toEqual({run:{money:0,bag:{updated:true}}});
+  expect(thread.getRun(t,opening).messages).toMatchObject([{role:'assistant',content:'Hello Player'}]);
+  expect(thread.runData(t,opening,'world').get('state')).toBeNull();
+  expect(state.query(sessionId,{target:{scope:'run'}})).toEqual([]);
+  expect(read.display(sessionId)?.openings[1]?.state).toEqual({run:{money:0,bag:{updated:true}}});
   expect(library.details('demo').state?.run).toEqual(c.data.state.run);
   const file=json(source({...overrides,money:50}));
   const {token}=await conflict(library.import(file));
   await library.import(file,{action:'replace',token,targetId:'demo'});
   saves.update(sessionId,{title:'new'});
   expect(read.display(sessionId)?.revision).toBe(2);
-  expect(row()).toEqual(first);
+  expect(read.display(sessionId)?.openings[1]?.state).toEqual({run:{...overrides,money:50}});
   const next=saves.create({...poor,expectedRevision:2});
-  const target={...next,threadId:'main'};
-  expect(thread.runData(target,thread.tip(target)!.runId,'world').get('state')?.value)
-    .toEqual({values:{...overrides,money:50}});
+  for(const id of [sessionId,next.sessionId])expect(state.query(id,{target:{scope:'run'}})).toEqual([]);
   db.close();
   const reopened=openDatabase({root});
   try{
     expect(createWorldStore(reopened).saves.binding(sessionId)?.openingId).toBe('poor');
-    expect(reopened.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(2);
+    expect(reopened.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
   }finally{reopened.close();}
 });
-it('writes no opening row for absent or empty run definitions',async()=>{
-  const {library,saves,db}=await world();
+
+it('writes no opening or admitted state for absent or empty run definitions',async()=>{
+  const {library,saves,db,runtime}=await setup();
   for(const id of ['absent','empty']){
     const c=card(id);
     if(id==='empty')Object.assign(c.data.state,{run:[]});
     await library.import(json(c));
-    saves.create({...choice,worldId:id});
+    const {sessionId}=saves.create({...choice,worldId:id});
+    const result=await runtime.getSessionRuntime(sessionId).run({agentId:'narrative',input:'go'},accepted);
+    expect(result.status).toBe('completed');
   }
   expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
 });
 
-it('keeps state out of prompts unless requested, reads the last actual value and never auto-settles',async()=>{
-  const {library,saves,thread,runtime,definition,requests,store}=await setup();
+const updates=(money:number)=>Object.entries({...overrides,money}).map(([path,value])=>({path,value}));
+
+it('projects only explicitly written state and never copies it into new runs',async()=>{
+  const {library,saves,thread,runtime,definition,requests,store,state}=await setup();
   await library.import(json(source()));
   const {sessionId}=saves.create(poor),t={sessionId,threadId:'main'};
   const tip=thread.tip(t)!;
   const rt=runtime.getSessionRuntime(sessionId);
-  const run=()=>rt.run({agentId:'narrative',input:'go',threadId:'main'},accepted);
   const definitions=vi.spyOn(store.projection,'definitions');
+  const row=(id:string)=>thread.runData(t,id,'world').get('state');
+  const atAdmission=vi.fn(({runId}:{runId:string})=>row(runId));
+  const run=async()=>{
+    const result=await rt.run({agentId:'narrative',input:'go'},{accepted:atAdmission});
+    expect(result.status).toBe('completed');
+    expect(atAdmission).toHaveLastReturnedWith(null);
+    expect(row(result.runId)).toBeNull();
+    return result.runId;
+  };
   const first=await run();
-  expect(first.status).toBe('completed');
   expect(requests).toHaveLength(1);
   expect(JSON.stringify(requests[0]!.messages)).not.toContain('可支配');
   expect(definitions).not.toHaveBeenCalled();
-  expect(thread.runData(t,first.runId,'world').get('state')).toBeNull();
   definition.instructions=[{id:'main',content:'saved=<%- JSON.stringify(state.run) %>'}];
   await run();
-  expect(system(requests[1]!)).toContain('"money":0');
-  expect(system(requests[1]!)).not.toContain('可支配');
-  expect(system(requests[1]!)).not.toContain('"min"');
-  thread.runData(t,first.runId,'world').set('state',{values:{...overrides,money:78}},0);
+  expect(system(requests[1]!)).toContain('saved={}');
+  expect(definitions).toHaveBeenCalledExactlyOnceWith('demo','run');
+  const write=state.update(sessionId,{target:{scope:'run',runId:first},updates:updates(78)});
+  expect(write.map(r=>r.success)).toEqual([true,true,true,true]);
+  definitions.mockClear();
   await run();
   expect(system(requests[2]!)).toContain('"money":78');
-  expect(thread.history(t,{kind:'through',entryId:tip.entryId}).runData('world').page({key:'state',limit:1}).items[0]?.value)
-    .toEqual({values:overrides});
+  expect(system(requests[2]!)).not.toContain('可支配');
+  expect(system(requests[2]!)).not.toContain('"min"');
+  expect(atAdmission).toHaveBeenCalledTimes(3);
+  expect(thread.history(t,{kind:'through',entryId:tip.entryId}).runData('world').page({key:'state'}).items).toEqual([]);
+  expect(thread.history(t).runData('world').page({key:'state'}).items).toMatchObject([{runId:first,version:1,value:{values:{...overrides,money:78}}}]);
   runtime.createThread(sessionId,'side');
   await rt.execute({agentId:'narrative',threadId:'side',input:'hello'});
   expect(system(requests[3]!)).toContain('saved={}');
   expect(system(requests[3]!)).not.toContain('"value":');
   expect(requests.map(q=>q.phase)).toEqual(['initial','initial','initial','initial']);
-  expect(definitions).toHaveBeenCalledTimes(3);
-  expect(definitions).toHaveBeenCalledWith('demo','run');
+  expect(definitions.mock.calls).toEqual([['demo','run'],['demo','run']]);
 });
 
-it('fails before admission on a corrupt latest row and never falls back to a previous value',async()=>{
-  const {library,saves,thread,runtime,definition,requests}=await setup();
+it('only reads a corrupt latest row if the template references run state',async()=>{
+  const {library,saves,thread,runtime,definition,requests,state}=await setup();
   await library.import(json(source()));
   const {sessionId}=saves.create(poor),t={sessionId,threadId:'main'};
   const rt=runtime.getSessionRuntime(sessionId);
   const run=()=>rt.run({agentId:'narrative',input:'go',threadId:'main'},accepted);
+  const target={scope:'run',runId:thread.tip(t)!.runId};
+  expect(state.update(sessionId,{target,updates:updates(5)}).every(r=>r.success)).toBe(true);
   const first=await run();
   thread.runData(t,first.runId,'world').set('state',{values:{money:0}},0);
   definition.instructions=[{id:'main',content:'<%- state.run %>'}];
@@ -120,6 +133,25 @@ it('fails before admission on a corrupt latest row and never falls back to a pre
   await expect(run()).rejects.toThrow('STATE_SCHEMA_MISMATCH');
   expect(thread.tip(t)).toEqual(before);
   expect(requests).toHaveLength(1);
+  definition.useWorld=false;
+  definition.instructions=[];
+  const result=await run();
+  expect(result.status).toBe('completed');
+  expect(thread.runData(t,result.runId,'world').get('state')).toBeNull();
+});
+
+it('does not create world state for temporary calls or a cancelled run',async()=>{
+  const {library,saves,thread,runtime,db}=await setup();
+  await library.import(json(source()));
+  const t={...saves.create(poor),threadId:'main'};
+  const rt=runtime.getSessionRuntime(t.sessionId),input={agentId:'narrative',input:'go'};
+  const before=thread.tip(t);
+  await rt.execute(input);
+  await rt.complete({messages:[{role:'user',content:'go'}]});
+  expect(thread.tip(t)).toEqual(before);
+  const result=await rt.run(input,{accepted({runId}){void rt.stop('main',runId);}});
+  expect(result.stopReason).toBe('cancelled');
+  expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
 });
 
 it('roundtrips sparse opening overrides without leaking one save into another',async()=>{
@@ -138,16 +170,17 @@ it('roundtrips sparse opening overrides without leaking one save into another',a
   const installed=copy.library.details('demo');
   expect(installed.state?.run).toEqual(fields);
   expect(installed.openings[1]!.state).toEqual({run:{gold:0}});
-  for(const [options,gold] of [[poor,0],[choice,100],[poor,0]] as const){
+  for(const options of [poor,choice,poor]){
     const t={...copy.saves.create(options),threadId:'main'};
-    const data=copy.thread.runData(t,copy.thread.tip(t)!.runId,'world');
-    expect(data.get('state')?.value).toEqual({values:{gold,energy:10}});
-    data.set('state',{values:{gold:99,energy:11}},1);
+    const target={scope:'run',runId:copy.thread.tip(t)!.runId};
+    expect(copy.state.query(t.sessionId,{target})).toEqual([]);
+    const updates=[{path:'gold',value:99},{path:'energy',value:11}];
+    expect(copy.state.update(t.sessionId,{target,updates}).map(r=>r.success)).toEqual([true,true]);
   }
 });
 
 it('reads sparse state by run sequence across compaction, late writes, failed turns and tail deletion',async()=>{
-  const {library,saves,thread,runtime,definition,requests,params,db}=await setup();
+  const {library,saves,thread,runtime,definition,requests,params,db,state}=await setup();
   await library.import(json(source()));
   const t={...saves.create(poor),threadId:'main'},other=saves.create(choice);
   const rt=runtime.getSessionRuntime(t.sessionId);
@@ -156,41 +189,48 @@ it('reads sparse state by run sequence across compaction, late writes, failed tu
     await runtime.getSessionRuntime(sessionId).execute({agentId:'narrative',input:'read',threadId:'main'});
     return system(requests.at(-1)!);
   };
-  definition.instructions=[{id:'main',content:"balance=<%- state.run.money %>"}];
+  definition.instructions=[{id:'main',content:"balance=<%- state.run.money ?? 'empty' %>"}];
   const first=await run('long story '.repeat(900));
-  const old=thread.runData(t,first.runId,'world');
-  old.set('state',{values:{...overrides,money:21}},0);
+  const write=(runId:string,money:number)=>{
+    const results=state.update(t.sessionId,{target:{scope:'run',runId},updates:updates(money)});
+    expect(results.map(r=>r.success)).toEqual([true,true,true,true]);
+  };
+  write(first.runId,21);
   definition.context.maxContextTokens=900;
   const second=await run('continue');
   expect(thread.history(t).reader.page({view:'full'}).items.some(e=>e.type==='compaction')).toBe(true);
   expect(system(requests.at(-1)!)).toContain('balance=21');
   definition.context.maxContextTokens=65536;
-  thread.runData(t,second.runId,'world').set('state',{values:{...overrides,money:37}},0);
-  old.set('state',{values:{...overrides,money:25}},1);
+  write(second.runId,37);
+  write(first.runId,25);
   params.fail=true;
   const stopped=await run('fails');
   expect(stopped.status).toBe('stopped');
+  expect(thread.runData(t,stopped.runId,'world').get('state')).toBeNull();
   params.fail=false;
   thread.runData(t,stopped.runId,'world').set('different',{values:{...overrides,money:99}},0);
   expect(await view()).toContain('balance=37');
-  expect(await view(other.sessionId)).toContain('balance=500');
+  expect(await view(other.sessionId)).toContain('balance=empty');
   thread.deleteTail(t,stopped.runId);
   thread.deleteTail(t,second.runId);
   expect(await view()).toContain('balance=25');
   thread.deleteTail(t,first.runId);
-  expect(await view()).toContain('balance=0');
-  expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(2);
+  expect(await view()).toContain('balance=empty');
+  expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
 });
 
 it('shares one run projection across instruction, character and lore, skipping previously injected bodies',async()=>{
-  const {library,saves,store,runtime,definition,requests}=await setup();
+  const {library,saves,store,runtime,definition,requests,state,thread}=await setup();
   const c=source();
   const amount="<%- state.run.money %>";
   const load={mode:'onMention',keywords:['market']};
   Object.assign(c.data.characters[1]!,{prompt:'character '+amount,load});
   Object.assign(c.data,{lorebook:[{id:'lore',prompt:'lore '+amount,load}]});
   await library.import(json(c));
-  const rt=runtime.getSessionRuntime(saves.create(poor).sessionId);
+  const t={...saves.create(poor),threadId:'main'};
+  const target={scope:'run',runId:thread.tip(t)!.runId};
+  expect(state.update(t.sessionId,{target,updates:updates(0)}).every(r=>r.success)).toBe(true);
+  const rt=runtime.getSessionRuntime(t.sessionId);
   const fields=vi.spyOn(store.projection,'definitions');
   const run=()=>rt.run({agentId:'narrative',input:'market',threadId:'main'},accepted);
   definition.instructions=[{id:'main',content:'instruction '+amount}];

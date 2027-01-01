@@ -6,10 +6,9 @@ import { isReleaseVersion } from './release-version.js';
 
 import { parseSRAssetUri, validateExternalAsset } from '../../infra/files/package-path.js';
 import {
-  validateStateSchema,
+  validateStateSchema, validateStateValue,
   type StateSchema, type Json, StateValidationError,
 } from '../state/schema/definition.js';
-import {openingValues} from '../state/schema/run.js';
 import {WorldError} from './error.js';
 import { invalidUserNameReference, userNameReferenceHint } from './prompt-template.js';
 import { compileTemplate } from '../../infra/templates/compiler.mjs';
@@ -191,10 +190,16 @@ export function validateCard(raw: unknown): WorldCard {
   });
   validatePresentationReferences(card.data);
   const selectableIds = new Set(card.data.characters.filter(character => character.userSelectable).map(character => character.id));
+  const runFields = new Map(card.data.state?.run?.map(field => [field.id, field]));
   card.data.openings.forEach((opening, index) => {
     if (opening.state) {
-      try { openingValues(card.data.state?.run,opening.state.run); }
-      catch (error) {
+      try {
+        for (const [id, value] of Object.entries(opening.state.run)) {
+          const field = runFields.get(id);
+          if (!field) throw new StateValidationError('STATE_NOT_FOUND', 'run', id);
+          validateStateValue(field, value, id, 'run');
+        }
+      } catch (error) {
         if (!(error instanceof StateValidationError)) throw error;
         throw new CardError('$.data.openings[' + index + '].state.run.' + error.path,error.message);
       }

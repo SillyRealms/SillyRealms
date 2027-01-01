@@ -7,8 +7,14 @@ import type {BoundSkill} from '../skills/index.js';
 export type Need = Readonly<{ includeVariables:boolean, includeContext: boolean, toolNames: readonly string[], skillNames?:readonly string[] }>
 export type WorldAccess=Readonly<{
   world?:import('@sillyrealms/contracts/session').WorldDisplay;
-  state?:{query(request:unknown):unknown;update?(request:unknown):unknown};
+  state?:{
+    query(request:unknown):unknown;
+    latestRunSnapshot(request?:unknown):unknown;
+    previousRunSnapshot(request:unknown):unknown;
+    update?(request:unknown):unknown;
+  };
 }>;
+export type StateMethod=keyof NonNullable<WorldAccess['state']>;
 export type Binding = WorldAccess & Readonly<{
   executionId: string
   threadId?: string

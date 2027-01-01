@@ -4,12 +4,11 @@ import type {Bindings} from '../binding.js';
 import type {createSessionRuntime,Origin,RunRequest,TemporaryRequest,DirectRequest} from '../../platform/session-runtime/index.js';
 import {requestFlow,type Track} from '../stream.js';
 import type {Access} from '../access.js';
-import type {Hub} from '../subscriptions.js';
 import {id,json} from '../request.js';
 import {ok} from '../response.js';
 const base='/sessions/:id/threads/:threadId/runs';
-type Server=Pick<ReturnType<typeof createSessionRuntime>,'sessionTasks'|'execute'|'complete'|'temporaryProgress'>;
-export function agentRoutes(api:Hono,access:Access,server:Server,hub:Hub,track:Track,
+type Server=Pick<ReturnType<typeof createSessionRuntime>,'sessionTasks'|'execute'|'complete'>;
+export function agentRoutes(api:Hono,access:Access,server:Server,track:Track,
   bindings:Bindings,plugin:(id:string)=>{name:string;version:string}){
   function origin(c:Context,sid?:string):Origin{
     const binding=c.req.header('X-SR-Binding')!==undefined?bindings.read(c,sid):undefined;
@@ -28,10 +27,10 @@ export function agentRoutes(api:Hono,access:Access,server:Server,hub:Hub,track:T
     const raw=await json<RunRequest>(c);
     if(raw.threadId!==undefined&&raw.threadId!==threadId)throw Error('INVALID_THREAD');
     const caller=origin(c,sessionId);
-    return requestFlow(track,c,async(signal,send,observe)=>{
+    return requestFlow(track,c,async(signal,send)=>{
       const {runId,status,stopReason,usage,text}=await server.sessionTasks(sessionId).run({...raw,threadId},{
+        progress:send,
         accepted({runId,userEntryId,tipEntryId}){
-          observe(hub,sessionId,runId);
           send('accepted',{sessionId,threadId,runId,userEntryId,tipEntryId});
         },
       },signal,caller);
@@ -49,10 +48,9 @@ export function agentRoutes(api:Hono,access:Access,server:Server,hub:Hub,track:T
     const caller=origin(c,sessionId);
     const runtime=sessionId?server.sessionTasks(sessionId):server;
     return requestFlow(track,c,async(signal,send)=>{
-      const progress=server.temporaryProgress(send);
       const {text,finishReason,usage}=op==='complete'?
-        await runtime.complete(input as DirectRequest,progress,signal,caller):
-        await runtime.execute(input as TemporaryRequest,progress,signal,caller);
+        await runtime.complete(input as DirectRequest,{progress:send},signal,caller):
+        await runtime.execute(input as TemporaryRequest,{progress:send},signal,caller);
       return {text,finishReason,usage};
     });
   });

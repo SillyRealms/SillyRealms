@@ -142,7 +142,7 @@ Web 不会自动读取或搬迁原目录 `~/.sillyrealms-next/web`。如需重�
 
 ## 上下文贡献升级
 
-同一次提交构建服务端、Contracts 0.3.0、[前端 SDK 0.5.0](../authoring.md#前端-sdk-050)、插件 SDK 0.4.0、Host 和 Frame，核对[桥协议 15](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
+同一次提交构建服务端、Contracts 0.4.0、[前端 SDK 0.6.0](../authoring.md#前端-sdk-060)、插件 SDK 0.4.0、Host 和 Frame，核对[桥协议 16](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
 
 发布前核对声明 `dynamicContext` 的脚本。临时和持久贡献均包含 key、title、content、retention，说明使用 detail。工具、历史引用、UI 和资源使用 `providerType` 与 `providerId` 确认身份。预设选择由 `useWorld` 和有序 `plugins` 数组决定。
 

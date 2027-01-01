@@ -119,9 +119,11 @@ const bootstrap=`((rpc,finish,exception,fail)=>{
     for(const name of methods){
       const [group,operation]=name.split('.');
       const invoke=port(name,strictPortArgs);
-      (ctx[group]??={})[operation]=group!=='state'?invoke:operation==='query'?
-        (target,paths)=>invoke(paths===undefined?{target}:{target,paths}):
-        (target,updates)=>invoke({target,updates});
+      const api=ctx[group]??={};
+      if(name==='state.query')api[operation]=(target,paths)=>invoke(paths===undefined?{target}:{target,paths});
+      else if(name==='state.update')api[operation]=(target,updates)=>invoke({target,updates});
+      else if(name==='state.latestRunSnapshot')api[operation]=(options={})=>invoke(options);
+      else api[operation]=invoke;
     }
     let handler=entry;
     for(const key of path)handler=property(handler,key);

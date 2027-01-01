@@ -10,7 +10,7 @@ import css from './Trace.module.css';
 
 type Props={budget:NodeInfo|undefined;revision:number;trace:TraceClient;id:string;selected:{node:NodeInfo;part?:string;parent?:NodeInfo};current:NodeInfo;close:()=>void};
 export function PayloadDialog({trace,id,selected,current,close,revision,budget}:Props){
-  const {t,parts,title,status}=useLabels();
+  const {t,parts,title,status,phase,reason}=useLabels();
   const [detail,set]=useState<NodeDetail>(),[error,fail]=useState(false);
   const [active,change]=useState(selected.part);
   const {nodeId,endedAt}=current;
@@ -22,7 +22,7 @@ export function PayloadDialog({trace,id,selected,current,close,revision,budget}:
   },[trace,id,nodeId,endedAt,changeVersion]);
   const node=detail?.node??current;
   const model=node.kind==='model',handler=!!selected.parent;
-  const tabs=[...new Set([...(model?['parameters','input','request','response','result']:handler?['input','output','result']:[]),...detail?.parts??[]])];
+  const tabs=model?['request','response']:[...new Set([...(handler?['input','output','result']:[]),...detail?.parts??[]])];
   if(node.kind==='context'&&budget)tabs.push('assembled');
   const key=active??tabs[0];
   const noContract=t('无返回值契约','No return value contract','戻り値の契約なし');
@@ -32,21 +32,23 @@ export function PayloadDialog({trace,id,selected,current,close,revision,budget}:
     <div className={css.meta}>
       <strong data-status={node.status}>{status[node.status]}</strong>
       <span>{duration(node.startedAt,node.endedAt)}</span>
-      {node.meta.model&&<span>{node.meta.model} · {node.meta.phase}</span>}
+      {node.meta.model&&<span>{node.meta.model}{node.meta.phase&&' · '+phase[node.meta.phase]}</span>}
       {usage&&<span>{t('输入','Input','入力')} {usage.inputTokens} · {t('输出','Output','出力')} {usage.outputTokens} tokens</span>}
     </div>
     <div className={css.identifier}>{new Date(node.startedAt).toISOString()} → {node.endedAt?new Date(node.endedAt).toISOString():'…'}</div>
-    <div className={css.identifier}>nodeId · {nodeId}</div>
+    {model&&node.meta.error&&<p className={css.note}>{reason(node.meta.error)}</p>}
+    <div className={css.identifier}>{t('节点 ID','Node ID','ノード ID')} · {nodeId}</div>
     {node.meta.participant&&<div>{node.meta.name} · {node.meta.participant.providerId} · {node.meta.participant.version}</div>}
     <nav className={css.tabs}>
       {tabs.map(part=><Button variant="tab" aria-current={key===part?'page':undefined} key={part} onClick={()=>change(part)}>
-        {model&&part==='input'?t('消息与工具','Messages & tools','メッセージとツール'):parts[part]??part}
+        {parts[part]??part}
       </Button>)}
     </nav>
     {error?<p role="alert">{t('详情读取失败','Cannot read details','詳細の取得に失敗しました')}</p>:
       !detail?<p>{t('加载中…','Loading…','読込中…')}</p>:
       handler&&key==='output'?<p>{noContract}</p>:
       handler&&key==='result'?<JsonView value={node}/>:
+      model&&key==='response'&&node.status==='running'?<p>{t('等待完整响应…','Waiting for the full response…','応答の完了を待っています…')}</p>:
       !key||(!detail.parts.includes(key)&&body===nodeId)?<p>{t('不可用','Unavailable','利用不可')}</p>:
       <Body key={key} trace={trace} id={id} node={body} part={key==='assembled'?'result':key} chunks={detail.chunks[key]??0}/>}
   </Modal>;
@@ -60,9 +62,9 @@ function Body({trace,id,node,part,chunks}:{chunks:number;trace:TraceClient;id:st
   const parsed=useMemo<unknown>(()=>{
     if(!formatted||next!==null||!text)return;
     try{
-      return part==='response'?text.trimEnd().split('\n').map(line=>JSON.parse(line)):JSON.parse(text);
+      return JSON.parse(text);
     }catch{return undefined;}
-  },[text,next,formatted,part]);
+  },[text,next,formatted]);
   useEffect(()=>{
     if(through>0&&next===null&&through<chunks)read(through);
   },[through,next,chunks]);

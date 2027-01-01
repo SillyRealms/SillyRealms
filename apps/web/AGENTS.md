@@ -13,13 +13,13 @@
 - 协议变更同时核对 contracts 守卫、服务端具名请求、组件与命令及真实双来源浏览器测试。正式执行和临时请求分开处理取消。
 - 输入框内置的只读系统命令由 Frame 本地分派，数据经现有受限桥查询。系统命令和扩展命令按来源区分，扩展注册、权限与正式提交保持独立。扩展命令按来源和命令 ID 注册。显式选择、编辑与分派使用同一身份，目标注销后不得转交同名命令。插件和世界卡命令分派后立即释放输入框，不占用正式提交锁。命令注销时取消其任务，异步完成或报错不得清除后续草稿。
 - StoryView 删除和重新生成固定目标轮次，共用会话提交互斥。删除回执和平台事件使用相同的服务端时间戳，按 deletedRunId 在更新历史和通知组件前去重。状态查询目标独立于刷新条件。
-- Host 和 Frame 保留会话事件的来源，先核对来源再处理平台行为。SDK 按订阅条件筛选公开通知，单次请求进度独立处理。
+- Host 和 Frame 保留会话事件的来源，先核对来源再处理平台行为。Host 按执行方式校验单次请求进度。Frame 只从目标线程的平台轮次事件更新历史，执行通知、状态变化和请求回调不能触发历史插入或改变最新轮次。
 - Frame 区分恢复快照和实时追加的正文。SDK 阅读器负责合并绘制、复用正文节点和释放动画。流式与静态文档共用 Markdown、安全清理和资源归属规则，显示节奏不得改变消息、正则匹配或任务状态。
-- Frame 15 只使用 session、world、plugin。世界介绍与插件页面共用 PackageView，Host 选择 pages.home 或 pages.settings 和 fill 或 autoHeight 布局。只有会话请求世界与已启用插件的 UI 目录。Android 文件与语音接口只在 Host 适配，页面不持有本地服务鉴权令牌。
+- Frame 16 只使用 session、world、plugin。世界介绍与插件页面共用 PackageView，Host 选择 pages.home 或 pages.settings 和 fill 或 autoHeight 布局。只有会话请求世界与已启用插件的 UI 目录。Android 文件与语音接口只在 Host 适配，页面不持有本地服务鉴权令牌。
 
 - 阅读器的轮次展示和按需详情分开维护。详情查询由平台发起，组件和命令不能借用平台身份读取调用参数与结果。
 - 共享视觉令牌、样式、国际化、无业务控件归 ui。管理页和舞台复用这些公开入口，样式导入和内联 CSS 也遵守模块边界。编辑器以纯文本为数据源，语法着色只用于显示。
-- SDK 0.5.0 的 SessionView 只公开深度冻结的 sessionId、title、runtimeConfig、thread。配置 agentId 投影自 effectiveAgentId。Session 和 World 独立订阅，服务 Hook 不订阅快照，同目标时保持引用。命令只向已提交回调传 rawArgs、signal。Host 按插件 ID、页面和 instanceId 重挂插件页面，切换语言、主题或固定偏好保留实例，设置绑定仅随 PluginData 四项与 RunData 两项读取请求传递，不进入 Frame。
+- SDK 0.6.0 的 SessionView 只公开深度冻结的 sessionId、title、runtimeConfig、thread。配置 agentId 投影自 effectiveAgentId。Session 和 World 独立订阅，服务 Hook 不订阅快照，同目标时保持引用。命令只向已提交回调传 rawArgs、signal。Host 按插件 ID、页面和 instanceId 重挂插件页面，切换语言、主题或固定偏好保留实例，设置绑定仅随 PluginData 四项与 RunData 两项读取请求传递，不进入 Frame。
 - Host 维护会话配置、导航和模型选择，Frame 维护舞台、输入框与组件交互。组件定位由 Host 发送目标标识，Frame 在本地测量、高亮并反馈状态，定位不拦截舞台点击。页面、舞台与 SDK 不得跨文档直接读取对方 DOM 或引入其他应用的实现。
 - 调整界面时验证桌面与窄屏、浅色与深色以及有内容的交互状态。截图对照方法见 [Web 界面](../../docs/web-ui.md)。
 - 打开或关闭浮层、切换视图、排序、重置和保存时不主动聚焦操作控件或恢复触发器焦点。显式聚焦限于用户发起的输入和键盘导航。保留模态隔离、Tab 循环、Esc 退出和键盘焦点提示，业务选中状态独立于焦点。不要用全局隐藏轮廓或强制失焦修补交互。
@@ -35,4 +35,4 @@
 
 Host 先订阅再并行读取详情、UI 目录和目标 Thread 首屏。GET 不写入配置，补模型仅限进入且模型为空的条件 PATCH。玩家偏好只存关闭项及手动排序。Host 通过 contracts/stage 的 resolveUI 计算一份有效目录。Frame 不读取观测开关，SDK 组件不接收展开偏好。世界绑定来自详情 world，组件、命令、资源和局部状态使用 providerType 与 providerId 共同定位。
 
-Frame 15 的世界定义保留作者数据。组件使用 world.worldId 定位安装，world.id 仅指作品。run 订阅区分最新和指定轮次，写入必须指定 runId，删轮和重新生成后按绑定重新读取。
+Frame 16 的世界定义保留作者数据。组件使用 world.worldId 定位安装，world.id 仅指作品。run 订阅区分最新和指定轮次，写入必须指定 runId，删轮和重新生成后按绑定重新读取。

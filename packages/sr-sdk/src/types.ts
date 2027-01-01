@@ -5,7 +5,7 @@ import type {ComponentConfig} from '@sillyrealms/contracts/session';
 import type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
 import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeleted,RunDataKey,RunDataRow,RunDataPage,SessionEventData,SessionEvent,
   PlatformEvent,ProviderEvent,ThreadUsage} from '@sillyrealms/contracts/session-events';
-import type {AgentProgress,TextResult,RunResult} from '@sillyrealms/contracts/stream';
+import type {AgentProgress,CompleteProgress,TextResult,RunResult} from '@sillyrealms/contracts/stream';
 import type {ImageInput,ImageResult,TtsInput,TtsResult,TtsDescription} from '@sillyrealms/contracts/media';
 import type {Locale} from '@sillyrealms/contracts/frame';
 
@@ -73,12 +73,13 @@ export interface Composer {
   setDraft(text:string): Promise<SetDraftResult>
   offerPrediction(text:string): () => void
 }
-export type AgentControls<Id extends string | null = string | null> = RequestOptions & {
+type ProgressControls<P extends AgentProgress> = RequestOptions & {
   /** Server-side deadline in milliseconds. */
   timeoutMs?: number
   /** Progress for this request only. */
-  onEvent?(e: AgentProgress<Id>): void
+  onEvent?(e: P): void
 }
+export type AgentControls<Id extends string | null = string | null> = ProgressControls<AgentProgress<Id>>
 export type RunControls = AgentControls<string> & {
   /** The server committed the turn. After this point use RunAPI.stop to stop generation. */
   onAccepted?(runId: string): void
@@ -97,7 +98,7 @@ export interface AgentAPI {
    *   options: {maxOutputTokens:128}, tag:'translation'
    * })
    */
-  complete(req: Omit<DirectRequest,'timeoutMs'>, controls?: AgentControls<null>): Promise<TextResult>
+  complete(req: Omit<DirectRequest,'timeoutMs'>, controls?: ProgressControls<CompleteProgress>): Promise<TextResult>
 }
 export type CommandText = string | { default: string, translations?: Partial<Record<Locale, string>> }
 export type CommandCall = Readonly<{rawArgs:string, signal:AbortSignal}>
@@ -111,7 +112,7 @@ export type SessionCommand={
   execute(call: CommandCall): void | Promise<void>
 }
 import type {WorldDefinition,StateTarget,Field,StateAPI as StateAccess} from '@sillyrealms/contracts/world';
-export type {StateTarget,StateWriteTarget,Field,WriteResult,WorldDefinition} from '@sillyrealms/contracts/world';
+export type {StateTarget,StateWriteTarget,Field,WriteResult,RunSnapshot,WorldDefinition} from '@sillyrealms/contracts/world';
 export type WorldView=WorldDefinition & Readonly<{openingId?:string;userCharacterId?:string}>;
 export interface StateAPI extends StateAccess {
   query(t:StateTarget, paths?:readonly string[],opts?: RequestOptions):Promise<readonly Field[]>

@@ -18,7 +18,7 @@
 }
 ```
 
-`pages` 可省略，声明时至少填写一个入口。两个字段各为 components 下单个 TSX 路径，可自建子目录。移除顶层 settings。主页使用主内容区，设置页在管理详情中显示。固定入口优先进入主页，没有主页时进入设置页。两者共用前端 SDK 0.5.0 和 Frame 15 和同一份数据权限。
+`pages` 可省略，声明时至少填写一个入口。两个字段各为 components 下单个 TSX 路径，可自建子目录。移除顶层 settings。主页使用主内容区，设置页在管理详情中显示。固定入口优先进入主页，没有主页时进入设置页。两者共用前端 SDK 0.6.0 和 Frame 16 和同一份数据权限。
 
 `pinned` 是可选布尔值，默认为 false。无页面时不能设为 true。首次安装仍默认停用。启用后按用户固定顺序显示导航，取消后再次固定排到末尾。停用、失败或升级移除页面时保留偏好并隐藏入口。无页面时即使曾经固定也不显示固定开关或打开主页按钮。升级与覆盖保留用户选择，卸载清除偏好，重装重新初始化。
 
@@ -198,7 +198,7 @@ export default function SceneCount({sessionId}: {sessionId: string}) {
 
 执行开始时固定已启用、加载成功且订阅对应事件的实例。仅提供 Hook 的插件也能收到通知，无须加入预设或 `complete.plugins`。回调异步执行，不能否决、改写或重试主任务。同一插件实例的 Hook 共用串行脚本队列，最多 16 个待完成任务，每次脚本调用含排队限时 10 秒。删除按提交时的实例单独派发。
 
-组件仍订阅平台会话事件 `run.completed`、`run.stopped`、`run.deleted`。插件发布 `weather.finished` 等会话事件不会触发服务端 Hook。
+组件通过 `agent.started`、`agent.finished` 观察会话内的执行，通过 `run.settled`、`run.deleted` 观察正式轮次结算与删除。插件发布 `weather.finished` 等会话事件不会触发服务端 Hook。
 
 ## Hook 发布会话事件
 
@@ -218,7 +218,7 @@ const hooks: LifecycleHooks = {
 }
 ```
 
-`emit` 只接受这两个字段。名称匹配 `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`，不能含斜杠、换行或空段。管理控制名 `session.event`、`session.deleted`、`trace.changed`、`plugins.changed`、`world.changed` 禁止发布。`run.completed`、`state.changed` 等普通名称可用，按结构化来源区分。`data` 必须是 JSON 对象，完整放进 `data.payload`。宿主填写根字段 `provider` 和 `data` 中的 `sessionId`、毫秒时间戳 `timestamp`、已知的 `threadId` 和正式受理后的 `runId`。同一会话内的所有组件都能读取公开通知，请勿发送凭据、推理上下文或私有存档全文。
+`emit` 只接受这两个字段。名称匹配 `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`，不能含斜杠、换行或空段。管理控制名 `session.event`、`session.deleted`、`trace.changed`、`plugins.changed`、`world.changed` 禁止发布。`run.settled`、`state.changed` 等普通名称可用，按结构化来源区分。`data` 必须是 JSON 对象，完整放进 `data.payload`。宿主填写根字段 `provider` 和 `data` 中的 `sessionId`、毫秒时间戳 `timestamp`、已知的 `threadId` 和正式受理后的 `runId`。同一会话内的所有组件都能读取公开通知，请勿发送凭据、推理上下文或私有存档全文。
 
 ## 订阅会话事件
 
@@ -239,7 +239,8 @@ useEffect(() => events.subscribe(
 | `subscribe(fn)` 或 `subscribe({}, fn)` | 当前会话全部公开事件 |
 | `subscribe({provider:{providerType:'world',providerId:world.worldId}}, fn)` | 当前世界安装产生的媒体事件 |
 | `subscribe({events:['state.changed']}, fn)` | 各来源的同名事件 |
-| `subscribe(['run.completed'], fn)` | 仅平台正式完成通知 |
+| `subscribe(['agent.started', 'agent.finished'], fn)` | 当前会话内三种调用的公开执行元数据 |
+| `subscribe(['run.settled'], fn)` | 平台正式轮次终态提交，按 `data.status` 区分成功或停止 |
 | `subscribe({provider:{providerType:'plugin',providerId:'demo/quest'}, events:['tts.completed']}, fn)` | 该插件的语音完成通知及同名 Hook 事件 |
 
 图片和语音事件使用 `image` 或 `tts` 加 `.created`、`.persisted`、`.completed` 或 `.stopped`。平台事件的 `provider` 为 null。媒体和插件通知的 `provider` 含 `providerType`、`providerId`，分别为 world 与安装 ID，或 plugin 与完整插件 ID。媒体通知用 `data.invocationId`、`componentId`、`seq` 和各阶段业务字段关联结果。同来源 Hook 的业务数据始终位于 `data.payload` 中，无法指定顶层调用 ID。详见[会话事件](session-runtime.md#会话事件)。
@@ -375,7 +376,7 @@ key 不能留首尾空白。title 和 content 必须包含非空白文字。deta
 })
 ```
 
-`agentFinished` 在服务端独立处理，前端收到 `run.completed` 时插件可能仍在执行。需要展示处理结果时订阅该插件发布的业务事件。执行期间不保留供插件调用的模型请求快照。
+`agentFinished` 在服务端独立处理，前端收到 `run.settled` 或 `agent.finished` 时插件可能仍在执行。需要展示处理结果时订阅该插件发布的业务事件。执行期间不保留供插件调用的模型请求快照。
 
 ## 安装与更新
 
@@ -468,3 +469,5 @@ const hooks: LifecycleHooks = {
 ```
 
 平台绑定会话、当前线程和可读上界，省略 threadId 即使用该线程。查询省略 runId 取上界内最近实存值。写入只接受已有轮次。更新使用绝对值，遵循[世界状态约束](world.md#状态读写)。其他插件可以读取这些公开值，各自的私有 RunData 仍按插件隔离。
+
+只读和可写的 `ctx.state` 都提供 `latestRunSnapshot()` 和 `previousRunSnapshot({ runId })`。前者读取可见上界内的最新快照，后者取指定轮次之前最近保存的快照。指定轮次本身必须在可读范围内。无快照返回 `null`。未绑定线程时调用任一方法都会收到 `THREAD_REQUIRED`，显式传入 `threadId` 也不能扩大权限。

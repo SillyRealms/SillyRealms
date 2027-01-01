@@ -149,7 +149,7 @@ function RecordRow({trace,item,expanded,toggle}:{trace:TraceClient;item:Summary;
   const labels=useLabels(),{t}=labels;
   const {executionId,threadId,agentName,agentId,mode,usage,startedAt,endedAt,status}=item;
   const hitRate=usage?.complete?ratio(usage.cacheReadTokens,usage.inputTokens):null;
-  const thread=threadId??t('无 Thread','No thread','スレッドなし');
+  const thread=threadId??t('无对话','No thread','スレッドなし');
   const agent=agentName??agentId??t('无预设','No preset','プリセットなし');
   return <article className={css.record} data-expanded={expanded}>
     <RowButton className={css.summary} aria-expanded={expanded} onClick={toggle}>
@@ -159,7 +159,7 @@ function RecordRow({trace,item,expanded,toggle}:{trace:TraceClient;item:Summary;
         <span className={css.tags}>
           <span data-tag="thread" title={thread}>{thread}</span>
           <span data-tag="agent" title={agent}>{agent}</span>
-          <span data-tag="mode" title={mode}>{mode}</span>
+          <span data-tag="mode" title={labels.mode[mode]+' · '+mode}>{labels.mode[mode]}</span>
         </span>
         <span data-status={status}>{labels.status[status]} · {duration(startedAt,endedAt)}</span>
       </span>

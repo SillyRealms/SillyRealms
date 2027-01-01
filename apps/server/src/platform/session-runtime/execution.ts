@@ -69,16 +69,28 @@ function code(error:unknown){
   return typeof name==='string'&&/^[A-Z][A-Z_0-9]*$/.test(name)?name:'EXECUTION_FAILED';
 }
 
-export function execution(request:ReturnType<typeof initialize>,lease:Acquired,signal:AbortSignal){
+type Publish=(name:'agent.started'|'agent.finished',data:Record<string,unknown>)=>void;
+export function execution(request:ReturnType<typeof initialize>,lease:Acquired,signal:AbortSignal,publish:Publish){
   const {meta,req,trace,initial}=request;
   const options:DispatchOptions={...trace&&{trace},...meta.caller.kind!=='platform'&&{instance:meta.caller.instance}};
   const userText=meta.mode==='run'&&'input' in req?{userText:req.input}:{};
   let current=identity(meta),started=false;
   let usage:RunUsage|undefined,finishReason:Reply['finishReason']|undefined;
+  // Project only the public execution identity. Hook inputs may contain caller-private data.
+  function notify(timestamp:number,status?:AgentFinishedInput['status']){
+    const {sessionId,threadId,runId,mode,executionId,agentId,caller}=current;
+    if(!sessionId)return;
+    publish(status?'agent.finished':'agent.started',{
+      sessionId,executionId,mode,agentId:agentId??null,caller,timestamp,
+      ...threadId&&{threadId},...runId&&{runId},...status&&{status},
+    });
+  }
   function start(){
     if(started)return;
     started=true;
-    lease.dispatch('agentStarted',{timestamp:Date.now(),...userText},current,options);
+    const timestamp=Date.now();
+    notify(timestamp);
+    lease.dispatch('agentStarted',{timestamp,...userText},current,options);
   }
   const hooks:ExecutionHooks={
     beforeCompaction:p=>lease.dispatch('beforeCompaction',{timestamp:Date.now(),...p},current,options),
@@ -110,6 +122,7 @@ export function execution(request:ReturnType<typeof initialize>,lease:Acquired,s
         ...errorCode&&{errorCode},...success&&result&&{...userText,text:result.text},
         ...formal&&{throughSeq:formal.throughSeq,throughEntryId:formal.throughEntryId,versions}};
       if(meta.mode==='run'&&!current.runId)delete options.data;
+      notify(param.timestamp,status);
       lease.dispatch('agentFinished',param,current,options);
       if(trace){
         if(usage)trace.update({usage});

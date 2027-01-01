@@ -101,7 +101,7 @@ function ThreadContents({runtime,sessionId,threadId,children}:{runtime:Runtime;s
     let timer:ReturnType<typeof setTimeout>|undefined;
     const off=runtime.subscribe(e=>{
       if(e.provider!==null||!('sessionId' in e.data)||e.data.sessionId!==sessionId||!('threadId' in e.data)||e.data.threadId!==threadId)return;
-      if(!['run.created','run.summarized','run.completed','run.stopped','run.deleted'].includes(e.event))return;
+      if(!['run.created','run.compacted','run.settled','run.settlement_failed','run.deleted'].includes(e.event))return;
       timer??=setTimeout(()=>{timer=undefined;refresh(n=>n+1);},45);
     });
     return ()=>{off();clearTimeout(timer);};

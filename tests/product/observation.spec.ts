@@ -2,16 +2,17 @@ import {expect,it} from 'vitest';
 import type {Locator} from 'playwright';
 import {bundle,browser,shippedCommandCount} from '../fixtures/browser.js';
 import {textConfig} from '../fixtures/model-credentials.js';
+import {response} from '../fixtures/model-server.js';
 import {choice} from '../fixtures/world.js';
 import {resolve} from 'node:path';
 import {commandPack} from '../fixtures/plugins/command.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 it.each([
-  ['zh-CN','会话面板','观测'],
-  ['en','Session panel','Observations'],
-  ['ja','セッションパネル','観測'],
-])('shows a single terminal event without a fabricated world observer in %s',async(locale,panelName,tab)=>{
+  ['zh-CN','会话面板','观测','正式执行','上下文组装','变量读取','首次请求','原始请求','原始响应'],
+  ['en','Session panel','Observations','Run','Build context','Variable reads','Initial request','Raw request','Raw response'],
+  ['ja','セッションパネル','観測','正式実行','コンテキスト構築','変数の読み取り','初回リクエスト','元のリクエスト','元の応答'],
+])('localizes trace details and shows a single terminal event in %s',async(locale,panelName,tab,mode,context,reads,phase,request,response)=>{
   const {page,setup,call,webOrigin,errors}=await browser(['ok']);
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
@@ -24,13 +25,25 @@ it.each([
   await record.getByRole('button').first().click();
   await expect.poll(()=>record.getByRole('button',{name:/agentFinished/}).count()).toBe(1);
   expect(await record.innerText()).not.toContain('sillyrealms/world');
+  expect(await record.locator('[data-tag=mode]').innerText()).toBe(mode);
+  const dialog=page.getByRole('dialog');
+  await record.getByText(context,{exact:true}).click();
+  await dialog.getByRole('button',{name:reads,exact:true}).click();
+  await expect.poll(()=>dialog.locator('pre').innerText()).toBe('[]');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await record.getByRole('button',{name:/#1/}).click();
+  await dialog.getByText(phase,{exact:false}).waitFor();
+  expect(await dialog.locator('nav button').allTextContents()).toEqual([request,response]);
   expect(errors).toEqual([]);
 },20000);
 
-it('keeps JSON roots expanded while nested values can be folded',async()=>{
-  const {page,setup,call,enter,errors}=await browser(['ok']);
+it('folds nested request values and updates the response tab only after the model finishes',async()=>{
+  const reply=response('Okay');
+  const {page,setup,call,enter,errors,requests}=await browser([reply]);
   const {sessionId,runs}=await setup();
-  await call(runs,'POST',{agentId:'narrative',input:'查看正文'},{'X-SR-Trace':'1'});
+  const running=call(runs,'POST',{agentId:'narrative',input:'查看正文'},{'X-SR-Trace':'1'});
+  await reply.received;
   await enter(sessionId);
   await page.getByRole('button',{name:'会话面板',exact:true}).click();
   await page.getByRole('tab',{name:'观测'}).click();
@@ -49,8 +62,17 @@ it('keeps JSON roots expanded while nested values can be folded',async()=>{
   await messages.click();
   expect(await payload.innerText()).toContain('查看正文');
   await dialog.getByRole('button',{name:'原始响应'}).click();
-  await expect.poll(()=>payload.innerText()).toMatch(/^\[/);
+  await dialog.getByText('等待完整响应…').waitFor();
+  expect(requests.filter(r=>r.path.includes('part=response'))).toHaveLength(0);
+  reply.release();
+  expect((await running).status).toBe('completed');
+  await expect.poll(()=>payload.innerText()).toContain('Okay');
+  expect(JSON.parse(await payload.innerText())).toMatchObject({
+    message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'Okay'}]},usage:{totalTokens:12}
+  });
   expect(await payload.locator(':scope > button').count()).toBe(0);
+  expect(requests.filter(r=>r.path.includes('part=response'))).toHaveLength(1);
+  if(process.env.SR_TRACE_SHOTS)await dialog.screenshot({path:process.env.SR_TRACE_SHOTS+'/response.png',animations:'disabled'});
   expect(errors).toEqual([]);
 },25000);
 
@@ -180,11 +202,11 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   await expect.poll(()=>rows.count()).toBe(1);
   const header=rows.first().getByRole('button').first();
   const mode=header.locator('[data-tag=mode]');
-  expect(await mode.innerText()).toBe('execute');
+  expect(await mode.innerText()).toBe('临时执行');
   expect(await header.innerText()).not.toContain('临时指令');
   await draft.fill('准备营业');await draft.press('Control+Enter');
   await expect.poll(()=>categories.allTextContents()).toEqual(['平台输入 1','临时指令 1']);
-  await expect.poll(()=>mode.innerText()).toBe('run');
+  await expect.poll(()=>mode.innerText()).toBe('正式执行');
   expect(await rows.count()).toBe(1);
   await draft.fill('继续营业');await draft.press('Control+Enter');
   await expect.poll(()=>rows.count()).toBe(2);
@@ -207,6 +229,11 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   expect(bodies()).toHaveLength(0);
   await rows.first().getByRole('button').first().click();
   await panel.getByText('上下文组装').waitFor();
+  const background=await panel.getByRole('button',{name:/上下文组装/}).evaluate(node=>{
+    const view=node.ownerDocument.defaultView!;
+    return [node.parentElement!,node.closest('article')!].map(el=>view.getComputedStyle(el).backgroundColor);
+  });
+  expect(background[0]).not.toBe(background[1]);
   expect(await panel.getByText(/支持的 Hook/).count()).toBe(0);
   await panel.getByRole('button',{name:/beforeModelRequest/}).click();
   await panel.getByText('查看 Hook 输入').waitFor();
@@ -272,7 +299,7 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   await expect.poll(()=>rows.count()).toBe(2);
   await categories.filter({hasText:/^临时指令 1/}).click();
   await expect.poll(()=>rows.count()).toBe(1);
-  expect(await mode.innerText()).toBe('execute');
+  expect(await mode.innerText()).toBe('临时执行');
   expect(await header.innerText()).not.toContain('临时指令');
   await checkSummary(header);
   expect(await categories.filter({hasText:/^世界组件/}).count()).toBe(0);
@@ -382,7 +409,8 @@ it('shows agentFinished as an ordinary hook and tracks plugin-initiated completi
   await record.getByRole('button',{name:/模型请求 #1/}).waitFor();
   expect(await record.innerText()).not.toContain(runId);
   expect(await header.innerText()).toContain('完成');
-  expect(await header.innerText()).toContain('complete');
+  expect(await header.innerText()).toContain('直接推理');
+  expect(await header.locator('[data-tag=thread]').innerText()).toBe('无对话');
   expect(await header.innerText()).toContain('12 tokens · 缓存命中率 60%');
   expect(await header.innerText()).not.toContain('Quest');
   expect(await record.innerText()).not.toContain('结束原因 · stop');
@@ -403,7 +431,7 @@ it('keeps plugin failure reasons and distinguishes unavailable cache usage from 
   await panel.getByText('≥ 0 tokens · 缓存命中率 —').waitFor();
   await complete();
   await panel.getByRole('button',{name:'Quest 1'}).click();
-  await panel.locator('article').getByRole('button',{name:/complete.*失败/}).click();
-  await panel.getByText('结束原因 · MODEL_OUTPUT_INVALID').waitFor();
+  await panel.locator('article').getByRole('button',{name:/直接推理.*失败/}).click();
+  await panel.getByText('结束原因 · 模型返回了不支持或不一致的正文 · MODEL_OUTPUT_INVALID').waitFor();
   expect(errors).toEqual([]);
 },25000);

@@ -9,18 +9,19 @@ test('strict event dictionary, target and media namespace',()=>{
   const tool={afterMessageId:'m',assistantEntryId:'m',toolCallId:'c',assistantSeq:3,order:0,label:'read',summary:''};
   const media={sessionId,invocationId:'i',componentId:'v',seq:1,timestamp};
   const saved={...run,tipEntryId:'m',savedMessageIds:['m']};
+  const execution={...thread,executionId:'exec',timestamp,caller:{type:'platform'},mode:'run',agentId:'story'};
   const entries:Record<string,object>={
-    'session.created':{sessionId,timestamp,tipEntryId:'m',opening:{threadId,runId,message:{...message,role:'assistant'}}},
     'session.configuration.updated':{sessionId},'thread.created':thread,'thread.deleted':thread,
+    'agent.started':execution,'agent.finished':{...execution,status:'completed',runId},
     'run.deleted':{...thread,deletedRunId:runId,latestRunId:null,tipEntryId:null,timestamp},
     'run.created':{...run,agentId:'story',tipEntryId:'m',messages:[message]},
-    'run.summarizing':run,'run.summarized':{...run,entryId:'x'},
+    'run.compacting':run,'run.compacted':{...run,entryId:'x'},
     'run.delta':{...run,messageId:'m',offset:0,status:'streaming',reasoningOffset:0,
       messages:[{role:'assistant',delta:{content:'我',reasoning_content:'思考'}}]},
     'run.tool':{...run,tool:{...tool,status:'success',resultEntryId:'k'}},
     'run.usage':{...run,usage:{inputTokens:2,outputTokens:3,cacheReadTokens:0,cacheWriteTokens:0,totalTokens:5,complete:true}},
-    'run.completed':saved,'run.stopped':{...saved,stop_reason:'cancelled'},
-    'state.changed':{scope:'global',path:'x',value:null},'storage.error':{...thread,runId,errorCode:'SETTLEMENT_FAILED'},
+    'run.settled':{...saved,status:'completed',stopReason:null},
+    'state.changed':{scope:'global',path:'x',value:null},'run.settlement_failed':{...thread,runId,errorCode:'SETTLEMENT_FAILED'},
   };
   const phases:Record<string,object>={};
   for(const op of ['image','tts'])Object.assign(phases,{
@@ -53,14 +54,42 @@ test('strict event dictionary, target and media namespace',()=>{
     }
   }
   expect(()=>readSessionEvent({provider:null,event:'world.tts.created',data:media},sessionId)).toThrow();
-  expect(()=>readSessionEvent({provider:null,event:'run.summarized',data:{...run,entryId:null}},sessionId)).toThrow();
+  const read=(event:string,data:unknown)=>readSessionEvent({provider:null,event,data},sessionId);
+  expect(()=>read('run.compacted',{...run,entryId:null})).toThrow();
+  expect(read('run.settled',{...saved,status:'stopped',stopReason:'cancelled'})).toMatchObject({data:{status:'stopped'}});
+  for(const bad of [{status:'completed',stopReason:'length'},{status:'stopped',stopReason:null},{status:'stopped',stopReason:''}])
+    expect(()=>read('run.settled',{...saved,...bad})).toThrow();
+  for(const event of ['session.created','run.summarizing','run.summarized','run.completed','run.stopped','storage.error','agent.delta'])
+    expect(()=>read(event,saved)).toThrow('UNKNOWN_EVENT');
+});
+
+test('limits session execution notifications to public, mode-specific fields',()=>{
+  const base={sessionId:'s',executionId:'e',timestamp:1,caller:{type:'plugin',id:'demo/test',componentId:'cmd'}};
+  const direct={...base,mode:'complete',agentId:null};
+  const temporary={...base,mode:'execute',threadId:'main',agentId:'narrative'};
+  const formal={...temporary,mode:'run'};
+  const read=(event:string,data:object)=>readSessionEvent({event,provider:null,data},'s');
+  for(const data of [direct,temporary,formal]){
+    expect(read('agent.started',data)).toMatchObject({data});
+    for(const status of ['cancelled','failed'])expect(read('agent.finished',{...data,status})).toMatchObject({data:{status}});
+    for(const privateField of [{tag:'hidden'},{text:'output'},{userText:'input'},{caller:{...base.caller,instance:'token'}}]){
+      expect(()=>read('agent.started',{...data,...privateField})).toThrow();
+      expect(()=>read('agent.finished',{...data,status:'failed',...privateField})).toThrow();
+    }
+    expect(()=>read('agent.started',{...data,runId:'r'})).toThrow();
+  }
+  expect(()=>read('agent.started',{...direct,threadId:'main'})).toThrow();
+  for(const data of [direct,temporary]){
+    expect(read('agent.finished',{...data,status:'completed'})).toMatchObject({data});
+    expect(()=>read('agent.finished',{...data,status:'completed',runId:'r'})).toThrow();
+  }
 });
 
 test('binds extensions by source and session without guessing the schema from the name',()=>{
   const data={sessionId:'s',threadId:'main',runId:'r',timestamp:10,payload:{version:2,provider:null,sessionId:'other'}};
   const valid={provider:{providerType:'plugin',providerId:'demo/test'},event:'state.changed',data};
   for(const providerId of ['demo/test','another/quest']){
-    for(const event of ['state.changed','session.deleted','trace.changed','run.completed','image.created','my-quest.step_2']){
+    for(const event of ['state.changed','session.deleted','trace.changed','run.settled','agent.finished','image.created','my-quest.step_2']){
       const notice={provider:{providerType:'plugin',providerId},event,data};
       expect(readSessionEvent(notice,'s')).toEqual(notice);
     }

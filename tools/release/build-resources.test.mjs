@@ -16,8 +16,10 @@ test('rejects incomplete or conflicting build inputs before publishing an index'
     ['duplicate-id',m=>m.builtin.themes.push(m.builtin.themes[0])],
     ['invalid-mode',m=>m.builtin.themes[0].defaultFor='light'],
     ['outside',m=>m.builtin.templates[0].source='../template.json'],
-    ['wrong-origin',m=>m.preinstall.plugins[0].repository='example/other'],
-    ['wrong-digest',m=>m.preinstall.plugins[0].sha256='0'.repeat(64)],
+    ...JSON.parse(original).preinstall.plugins.flatMap((_,i)=>[
+      ['wrong-origin-'+i,m=>m.preinstall.plugins[i].repository='example/other'],
+      ['wrong-digest-'+i,m=>m.preinstall.plugins[i].sha256='0'.repeat(64)],
+    ]),
   ]){
     const manifest=JSON.parse(original),output=join(root,name);
     mutate(manifest);

@@ -42,9 +42,14 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
   switch(method){
     case 'agent.run':{
       const {threadId,...body}=methods[method].parse(value);
-      return infer(client,T(threadId)+'/runs',body,{...opts,trace},progress);
+      // The platform composer follows history via session notifications.
+      const observe:Receive=providerType==='platform'?(event,data)=>{if(event==='accepted')progress(event,data);}:progress;
+      return infer(client,'run',T(threadId)+'/runs',body,{...opts,trace},observe);
     }
-    case 'agent.execute':case 'agent.complete':return infer(client,'/agent/'+method.slice(6),{...input,sessionId:sid},{...opts,trace},progress);
+    case 'agent.execute':case 'agent.complete':{
+      const mode=method==='agent.execute'?'execute':'complete';
+      return infer(client,mode,'/agent/'+mode,{...input,sessionId:sid},{...opts,trace},progress);
+    }
     case 'threads.create':return post(threads,input);
     case 'threads.list':return get(threads+query(input));
     case 'threads.get':case 'threads.delete':return client.call(T(methods[method].parse(value).id),method==='threads.get'?'GET':'DELETE',undefined,opts);
@@ -79,6 +84,7 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
       const {threadId,runId,...body}=methods[method].parse(value);
       return post(R(threadId,runId)+'/data/'+method.slice(8),body);
     }
+    case 'state.latestRunSnapshot':case 'state.previousRunSnapshot':
     case 'state.query':case 'state.update':return post(S+'/world/state/'+method.slice(6),input);
     case 'models.list':return client.call<{items:{id:string;name:string;providerId:string;modelId:string;taskTags:string[]}[];hasMore:boolean;nextCursor:string|null}>(
       '/api-model-configs'+query(input),'GET',undefined,opts).then(({items,hasMore,nextCursor})=>({hasMore,nextCursor,

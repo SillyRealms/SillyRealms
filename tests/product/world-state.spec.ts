@@ -16,7 +16,7 @@ it.each([[1360,'neutral-gray'],[390,'warm-white']] as const)('shows run state de
   const info=group.getByRole('button',{name:'查看轮次状态说明'});
   await info.click();
   await group.getByRole('tooltip').waitFor();
-  expect(await group.getByRole('tooltip').innerText()).toContain('建档时按开局保存一次');
+  expect(await group.getByRole('tooltip').innerText()).toContain('建档和开始新轮次时不会自动保存轮次状态');
   for (const field of ['money', 'orders', 'inventory', 'reputation', 'isOpen', 'businessDay']) {
     expect(await group.getByText(field, {exact: true}).isVisible()).toBe(true);
   }

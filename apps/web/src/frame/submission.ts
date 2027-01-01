@@ -8,7 +8,7 @@ type Stage=Pick<Runtime,'invoke'|'read'|'edit'|'draft'|'report'>;
 const uncertain=(e:unknown)=>e instanceof Error&&(e.name==='AbortError'||('uncertain' in e&&e.uncertain));
 
 // Owned by the frame, so removing the old turn cannot cancel its replacement.
-export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:(event:string,data:unknown)=>void,
+export function submission(r:Stage,initial:Recovery[],changed:()=>void,
   wasDeleted:(id:string)=>boolean=()=>false){
   let state:Snapshot={busy:false,waiting:false,recoveries:initial.map(v=>({...v,uncertain:true}))};
   function update(patch:Partial<Snapshot>){
@@ -41,9 +41,8 @@ export function submission(r:Stage,initial:Recovery[],changed:()=>void,progress:
   async function run(input:string,onAccepted:()=>void,threadId?:string){
     const view=r.read().view;
     if(!view?.effectiveAgentId)throw Error('AGENT_REQUIRED');
-    await r.invoke('platform','agent.run',{input,agentId:view.effectiveAgentId,threadId:threadId??view.threadId},{progress(event,data){
+    await r.invoke('platform','agent.run',{input,agentId:view.effectiveAgentId,threadId:threadId??view.threadId},{progress(event){
       if(event==='accepted')onAccepted();
-      else if(event==='run.delta'||event==='run.tool'||event==='run.usage')progress(event,data);
     }});
   }
   const current=(turn:RunView)=>turn.finishedAt!==null&&r.read().status==='idle'&&r.read().latestRunId===turn.id;

@@ -35,7 +35,7 @@ export const modules = [
   {path:web+'ui',name:'ui',imports:{sdk:['markdown'],contracts:['type:frame']}},
   {path:web+'frame',name:'frame',imports:{...webTypes,sdk:['index','runtime'],'ui-compiler':['compiler'],ui:presentation}},
   {path:web+'host/transport',imports:{contracts:['frame','native']}},
-  {path:web+'host/client',imports:{...webTypes,contracts:[...webTypes.contracts,'type:trace','type:plugin','type:assets'],transport:['http','sse']}},
+  {path:web+'host/client',imports:{...webTypes,contracts:[...webTypes.contracts,'stream','type:trace','type:plugin','type:assets'],transport:['http','sse']}},
   {path:web+'host/stage',imports:{...product,...controls,contracts:[...webTypes.contracts,'type:trace','type:observation'],transport:['channel','http'],client:[...product.client,'session','agent','sdk','trace']}},
   {path:web+'host/shell',imports:{...product,...pages,...controls,'plugin-pages':['index'],transport:['http']}},
   {path:server+'infra/bootstrap-assets',name:'infra/bootstrap-assets',imports:{}},
@@ -70,7 +70,7 @@ export const modules = [
 
   { path:'packages/contracts/src',name:'contracts',imports:{} },
   { path:server+'platform/sessions',imports:{contracts:['session','agent-ui','type:stage'],'infra/sqlite':['type:connection']} },
-  { path:server+'platform/session-runtime',imports:{templates:['compiler.d'],skills:['index'],contracts:['plugin','stage','agent-ui','session-events','type:session','type:hooks','type:observation'],sessions:['index'],
+  { path:server+'platform/session-runtime',imports:{templates:['compiler.d'],skills:['index'],contracts:['plugin','stage','agent-ui','session-events','type:stream','type:session','type:hooks','type:observation'],sessions:['index'],
     threads:['type:index'],agent:['index','definition','type:execute','type:hooks','type:history','type:model','type:capabilities'],
     models:['type:index'],'agent-definitions':['type:index']} },
   { path: server+'infra/credentials.ts',name:'credentials', imports:{} },

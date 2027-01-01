@@ -14,7 +14,8 @@ test('disconnected accepted run is observable and never repeated',async()=>{
   const watch=platformStream(await request(session+'/events'));
   expect((await call(runs)).activeRunId).toBe(runId);
   m.release();
-  expect((await watch.until('run.completed')).runId).toBe(runId);
+  expect(await watch.until('run.settled')).toMatchObject({runId,status:'completed',stopReason:null});
+  expect(await watch.until('agent.finished')).toMatchObject({runId,status:'completed'});
   await watch.cancel();
   expect((await call(runs)).items[0].status).toBe('completed');
   expect(m.requests).toHaveLength(1);
@@ -23,12 +24,14 @@ test('stop and shutdown settle in-flight work before restart, no replay',async()
   const m=await modelServer('delay','delay');
   const {setup,call,request,server,options}=await service(m.url);
   const {runs,session}=await setup();
+  const watch=platformStream(await request(session+'/events'));
   const job=stream(await request(runs,'POST',{agentId:'narrative',input:'stop'},sse));
   const {runId}=await job.until('accepted');
   await vi.waitFor(()=>expect(m.requests).toHaveLength(1));
   await call(runs+'/'+runId+'/stop','POST');
   expect(await job.until('result')).toMatchObject({status:'stopped',runId});
-  const watch=platformStream(await request(session+'/events'));
+  expect(await watch.until('run.settled')).toMatchObject({runId,status:'stopped',stopReason:'cancelled'});
+  expect(await watch.until('agent.finished')).toMatchObject({runId,status:'cancelled'});
   const next=stream(await request(runs,'POST',{agentId:'narrative',input:'close'},sse));
   const receipt=await next.until('accepted');
   await vi.waitFor(()=>expect(m.requests).toHaveLength(2));
@@ -88,6 +91,10 @@ test('failure during admission, silence after execution and storage loss yield n
   const observe=platformStream(await request(session+'/events'));
   const bad=stream(await request(runs,'POST',{agentId:'not-found',input:'无法开始'},sse));
   expect((await bad.until('error')).errorCode).toBe('PRESET_MISSING');
+  const start=await observe.until('agent.started');
+  expect(await observe.until('agent.finished')).toEqual({...start,status:'failed',timestamp:expect.any(Number)});
+  expect(observe.events.map(e=>e.event)).toEqual(['agent.started','agent.finished']);
+  expect(start).not.toHaveProperty('runId');
   expect((await call(runs)).items).toHaveLength(1);
   const job=stream(await request(runs,'POST',{agentId:'narrative',input:'开始'},sse));
   await job.until('accepted');

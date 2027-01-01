@@ -12,8 +12,10 @@ import {drive} from './inference/driver.js';
 import type {Direct,Formal,RunOutcome,Temporary} from './runtime.js';
 
 type Task=Formal|Temporary|Direct;
-export type ProgressObserver={assistant?:(value:AssistantSnapshot)=>void;tool?:(value:ToolRecord)=>void;
-  usage?:(value:Usage)=>void;summarizing?:()=>void;delta?:DeltaObserver;compact?:(event:Steps['afterCompaction'])=>void;
+export type ProgressObserver={
+  assistant?:(value:AssistantSnapshot & {seq?:number})=>void;
+  tool?:(value:ToolRecord & {resultEntryId?:string})=>void;
+  usage?:(value:Usage)=>void;compacting?:()=>void;delta?:DeltaObserver;compact?:(event:Steps['afterCompaction'])=>void;
   finished?:(finishReason:Reply['finishReason'])=>void};
 export type RunObserver=ProgressObserver & {accepted:(receipt:Receipt)=>void};
 function observe<T>(fn:((value:T)=>void)|undefined,value:T) {
@@ -91,7 +93,7 @@ async function perform(task:Task,observer:ProgressObserver & Partial<RunObserver
   const {source,tools}=await prepareTask(task,info,signal,diagnostics);
   const hooks=notifier(task.hooks);
   const notify:typeof hooks=(name,param)=>{
-    if(name==='beforeCompaction') observe(observer.summarizing,undefined);
+    if(name==='beforeCompaction') observe(observer.compacting,undefined);
     hooks(name,param);
   };
   signal.throwIfAborted();
@@ -105,17 +107,18 @@ async function perform(task:Task,observer:ProgressObserver & Partial<RunObserver
   let compactionId=source.history?.summary?.entryId??null;
   const requests=requester(model,options,signal,notify,diagnostics,(usage,adopt,requestUsage)=>{
     trace?.update({usage});
+    if(record&&source.definition){
+      const {context}=source.definition;
+      record.progress(usage,adopt&&tip?{compactionId,throughEntryId:tip,diagnostics:{modelId:id,latestContext:{
+        inputTokens:requestUsage?.inputTokens??null,
+        outputTokens:requestUsage?.outputTokens??null,
+        cacheReadTokens:requestUsage?.cacheReadTokens??null,
+        cacheWriteTokens:requestUsage?.cacheWriteTokens??null,
+        totalTokens:requestUsage?.totalTokens??null,
+        maxContextTokens:Math.min(contextWindow,context.maxContextTokens),
+        maxOutputTokens:Math.min(maxTokens,context.maxOutputTokens,options.maxOutputTokens??maxTokens)}}}:undefined);
+    }
     observe(observer.usage,usage);
-    if(!record||!source.definition)return;
-    const {context}=source.definition;
-    record.progress(usage,adopt&&tip?{compactionId,throughEntryId:tip,diagnostics:{modelId:id,latestContext:{
-      inputTokens:requestUsage?.inputTokens??null,
-      outputTokens:requestUsage?.outputTokens??null,
-      cacheReadTokens:requestUsage?.cacheReadTokens??null,
-      cacheWriteTokens:requestUsage?.cacheWriteTokens??null,
-      totalTokens:requestUsage?.totalTokens??null,
-      maxContextTokens:Math.min(contextWindow,context.maxContextTokens),
-      maxOutputTokens:Math.min(maxTokens,context.maxOutputTokens,options.maxOutputTokens??maxTokens)}}}:undefined);
   },executionId,trace,check);
   let stopReason:string|null=null,reply:Reply|undefined,saved:AssistantSnapshot|undefined;
   try {
@@ -130,12 +133,13 @@ async function perform(task:Task,observer:ProgressObserver & Partial<RunObserver
         return position?.entryId??null;
       },onCompact:e=>observe(observer.compact,e)});
     reply=await drive({trace,model:info,signal,check,tools,requests,plan,record,notify,diagnostics,onDelta:observer.delta,
-      onAssistant(snapshot){
-        if(!formal)observe(observer.assistant,snapshot);
+      onAssistant(snapshot,position){
+        observe(observer.assistant,position?{...snapshot,seq:position.seq}:snapshot);
         // Keep only the latest saved reply. A tool batch cannot become the final answer.
-        else saved=snapshot.message.content.some(b=>b.type==='toolCall')?undefined:snapshot;
+        if(formal)saved=snapshot.message.content.some(b=>b.type==='toolCall')?undefined:snapshot;
       },
-      onTool:v=>observe(observer.tool,v),advance:id=>{tip=id;}});
+      onTool:(result,position)=>observe(observer.tool,position?{...result,resultEntryId:position.entryId}:result),
+      advance:id=>{tip=id;}});
     observe(observer.finished,reply.finishReason);
     if(!formal) return reply;
     if(reply.finishReason==='length') stopReason='length';

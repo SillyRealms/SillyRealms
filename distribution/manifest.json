@@ -30,10 +30,19 @@
         "source": "sillyrealms--action-suggestions.zip",
         "repositoryId": "1510235143",
         "repository": "SillyRealms/action-suggestions",
-        "commit": "91cfe8c0dfb440504a00b013794b698c7b64ebae",
+        "commit": "0be401fe6fe712236dd9ef3f8215479167533be2",
         "id": "sillyrealms/action-suggestions",
-        "version": "0.0.9",
-        "sha256": "0c542da4cc5d3ed4e905a983cd253d73989a6d66ba79b45ea0c6266b3dee3f1d"
+        "version": "0.0.10",
+        "sha256": "a852131184cf2a6068ab5aa5917a0d4978c36492a17eb5aa20b2216c9f078971"
+      },
+      {
+        "source": "sillyrealms--state-memory.zip",
+        "repositoryId": "1520437663",
+        "repository": "SillyRealms/state-memory",
+        "commit": "97e87fe3fe513ed402bbe18868b721156e55d715",
+        "id": "sillyrealms/state-memory",
+        "version": "0.0.1",
+        "sha256": "f964df01a658ac9eba1da3be0f55c8cbd441fbe3ecd6b236c066869c5cb6cb7d"
       }
     ]
   }

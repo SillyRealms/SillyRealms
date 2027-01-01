@@ -72,8 +72,14 @@ export default function Panel(){
    update(await assets.write('assets/demo.png',new Blob([png])))
    const progress=[],tools=[]
    const direct=await agent.complete({options:{maxOutputTokens:128},messages:[{role:'system',content:'plain'},{role:'user',content:'direct'}],tag:'direct-check',plugins:['demo/test']},
-     {onEvent:e=>{progress.push(e.event);if(e.event==='run.tool')tools.push(e.data.tool.status)}})
-   check(direct.text==='Okay'&&progress.includes('run.delta')&&progress.filter(v=>v==='run.usage').length===2)
+     {onEvent:e=>{
+       progress.push(e.event)
+       if(e.event==='agent.tool'){
+         if('resultEntryId' in e.data.tool)tools.push('unexpected saved tool result')
+         tools.push(e.data.tool.status)
+       }
+     }})
+   check(direct.text==='Okay'&&progress.includes('agent.delta')&&progress.filter(v=>v==='agent.usage').length===2)
    check(tools.join(',')==='running,success')
    check((await agent.execute({input:'temp',agentId:'narrative'})).text==='Okay')
    await agent.run({agentId:session.runtimeConfig.agentId,input:'main'})
@@ -140,7 +146,7 @@ it('delivers both compaction identifiers to real component and command calls',as
     import {useState} from 'react';
     export default function Root(){
       const agent=useSRAgentAPI(),[out,set]=useState('');
-      function onEvent(e){if(e.event==='run.summarized')set(v=>v+(e.data.entryId===null?'temporary':'saved'))}
+      function onEvent(e){if(e.event==='agent.compacted')set(v=>v+(e.data.entryId===null?'temporary':'saved'))}
       useSRCommand({id:'test',title:'test',async execute(){await agent.run({agentId:'${copy.definition.id}',input:'b'.repeat(1700)},{onEvent});}});
       return <div><button onClick={()=>agent.execute({threadId:'main',agentId:'${copy.definition.id}',input:'b'.repeat(1700)},{onEvent})}>temp</button>
         <output>{out}</output></div>
@@ -199,7 +205,9 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
           events.subscribe(all),events.subscribe({},count('empty')),
           events.subscribe({provider:null},count('platform')),
           events.subscribe(['state.changed'],count('nativeState')),
-          events.subscribe(['run.completed'],count('completed')),
+          events.subscribe(['agent.started'],count('started')),
+          events.subscribe(['agent.finished'],count('finished')),
+          events.subscribe(['run.settled'],count('settled')),
           events.subscribe({events:['state.changed']},count('changes')),
           events.subscribe({provider:{providerType:'plugin',providerId:'demo/quest'}},count('quest')),
           events.subscribe({provider:{providerType:'plugin',providerId:'demo/quest'},events:['state.changed','state.changed']},count('one')),
@@ -213,8 +221,8 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
     }`;
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':panel}));
   for(const id of ['demo/quest','demo/peer']){
-    const names=id==='demo/quest'?['run.completed','run.deleted','session.deleted','trace.changed','image.completed',
-      'session.configuration.updated','run.summarizing','state.changed']:['state.changed'];
+    const names=id==='demo/quest'?['run.settled','run.deleted','session.deleted','trace.changed','image.completed',
+      'session.configuration.updated','run.compacting','state.changed']:['state.changed'];
     await installZip(call,await pack({specVersion:"0.4",id,name:id,version:'1.0.0',
       runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runAccepted']}},
     `({hooks:{async runAccepted(param,ctx){
@@ -235,24 +243,24 @@ it('isolates provider notifications from chat, controls, other sessions and re-e
   const initial=reads();
   const job=call(runs,'POST',{agentId:'narrative',input:'first'});
   try{
-    await expect.poll(log).toMatchObject({one:1,peer:1,quest:6,changes:2,collision:1,custom:7});
+    await expect.poll(log).toMatchObject({started:1,one:1,peer:1,quest:6,changes:2,collision:1,custom:7});
     const held=await log();
     expect(held.all).toBe(held.empty);
     expect(held.all).toBe(held.platform+7);
-    for(const key of ['completed','nativeState','wrong','removed','invalid'])expect(held[key]).toBeUndefined();
+    for(const key of ['settled','finished','nativeState','wrong','removed','invalid'])expect(held[key]).toBeUndefined();
     expect(await panelOutput.textContent()).toBe('generating');
     expect(reads()).toBe(initial);
   }finally{model.release();}
   await job;
-  await expect.poll(log).toMatchObject({completed:1});
+  await expect.poll(log).toMatchObject({settled:1,finished:1});
   await call('/sessions/'+other+'/threads/main/runs','POST',{agentId:'narrative',input:'other'});
   await call(session+'/world/state/update','POST',{target:{scope:'session'},updates:[{path:'hp',value:4}]});
-  await expect.poll(log).toMatchObject({nativeState:1,changes:3,custom:7,completed:1});
+  await expect.poll(log).toMatchObject({nativeState:1,changes:3,custom:7,started:1,settled:1,finished:1});
   expect((await log()).wrong).toBeUndefined();
   await open(other);
   await open(sessionId);
   await call(runs,'POST',{agentId:'narrative',input:'after reconnect'});
-  await expect.poll(log).toMatchObject({completed:1,one:1,peer:1,custom:7});
+  await expect.poll(log).toMatchObject({started:1,settled:1,finished:1,one:1,peer:1,custom:7});
   expect(errors).toEqual([]);
 },30000);
 

@@ -15,10 +15,37 @@ it('exposes the 17 component hooks and rejects removed imports before running a 
 export function useContractProbe(){
   const session=sdk.useSRSession(),reader=sdk.useSRRunAPI({sessionId:'target'});
   const api=sdk.useSRRunAPI(),agent=sdk.useSRAgentAPI();
-  void agent.run({agentId:'story',input:'next',tag:'story'});
-  void agent.execute({agentId:'story',input:'review',tag:'review'});
+  const state=sdk.useSRStateAPI();
+  const latest:Promise<sdk.RunSnapshot|null>=state.latestRunSnapshot();
+  void latest.then(snapshot=>snapshot&&state.previousRunSnapshot({threadId:snapshot.threadId,runId:snapshot.runId}));
+  // @ts-expect-error A previous snapshot needs a specific anchor.
+  void state.previousRunSnapshot({});
+  // @ts-expect-error Snapshot reads cannot target another session.
+  void state.latestRunSnapshot({sessionId:'other'});
+  void agent.run({agentId:'story',input:'next',tag:'story'},{onAccepted:id=>id.trim(),onEvent(e){
+    if(e.event==='agent.compacted')e.data.entryId.trim();
+    if(e.event==='agent.tool'&&e.data.tool.status!=='running')e.data.tool.resultEntryId.trim();
+  }});
+  void agent.execute({agentId:'story',input:'review',tag:'review'},{onEvent(e){
+    if(e.event==='agent.tool'&&e.data.tool.status!=='running'){
+      // @ts-expect-error Temporary tool results have no persisted entry.
+      void e.data.tool.resultEntryId;
+    }
+  }});
   const plugins=['demo/test'] as const;
-  void agent.complete({options:{maxOutputTokens:128},messages:[{role:'system',content:'only facts'}],tag:'facts',plugins});
+  void agent.complete({options:{maxOutputTokens:128},messages:[{role:'system',content:'only facts'}],tag:'facts',plugins},{onEvent(e){
+    const phase:'agent.delta'|'agent.tool'|'agent.usage'=e.event;
+    void phase;
+  }});
+  sdk.useSRSessionEvents().subscribe(['agent.started','agent.finished','run.settled'],e=>{
+    if(e.event==='run.settled'){
+      if(e.data.status==='stopped')e.data.stopReason.trim();
+      return;
+    }
+    if(e.event==='agent.finished'&&e.data.mode==='run'&&e.data.status==='completed')e.data.runId.trim();
+    // @ts-expect-error Session events exclude the caller's private tag.
+    void e.data.tag;
+  });
   // @ts-expect-error Direct completion takes a message sequence and no thread.
   void agent.complete({options:{maxOutputTokens:128},messages:[{role:'user',content:'facts'}],threadId:'main'});
   // @ts-expect-error A text input alone cannot express the direct message sequence.

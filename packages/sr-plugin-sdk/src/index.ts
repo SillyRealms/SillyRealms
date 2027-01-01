@@ -7,4 +7,4 @@ export type {
   RunDataReader,RunDataRow,ToolCtx,ToolResult,PluginTool,SkillScript,SkillContext,PluginEntry,
 } from './runtime.js';
 export {createDefineRuntime,type DefineRuntime,type RuntimeDeclaration,type RuntimePlugin} from './define-runtime.js';
-export type {StateAPI,StateReader,StateTarget,StateWriteTarget,Field,WriteResult,WorldDefinition,BoundWorld} from '@sillyrealms/contracts/world';
+export type {StateAPI,StateReader,StateTarget,StateWriteTarget,RunSnapshot,Field,WriteResult,WorldDefinition,BoundWorld} from '@sillyrealms/contracts/world';

@@ -2,6 +2,8 @@ import {z} from 'zod';
 import {isProviderRef,type ProviderRef} from './plugin.js';
 import type {Json,JsonObject} from './stage.js';
 import type {ImageResult,TtsResult} from './media.js';
+import type {AgentCaller} from './hooks.js';
+import {delta,recordedTool,usage} from './progress.js';
 export type ThreadTarget = { threadId?: string }
 export type PageQuery = { cursor?: string, limit?: number }
 export type ThreadRef = { id: string }
@@ -34,14 +36,16 @@ export type ThreadUsage = RunUsage & {
   } | null
   budgetFailure?: BudgetFailure
 }
+export type RunSettlement =
+  | { status: 'completed', stopReason: null }
+  | { status: 'stopped', stopReason: string }
 export type RunView = {
   id: string, threadId: string, agentId: string, createdAt: number
   messages: readonly Message[], tools: readonly ToolView[], usage: RunUsage
   budgetFailure?: BudgetFailure
 } & (
   | { status: 'running' | 'stopping', stopReason: null, finishedAt: null }
-  | { status: 'completed', stopReason: null, finishedAt: number }
-  | { status: 'stopped', stopReason: string, finishedAt: number }
+  | (RunSettlement & { finishedAt: number })
 )
 export type RunPage = {
   items: readonly RunView[], nextCursor: string | null, hasMore: boolean
@@ -108,25 +112,22 @@ export type MediaEvents<Op extends 'image' | 'tts', Result> = {
 }
 export type MediaEventData = MediaEvents<'image', Omit<ImageResult['result'],'details'>> & MediaEvents<'tts', TtsResult['result']>
 export type SessionEventData = {
-  'session.created': {
-    sessionId: string, timestamp: number, tipEntryId: string
-    opening: { threadId: 'main', runId: string, message: Extract<Message, {role:'assistant'}> }
-  }
   'session.configuration.updated': { sessionId: string }
   'thread.created': ThreadEvent
   'thread.deleted': ThreadEvent
+  'agent.started': z.infer<typeof agentStarted>
+  'agent.finished': z.infer<typeof agentFinished>
   'run.deleted': RunDeleted
   'run.created': RunEvent & {
     agentId:string, tipEntryId: string, messages: readonly [Extract<Message, {role:'user'}>]
   }
-  'run.summarizing': RunEvent
-  'run.summarized': RunEvent & { entryId: string }
+  'run.compacting': RunEvent
+  'run.compacted': RunEvent & { entryId: string }
   'run.delta': RunEvent & Delta
   'run.tool': RunEvent & { tool: ToolView }
   'run.usage': RunEvent & { usage: RunUsage }
-  'run.completed': Saved
-  'run.stopped': Saved & { stop_reason: string }
-  'storage.error': ThreadEvent & { runId: string, errorCode: string }
+  'run.settled': Saved & RunSettlement
+  'run.settlement_failed': ThreadEvent & { runId: string, errorCode: string }
   'state.changed': import('./world.js').StateChange
 }
 export type PlatformEvent<K extends keyof SessionEventData = keyof SessionEventData> = {
@@ -168,25 +169,38 @@ const thread=z.strictObject({sessionId:key,threadId:key});
 const run=thread.extend({runId:key,timestamp:count,provider:key.nullable(),model:key.nullable()});
 const saved=run.extend({savedMessageIds:z.array(key),tipEntryId:key});
 const message=z.strictObject({id:key,timestamp:count,content:z.string(),role:z.literal('user'),status:z.literal('complete')});
-const fields=z.strictObject({content:z.string(),reasoning_content:z.string().optional()});
-const tool=z.strictObject({assistantEntryId:key,toolCallId:key,assistantSeq:count,order:count,afterMessageId:key,label:z.string(),summary:z.string()});
+const caller=z.union([
+  z.strictObject({type:z.literal('platform')}),
+  z.strictObject({type:z.enum(['plugin','world']),id:key,componentId:key}),
+]) satisfies z.ZodType<AgentCaller>;
+const execution=z.strictObject({executionId:key,sessionId:key,timestamp:count,caller});
+const preset=execution.extend({threadId:key,agentId:key});
+const formal=preset.extend({mode:z.literal('run')});
+const temporary=preset.extend({mode:z.literal('execute')});
+const direct=execution.extend({mode:z.literal('complete'),agentId:z.null()});
+const status=z.enum(['completed','failed','cancelled']);
+const agentStarted=z.discriminatedUnion('mode',[formal,temporary,direct]);
+const agentFinished=z.union([
+  formal.extend({status:z.literal('completed'),runId:key}),
+  formal.extend({status:z.enum(['failed','cancelled']),runId:key.optional()}),
+  temporary.extend({status}),direct.extend({status}),
+]);
 import {stateChange} from './world.js';
 const schemas={
-  'session.created':z.strictObject({sessionId:key,timestamp:count,tipEntryId:key,opening:z.strictObject({threadId:z.literal('main'),runId:key,
-    message:message.extend({role:z.literal('assistant')})})}),
   'session.configuration.updated':z.strictObject({sessionId:key}),
   'thread.created':thread,'thread.deleted':thread,
+  'agent.started':agentStarted,'agent.finished':agentFinished,
   'run.deleted':thread.extend({deletedRunId:key,latestRunId:key.nullable(),tipEntryId:key.nullable(),timestamp:count}),
   'run.created':run.extend({agentId:key,tipEntryId:key,messages:z.tuple([message])}),
-  'run.summarizing':run,'run.summarized':run.extend({entryId:key}),
-  'run.delta':run.extend({messageId:key,offset:count,reasoningOffset:count.optional(),status:z.enum(['streaming','complete','partial']),
-    messages:z.tuple([z.strictObject({role:z.literal('assistant'),delta:fields,snapshot:fields.optional()})])})
-    .refine(e=>e.messages[0].delta.reasoning_content===undefined||e.reasoningOffset!==undefined),
-  'run.tool':run.extend({tool:z.union([tool.extend({status:z.literal('running')}),
-    tool.extend({status:z.enum(['success','failed','interrupted']),resultEntryId:key})])}),
-  'run.usage':run.extend({usage:z.strictObject({inputTokens:count,outputTokens:count,totalTokens:count,cacheReadTokens:count,cacheWriteTokens:count,complete:z.boolean()})}),
-  'run.completed':saved,'run.stopped':saved.extend({stop_reason:key}),
-  'storage.error':thread.extend({runId:key,errorCode:key}),
+  'run.compacting':run,'run.compacted':run.extend({entryId:key}),
+  'run.delta':delta.safeExtend(run.shape),
+  'run.tool':run.extend({tool:recordedTool}),
+  'run.usage':run.extend({usage}),
+  'run.settled':z.discriminatedUnion('status',[
+    saved.extend({status:z.literal('completed'),stopReason:z.null()}),
+    saved.extend({status:z.literal('stopped'),stopReason:key}),
+  ]),
+  'run.settlement_failed':thread.extend({runId:key,errorCode:key}),
   'state.changed':stateChange,
 };
 const mediaBase=z.strictObject({sessionId:key,invocationId:key,componentId:key,seq:count,timestamp:count});

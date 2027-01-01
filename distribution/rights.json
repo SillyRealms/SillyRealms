@@ -1,8 +1,8 @@
 {
   "preinstall/worlds/driving": {
     "status": "pending",
-    "evidence": "驾驶世界 1.2.4 的当前摘要待确认。上版记录为「项目维护者确认《教妹妹开车》由 SR 官方制作，world.json 署名 SR 世界创作组。保留 assets 中 THREE 与 CANNON 的许可及其他第三方声明。维护者确认随 SR 社区版发行。」",
-    "sha256": "c647ae5a3e144e88c6717232bd4eee2585bb432f48e606e7e388bed15686f89e"
+    "evidence": "驾驶世界 1.2.5 的当前摘要待确认。上版记录为「项目维护者确认《教妹妹开车》由 SR 官方制作，world.json 署名 SR 世界创作组。保留 assets 中 THREE 与 CANNON 的许可及其他第三方声明。维护者确认随 SR 社区版发行。」",
+    "sha256": "fdefea7715fb276cdffe07dc6557173f82a86c3d092da5bb78b0d9268c8d9624"
   },
   "builtin/themes/neutral-gray": {
     "status": "cleared",
@@ -26,7 +26,12 @@
   },
   "preinstall/plugins/sillyrealms--action-suggestions.zip": {
     "status": "pending",
-    "evidence": "SillyRealms/action-suggestions 0.0.9，提交 91cfe8c0dfb440504a00b013794b698c7b64ebae。已核对正式 Release 归档内的 Apache-2.0 LICENSE、编辑器和图标许可。社区版随包再发行审核待确认。",
-    "sha256": "0c542da4cc5d3ed4e905a983cd253d73989a6d66ba79b45ea0c6266b3dee3f1d"
+    "evidence": "SillyRealms/action-suggestions 0.0.10，提交 0be401fe6fe712236dd9ef3f8215479167533be2。已核对正式 Release 归档内的 Apache-2.0 LICENSE、编辑器和图标许可。社区版随包再发行审核待确认。",
+    "sha256": "a852131184cf2a6068ab5aa5917a0d4978c36492a17eb5aa20b2216c9f078971"
+  },
+  "preinstall/plugins/sillyrealms--state-memory.zip": {
+    "status": "pending",
+    "evidence": "SillyRealms/state-memory 0.0.1，提交 97e87fe3fe513ed402bbe18868b721156e55d715。正式 Release 归档保留插件的 Apache-2.0 LICENSE，已逐文件核对构建内容。社区版随包再发行审核待确认。",
+    "sha256": "f964df01a658ac9eba1da3be0f55c8cbd441fbe3ecd6b236c066869c5cb6cb7d"
   }
 }

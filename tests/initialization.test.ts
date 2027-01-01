@@ -53,6 +53,29 @@ it('keeps edited narrative on upgrade, uses the new read-only template for draft
   await expect(stat(join(options.dataRoot,'templates'))).rejects.toMatchObject({code:'ENOENT'});
 });
 
+it('installs every locked GitHub release offline and preserves independent plugin choices across restarts',async()=>{
+  const options=await launch();
+  await cp('apps/server/dist/bootstrap',options.assetRoot,{recursive:true});
+  const locked:{id:string;version:string;repository:string;commit:string}[]=(await read('distribution/manifest.json')).preinstall.plugins;
+  const expected=locked.map(({id,version,repository,commit})=>({
+    id,version,source:'github',github:{repository,commit},enabled:false,error:null,
+  })).sort((a,b)=>a.id<b.id?-1:1);
+  const first=await boot(options);
+  const installed=(await first.call('plugins')).items;
+  expect(installed).toMatchObject(expected);
+  for(const item of expected){
+    await first.call('plugins/'+item.id+'/enabled','PATCH',{enabled:true});
+    item.enabled=true;
+    expect((await first.call('plugins')).items).toMatchObject(expected);
+  }
+  const {id,installationRevision}=installed[0];
+  await first.call('plugins/'+id+'/uninstall','POST',{installationRevision,deleteData:false});
+  await first.close();
+  const second=await boot(options);
+  expect((await second.call('plugins')).items).toMatchObject(expected.slice(1));
+  expect((await second.call('agent-definitions/items/narrative')).definition.plugins).toEqual([]);
+});
+
 it('repairs installed themes and companion CSS without reopening completed archives or restoring a deleted world',async()=>{
   const options=await launch();
   await cp('apps/server/dist/bootstrap',options.assetRoot,{recursive:true});

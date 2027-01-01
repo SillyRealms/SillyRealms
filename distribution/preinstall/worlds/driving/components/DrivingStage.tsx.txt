@@ -284,10 +284,10 @@ export default function DrivingStage() {
         body=[...outputs.values()].join('\n');
         ingestOutput(false);return;
       }
-      if(e.event==='run.stopped'&&game.current.source===d.runId){game.current.silence.paused=true;stopVoice();}
+      if(e.event==='run.settled'&&d.status==='stopped'&&game.current.source===d.runId){game.current.silence.paused=true;stopVoice();}
       void reconcile(d.runId,revision);
     }
-    const off=events.subscribe(['run.created','run.delta','run.completed','run.stopped'],receive);
+    const off=events.subscribe(['run.created','run.delta','run.settled'],receive);
     const sync=()=>{if(ready && live.current.status!=='unknown')void reconcile(live.current.latestRunId,revision);};
     syncRef.current=()=>{sync();if(!choosing.current)void save();};
     const timer=setInterval(()=>{if(!gate.current && !choosing.current && !writing)void save();},500);

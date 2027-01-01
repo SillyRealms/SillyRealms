@@ -3,7 +3,7 @@ import {createReadStream} from 'node:fs';
 import {innBundle} from '../fixtures/shop.js';
 import {world,local,global,conflict} from '../fixtures/world.js';
 
-it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening ledger and no model call',async()=>{
+it.skipIf(!process.env.SR_TEST_WORLDS)('exposes the supplied inn ledger definitions without automatically saving a ledger',async()=>{
   const {library,saves,thread,sessions,vault,state,read}=await world();
 
   const {id:worldId}=await library.import({format:'zip',bytes:await innBundle()});
@@ -12,14 +12,15 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening
   expect(state.query(sessionId,{target:local})).toEqual([]);
   const target={sessionId,threadId:'main'};
   const run=thread.tip(target)!;
-  const row=thread.runData(target,run.runId,'world').get('state');
-  expect(row?.version).toBe(1);
-  expect(row?.value).toEqual({values:{
+  expect(thread.runData(target,run.runId,'world').get('state')).toBeNull();
+  expect(state.query(sessionId,{target:{scope:'run'}})).toEqual([]);
+  const definition=read.display(sessionId)!;
+  const fields=definition.state!.run!;
+  expect(Object.fromEntries(fields.map(({id,value})=>[id,value]))).toEqual({
     money:500,isOpen:true,businessDay:1,reputation:60,
     orders:[{table:'熟客桌',served:'麻婆豆腐一盘',pending:'米饭两碗、炒青菜一盘'}],
     inventory:expect.arrayContaining([{name:'米饭',count:12,unit:'碗'},{name:'青菜',count:6,unit:'份'}]),
-  }});
-  const definition=read.display(sessionId)!;
+  });
   expect(definition.openings[0]?.content).toContain('对面的包子铺');
   const resources=definition.resources.flatMap(group=>group.items);
   const portraits=resources.filter(item=>item.characterIds);
@@ -27,6 +28,8 @@ it.skipIf(!process.env.SR_TEST_WORLDS)('imports the supplied inn with an opening
   expect(resources).toHaveLength(23);
   expect([...new Set(portraits.flatMap(p=>p.characterIds!))].sort()).toEqual(['keeper','li-niaoer','li-yuer']);
   const runTarget={scope:'run',runId:run.runId};
+  const updates=fields.map(({id,value})=>({path:id,value}));
+  expect(state.update(sessionId,{target:runTarget,updates}).every(r=>r.success)).toBe(true);
   expect(state.update(sessionId,{target:runTarget,updates:[{path:'money',value:415}]}).at(0)?.success).toBe(true);
   expect(state.query(sessionId,{target:{scope:'run'},paths:['money']})).toEqual([{path:'money',value:415}]);
   expect(vault.reads).toBe(0);
@@ -43,7 +46,7 @@ it('keeps both driving lessons on replacement and reads actual component depende
   const t={sessionId:a,threadId:'main'},old=thread.tip(t);
   const {token}=await conflict(library.import(incoming()));
   const updated=await library.import(incoming(),{token,action:'replace',targetId:worldId});
-  expect(updated.publication.release.version).toBe('1.2.4');
+  expect(updated.publication.release.version).toBe('1.2.5');
   expect(updated.id).toBe(worldId);
   expect(thread.tip(t)).toEqual(old);
   expect(sessions.get(a)).toEqual(before);

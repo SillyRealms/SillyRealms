@@ -44,7 +44,13 @@ function probe(get:PluginDataAPI['get']){
     if(ctx.history||ctx.agent||ctx.runData||ctx.pluginData.set||ctx.pluginData.delete||ctx.state?.update) throw Error('write leaked');
     if(ctx.mode!==scope.mode||ctx.mode!=='complete'||scope.providerId!=='test/weather') throw Error('wrong source');
     await ctx.pluginData.get({scope:'settings',scopeId:'global',key:'units'});
-    if(ctx.sessionId) return {text:await ctx.state.query({scope:'session'})};
+    if(ctx.sessionId){
+      const blocked=await Promise.allSettled([
+        ctx.state.latestRunSnapshot(),ctx.state.previousRunSnapshot({threadId:'main',runId:'r'}),
+      ]);
+      if(blocked.some(result=>result.status!=='rejected'))throw Error('thread leaked');
+      return {text:await ctx.state.query({scope:'session'})};
+    }
     if(ctx.state||ctx.runtimeConfig||ctx.world!==null) throw Error('unbound target');
     return {text:'standalone'};
   }}})`);
@@ -53,23 +59,28 @@ function probe(get:PluginDataAPI['get']){
   const instance=new AbortController(),signal=new AbortController().signal;
   const scope={mode:'complete',executionId:'temp',signal,model:{id:'m',contextWindow:1024,maxTokens:512,reasoning:false}} as const;
   const query=vi.fn(()=>'bound'),update=vi.fn();
+  const latestRunSnapshot=vi.fn(()=>{throw Error('THREAD_REQUIRED');});
+  const previousRunSnapshot=vi.fn(()=>{throw Error('THREAD_REQUIRED');});
   async function tools(sessionId?:string){
     const target=sessionId?{sessionId,runtimeConfig:{agentId:'a',apiModelConfigId:null,thinkingLevel:null}}:undefined;
     const {provider}=source.bind!(target,{mode:'complete',executionId:'temp',signal,instanceSignal:instance.signal,
-      ...sessionId&&{state:{query,update}},need:{includeVariables:false,includeContext:false,toolNames:['lookup']}});
+      ...sessionId&&{state:{query,latestRunSnapshot,previousRunSnapshot,update}},
+      need:{includeVariables:false,includeContext:false,toolNames:['lookup']}});
     return provider!.tools!(scope);
   }
-  return {script,instance,signal,query,update,tools};
+  return {script,instance,signal,query,latestRunSnapshot,previousRunSnapshot,update,tools};
 }
 
 it('exposes only granted session reads to complete tools and never forwards prompt data',async()=>{
   const get=vi.fn(async()=>null);
-  const {script,signal,query,update,tools}=probe(get);
+  const {script,signal,query,latestRunSnapshot,previousRunSnapshot,update,tools}=probe(get);
   try{
     expect(await (await tools())[0]!.execute({},signal,'a')).toEqual({text:'standalone'});
     expect(query).not.toHaveBeenCalled();
     expect(await (await tools('s'))[0]!.execute({},signal,'b')).toEqual({text:'bound'});
     expect(query).toHaveBeenCalledExactlyOnceWith({target:{scope:'session'}});
+    expect(latestRunSnapshot).toHaveBeenCalledExactlyOnceWith({});
+    expect(previousRunSnapshot).toHaveBeenCalledExactlyOnceWith({threadId:'main',runId:'r'});
     expect(update).not.toHaveBeenCalled();
     expect(get).toHaveBeenCalledTimes(2);
   }finally{await script.close();}

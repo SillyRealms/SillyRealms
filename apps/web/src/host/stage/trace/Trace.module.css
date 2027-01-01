@@ -43,8 +43,8 @@
   .summary>.identifier{font-size:var(--font-10)}
   .usage{font-size:var(--font-11)}
 }
-.timeline{padding:var(--space-1) 0}
-.note{padding:var(--space-2);margin:0}
+.timeline{padding:var(--space-1) 0;border-radius:var(--radius-control);background:color-mix(in srgb,var(--text) 4%,transparent)}
+.note{padding:var(--space-2);margin:0;overflow-wrap:anywhere}
 .handler{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) 0}
 .handlers summary{cursor:pointer;list-style:none}
 .handlers summary::-webkit-details-marker{display:none}

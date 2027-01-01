@@ -119,7 +119,7 @@ export async function compose(options:Launch,adapters:Adapters={}):Promise<Runni
       });
     });
     traceRoutes(api,scope,trace,sessions.get);
-    agentRoutes(api,scope,runtime,hub,life.track,identity,id=>plugins.identity(id));
+    agentRoutes(api,scope,runtime,life.track,identity,id=>plugins.identity(id));
     pluginRoutes(api,scope,identity,plugins,life.track,threads);
     appearanceRoutes(api,styles);
     assetRoutes(api,scope,identity,assetService(resources,sid=>{

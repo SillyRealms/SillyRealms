@@ -28,7 +28,7 @@ const notify=`
     try{await ctx.events.emit(bad)}catch{rejected=true}
     if(!rejected)throw Error();
   }
-  await ctx.events.emit({event:'run.completed',data:{version:saved.version}});
+  await ctx.events.emit({event:'run.settled',data:{version:saved.version}});
 `;
 it('dispatches only subscribed completed sources once, independently of clients and ordinary broadcasts',async()=>{
   const {open,plugins,events,notices,target,thread,requests}=await setup();
@@ -51,15 +51,17 @@ it('dispatches only subscribed completed sources once, independently of clients 
     expect(await plugins.data(id).get({scope:'completed',scopeId:'s',key:b.runId})).toMatchObject({version:1,value:'second'});
     expect(thread.runData(target,b.runId,'plugin/'+id).get('x')).toMatchObject({value:['second','output'],version:1});
   }
-  expect(notices.every(n=>n.data.sessionId==='s'&&n.event==='run.completed')).toBe(true);
-  expect(events.filter(e=>e.name==='run.completed')).toHaveLength(3);
+  expect(notices.every(n=>n.data.sessionId==='s'&&n.event==='run.settled')).toBe(true);
+  expect(events.filter(e=>e.name==='run.settled')).toHaveLength(3);
   expect(requests).toHaveLength(4);
 });
 it('isolates synchronous errors and expires callback capabilities on return',async()=>{
   const {open,runtime,services,notices}=await setup();
   const order:string[]=[];
   let late!:()=>Promise<void>,write!:()=>void;
-  services.publish=name=>{if(name==='run.completed'){order.push('publish');throw Error();}};
+  services.publish=name=>{
+    if(['agent.started','run.settled','agent.finished'].includes(name)){order.push(name);throw Error();}
+  };
   for(const id of [quest,peer]){
     runtime.register(id,{source:{id,title:id,tools:[],runDataNamespace:id},
       hooks:{agentFinished(_,ctx){
@@ -72,7 +74,7 @@ it('isolates synchronous errors and expires callback capabilities on return',asy
       }}});
   }
   expect((await open().run(input,observer)).status).toBe('completed');
-  expect(order).toEqual(['publish',quest,peer]);
+  expect(order).toEqual(['agent.started','run.settled','agent.finished',quest,peer]);
   await expect(late()).rejects.toThrow('HOOK_EXPIRED');
   expect(write).toThrow();
   expect(notices).toEqual([]);
@@ -87,7 +89,14 @@ it('prevents writes for failed model runs and retains completed work across disa
   services.bindText=bind;
   const next=await open().run(input,observer);
   await plugins.enabled(quest,false);
-  expect(events.filter(e=>e.name==='run.completed')).toHaveLength(1);
+  expect(events.filter(e=>e.name==='run.settled')).toMatchObject([
+    {data:{runId:stopped.runId,status:'stopped',stopReason:stopped.stopReason}},
+    {data:{runId:next.runId,status:'completed',stopReason:null}},
+  ]);
+  expect(events.filter(e=>e.name==='agent.finished')).toMatchObject([
+    {data:{runId:stopped.runId,status:'failed'}},
+    {data:{runId:next.runId,status:'completed'}},
+  ]);
   await expect.poll(()=>notices.map(n=>n.data.runId)).toEqual([next.runId]);
   expect(thread.runData(target,stopped.runId,'plugin/'+quest).get('x')).toBeNull();
   expect(thread.runData(target,next.runId,'plugin/'+quest).get('x')).toMatchObject({version:1});
@@ -130,7 +139,7 @@ it('dispatches once across two pages and repeated page entry',async()=>{
   for(const page of pages){
     let notice;
     do{notice=await page.until('session.event');}while(notice.provider?.providerId!==quest);
-    expect(notice).toMatchObject({event:'run.completed',data:{runId:run.runId,payload:{version:1}}});
+    expect(notice).toMatchObject({event:'run.settled',data:{runId:run.runId,payload:{version:1}}});
     await page.cancel();
   }
   const next=stream(await request(session+'/events'));

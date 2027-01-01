@@ -48,6 +48,8 @@ function scopeState(access:WorldAccess|undefined,check:()=>void,writable:boolean
   if(!state)return {};
   return {state:{
     query(request){check();return state.query(request);},
+    latestRunSnapshot(request){check();return state.latestRunSnapshot(request);},
+    previousRunSnapshot(request){check();return state.previousRunSnapshot(request);},
     ...writable&&state.update&&{update(request:unknown){
       check();
       const target=(request as {target?:{scope?:string;runId?:string}}|null)?.target;

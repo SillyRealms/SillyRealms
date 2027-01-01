@@ -35,7 +35,10 @@ it('preserves caller messages across two plugin tool batches without re-entering
     expect(q.tools.map(t=>t.name)).toEqual(['t4_demo_p3','t5_demo_p3','t1_demo_p1','t2_demo_p1']);
     expect(q.messages.slice(3).map(m=>m.role)).toEqual(Array(i).fill(['assistant','toolResult']).flat());
   }
-  expect(events).toEqual([]);
+  expect(events).toMatchObject([
+    {name:'agent.started',data:{mode:'complete'}},
+    {name:'agent.finished',data:{mode:'complete',status:'completed'}},
+  ]);
   expect({runs:thread.runs(target),usage:thread.usage(target),tip:thread.tip(target)}).toEqual(before);
 });
 

@@ -42,8 +42,8 @@ import {useSRAgentAPI,useSRSessionEvents,useSRRunAPI,useSRStateAPI} from '@silly
 export default function Update(){
  const events=useSRSessionEvents(),runs=useSRRunAPI(),agent=useSRAgentAPI(),state=useSRStateAPI()
  const [text,show]=useState('waiting')
- useEffect(()=>events.subscribe(['run.completed'],async ({data})=>{
-  if(data.threadId!=='main')return
+ useEffect(()=>events.subscribe(['agent.finished'],async ({data})=>{
+  if(data.mode!=='run'||data.status!=='completed'||data.threadId!=='main')return
   const key={runId:data.runId,key:'hp'}
   if(await runs.getData(key))return
   const result=await agent.execute({agentId:'narrative',input:'analyze'})

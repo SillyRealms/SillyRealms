@@ -7,7 +7,7 @@ import {type AgentDefinition} from '../agent/definition.js';
 import type {CapabilityProvider} from '../agent/capabilities.js';
 import type {Span} from '@sillyrealms/contracts/observation';
 import {composeSkills,type BoundSkill} from '../skills/index.js';
-import type {Binding,WorldAccess} from './extension.js';
+import type {Binding,StateMethod,WorldAccess} from './extension.js';
 import {snapshot,type Acquired} from './hooks.js';
 
 type Phase='variables'|'context';
@@ -45,16 +45,20 @@ export function bindWorld(s:Services,sessionId:string,threadId:string|undefined,
   const service=s.world;
   const world=service?.display(sessionId);
   const window=threadId?{threadId,throughRunId}:undefined;
-  const call=(method:'query'|'update',request:unknown)=>{
+  const call=(method:StateMethod,request:unknown)=>{
     if(!world||!service?.state)throw Error('WORLD_UNAVAILABLE');
     if(service.binding(sessionId)?.worldId!==world.worldId||service.revision(world.worldId)!==world.revision)
       throw Error('WORLD_REVISION_CONFLICT');
     // A session-only binding may query global/session values but has no thread window.
-    if(!threadId&&(request as {target?:{scope?:unknown}}|null)?.target?.scope==='run')throw Error('THREAD_REQUIRED');
+    if(!threadId&&(method!=='query'||(request as {target?:{scope?:unknown}}|null)?.target?.scope==='run'))
+      throw Error('THREAD_REQUIRED');
     return service.state[method](sessionId,request,window);
   };
   const access:WorldAccess=world?{world:snapshot(world),state:{
-    query:request=>call('query',request),...writable&&window&&{update:(request:unknown)=>call('update',request)},
+    query:request=>call('query',request),
+    latestRunSnapshot:(request={})=>call('latestRunSnapshot',request),
+    previousRunSnapshot:request=>call('previousRunSnapshot',request),
+    ...writable&&window&&{update:(request:unknown)=>call('update',request)},
   }}:{};
   return {access,admitted(runId:string){if(window)window.throughRunId=runId;}};
 }

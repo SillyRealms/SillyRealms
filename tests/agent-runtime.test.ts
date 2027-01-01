@@ -2,7 +2,7 @@ import {expect,it,onTestFinished,vi} from 'vitest';
 import type {HookInputs} from '@sillyrealms/server/testing';
 import {environment,input,observer} from './fixtures/session-sources.js';
 import {modelServer} from './fixtures/model-server.js';
-import {service} from './fixtures/server.js';
+import {platformStream,service} from './fixtures/server.js';
 import {manifest,pack,installZip} from './fixtures/plugins/index.js';
 
 async function session(){
@@ -45,7 +45,8 @@ it('rebuilds equivalent preset inputs for each temporary and formal call, includ
   const first=await invoke(false);
   expect(await invoke(false)).toEqual(first);
   expect(snapshot()).toEqual(before);
-  expect(events).toEqual([]);
+  expect(events.map(e=>e.name)).toEqual(['agent.started','agent.finished','agent.started','agent.finished']);
+  expect(events.every(e=>e.data.mode==='execute'&&!('runId' in e.data))).toBe(true);
   expect(await invoke(true)).toEqual(first);
   expect(order('context')).toEqual(Array(3).fill(['demo/p1','demo/p2','demo/p3']).flat());
   expect(thread.runs(target).items.length).toBe(before.runs.items.length+1);
@@ -67,7 +68,7 @@ it.each([0,1,2])('does not infer, commit or charge per observer (%i listeners)',
 });
 
 it('starts only after validation, settles preparation failures and overflow once, and excludes unsent requests',async()=>{
-  const {runtime,open,requests,thread,target}=await session();
+  const {runtime,open,requests,thread,target,events}=await session();
   const phases:string[]=[];
   const finished:HookInputs['agentFinished'][]=[];
   const ids=new Set<string>();
@@ -81,14 +82,34 @@ it('starts only after validation, settles preparation failures and overflow once
   await expect(open().execute({...input,timeoutMs:2**31})).rejects.toThrow();
   await expect(open().run({...input,threadId:'unknown'},observer)).rejects.toThrow('RECORD_NOT_FOUND');
   await expect(open().execute({...input,threadId:'unknown'})).rejects.toThrow('RECORD_NOT_FOUND');
+  expect(events).toEqual([]);
   await expect(open().run({...input,agentId:'missing'},observer)).rejects.toThrow('PRESET_MISSING');
   await expect(open().complete({messages:[{role:'user',content:'x'.repeat(20000)}]})).rejects.toThrow('CONTEXT_WINDOW_EXCEEDED');
   expect(phases).toEqual(['test','failed','complete','failed']);
+  expect(events.map(e=>[e.name,e.data.mode,e.data.status])).toEqual([
+    ['agent.started','run',undefined],['agent.finished','run','failed'],
+    ['agent.started','complete',undefined],['agent.finished','complete','failed'],
+  ]);
+  expect(events.every(e=>!('runId' in e.data))).toBe(true);
   expect(finished.map(x=>x.errorCode)).toEqual(['PRESET_MISSING','CONTEXT_WINDOW_EXCEEDED']);
   expect(finished.every(x=>!('throughEntryId' in x)&&!('text' in x))).toBe(true);
   expect(ids.size).toBe(0);
   expect(requests).toHaveLength(0);
   expect(thread.tip(target)).toBeNull();
+});
+
+it('keeps unbound executions out of all session subscriptions while retaining both hooks',async()=>{
+  const {runtime,events,id}=await session();
+  const started:string[]=[],finished:string[]=[];
+  runtime.register('test/global',{hooks:{
+    agentStarted(_,ctx){started.push(ctx.execution.executionId);},
+    agentFinished(_,ctx){finished.push(ctx.execution.executionId);},
+  }});
+  await runtime.execute({...input,modelConfigId:id});
+  await runtime.complete({modelConfigId:id,messages:[{role:'user',content:'direct'}]});
+  expect(started).toHaveLength(2);
+  expect(finished).toEqual(started);
+  expect(events).toEqual([]);
 });
 
 it('cancels timed-out preparation without accepting a run or losing its terminal notification',async()=>{
@@ -148,6 +169,7 @@ it('projects a verified component identity, tag and temporary response only to t
     bindings[id]={'X-SR-Binding':component.binding.token};
   }
   const original=await call(runs);
+  const watch=platformStream(await request(session+'/events'));
   for(const mode of ['execute','complete']){
     const req=mode==='execute'?{agentId:'narrative',input:'private'}:
       {messages:[{role:'user',content:'private'}],plugins:[],options:{maxOutputTokens:128}};
@@ -156,12 +178,20 @@ it('projects a verified component identity, tag and temporary response only to t
     expect((await request(path,'POST',{...req,sessionId,caller:{type:'platform'}},caller)).ok).toBe(false);
     expect((await request(path,'POST',req,caller)).status).toBe(403);
     const reply=await call(path,'POST',{...req,sessionId,tag:'local'},caller);
+    const start=await watch.until('agent.started');
+    expect(start).toEqual({mode,sessionId,executionId:expect.any(String),timestamp:expect.any(Number),
+      caller:{type:'plugin',id:'demo/a',componentId:'Demo'},
+      ...mode==='execute'?{agentId:'narrative',threadId:'main'}:{agentId:null}});
+    expect(await watch.until('agent.finished')).toEqual({...start,status:'completed',timestamp:expect.any(Number)});
     for(const id of ids){
       const own=id==='demo/a';
       await expect.poll(async()=> (await call('/plugins/'+id+'/data/get','POST',{scope:'test',scopeId:'',key:mode},bindings[id]!))?.value)
         .toEqual({caller:{type:'plugin',id:'demo/a',componentId:'Demo'},tag:own?'local':null,text:own?reply.text:null,hasInput:false,agent:false});
     }
   }
+  expect(watch.events.map(e=>e.event)).toEqual(['agent.started','agent.finished','agent.started','agent.finished']);
+  expect(new Set(watch.events.map(e=>e.data.executionId)).size).toBe(2);
+  await watch.cancel();
   expect(model.requests).toHaveLength(2);
   expect(await call(runs)).toEqual(original);
 },20000);

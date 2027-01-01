@@ -9,10 +9,10 @@
 | 范围 | 本版验证内容 | 入口 |
 | --- | --- | --- |
 | 数据库与重开 | 空根直建 V11，备份并升级 V10，拒绝更早旧库、未来版本和同版结构漂移，单独遗留初始化记录时保留原件 | `tests/database-migrations.test.ts`、`tests/initialization.test.ts` |
-| 世界与存档 | 建档原子写入开局覆盖，读取目标 Thread 最近一次实际保存值，关闭 World 推理时仍可加载组件 | `tests/world-opening-state.test.ts`、`tests/stage/world.spec.ts` |
+| 世界与存档 | 建档与正式叙事不自动写入世界轮次状态，读取目标 Thread 最近一次实际保存值，关闭 World 推理时仍可加载组件 | `tests/world-opening-state.test.ts`、`tests/stage/world.spec.ts` |
 | 推理与资料 | 显式 Agent ID、手动插件依赖、关键词提前去重、角色和世界书原文工具、技能按需读取 | `tests/session-runtime.test.ts`、`tests/world-capabilities.test.ts`、`tests/release/world-capabilities.test.ts`、`tests/skills.test.ts` |
 | 插件页面 | 四种组合、独立页面依赖、绑定、Pin 顺序、错误恢复、跨窗口变化与未保存输入保护 | `tests/plugin-pages.test.ts`、`tests/product/plugin-pages.spec.ts` |
-| 预装与插件 | 核验行动建议 0.0.9 锁定原件，首次关闭，手动启用，卸载重开后不恢复，区分包内定义和用户副本 | `tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
+| 预装与插件 | 核验行动建议 0.0.10 和状态与记忆 0.0.1 的锁定原件，离线首次安装均关闭。分别启用，卸载其中一个后重启，确认另一项保留且不恢复已卸载项。区分包内定义和用户副本 | `tools/release/build-resources.test.mjs`、`tests/initialization.test.ts`、`tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
 | 会话与舞台 | 订阅先于三个独立查询，GET 零写入，用户偏好稀疏存储，变更后局部刷新，按来源和 Thread 隔离 | `tests/session-ui.test.ts`、`tests/stage/session-opening.spec.ts`、`tests/stage/thread-context.spec.ts` |
 
 <a id="v9-checks"></a>

@@ -212,7 +212,7 @@ it('supports a header extension with paged history, world audio, explicit draft 
             }while(cursor)
             if(version===epoch)show(ids.size)
           }
-          const off=events.subscribe(['run.completed','run.deleted'],refresh)
+          const off=events.subscribe(['run.settled','run.deleted'],refresh)
           refresh()
           return ()=>{epoch++;off()}
         },[events,runs])

@@ -102,7 +102,6 @@ export async function requestPi(sdk:Pick<Models,'streamSimple'>,model:ChatModel,
   signal.throwIfAborted();
   const messages=messagesFor(model,request);
   const effective=effectiveAgentOptions(model,{...options,maxOutputTokens:options.maxOutputTokens});
-  request.observation?.put('parameters',{model:model.id,provider:model.provider,api:model.api,effective});
   const report={input:false,output:false};
   let code:string|undefined;
   let callbackFailure:unknown;
@@ -115,17 +114,15 @@ export async function requestPi(sdk:Pick<Models,'streamSimple'>,model:ChatModel,
       ...(effective.temperature!==undefined && {temperature:effective.temperature}),
       ...(effective.thinkingLevel!=='off' && {reasoning:effective.thinkingLevel}),
       onPayload(payload){
-        request.observation?.put('request',payload);
+        request.onPayload?.(payload);
         try {checkAgentPayload(model.api,payload,effective);verifyPayload(model,request,payload);}
         catch(error) {code='MODEL_CAPABILITY_UNSUPPORTED';throw error;}
       },
       onProviderStreamEvent(raw) {
-        request.observation?.put('response',raw);
         observeUsage(report,raw);
         if(providerErrorCode(raw)==='PROVIDER_CONTEXT_WINDOW_EXCEEDED') code='PROVIDER_CONTEXT_WINDOW_EXCEEDED';
       },
       onResponse(response){
-        request.observation?.put('http',{status:response.status});
         if(response.status===429) code='PROVIDER_QUOTA';
         else if(response.status>=400) code='PROVIDER_REJECTED';
       },

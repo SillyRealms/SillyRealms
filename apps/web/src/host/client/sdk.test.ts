@@ -1,4 +1,5 @@
 import {expect,it,vi} from 'vitest';
+import {readAgentProgress} from '@sillyrealms/contracts/stream';
 import type {Method} from '@sillyrealms/contracts/frame';
 import type {Client} from '../transport/http.js';
 import {dispatch,type Caller} from './sdk.js';
@@ -54,9 +55,46 @@ it('binds only the six settings data calls and rejects implicit or redirected ta
   expect(request.mock.calls.at(-1)?.[3]).not.toHaveProperty('token');
 });
 
+it('routes snapshot reads through the current session and rejects invalid targets before transport',async()=>{
+  const snapshot={threadId:'side',runId:'first',version:1,values:{money:0}};
+  const call=vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(snapshot);
+  const client={call} as unknown as Client,signal=new AbortController().signal;
+  const world:Caller={providerType:'world',providerId:'demo',scope:'scene'};
+  const invoke=(sid:string|null,owner:Caller,method:Method,input:unknown)=>
+    dispatch(client,sid,owner,method,input,signal,()=>{});
+  for(const [method,input] of [['state.latestRunSnapshot',{}],['state.previousRunSnapshot',{runId:'second'}]] as const){
+    expect(()=>invoke(null,world,method,input)).toThrow('SESSION_REQUIRED');
+    expect(()=>invoke(null,{...plugin,settingsToken:'settings'},method,input)).toThrow('SESSION_REQUIRED');
+    expect(()=>invoke('s',plugin,method,{...input,sessionId:'other'})).toThrow();
+  }
+  expect(()=>invoke('s',plugin,'state.previousRunSnapshot',{})).toThrow();
+  expect(()=>invoke('s',plugin,'state.latestRunSnapshot',{runId:'second'})).toThrow();
+  expect(call).not.toHaveBeenCalled();
+  expect(await invoke('s',{...plugin,token:'plugin'},'state.latestRunSnapshot',{})).toBeNull();
+  expect(call).toHaveBeenLastCalledWith('/sessions/s/world/state/latestRunSnapshot','POST',{},{token:'plugin',signal});
+  const anchor={threadId:'side',runId:'second'};
+  expect(await invoke('s',{...world,token:'world'},'state.previousRunSnapshot',anchor)).toEqual(snapshot);
+  expect(call).toHaveBeenLastCalledWith('/sessions/s/world/state/previousRunSnapshot','POST',anchor,{token:'world',signal});
+});
+
+it('only request progress can represent temporary tool results and unpersisted compaction',()=>{
+  const tool={afterMessageId:'m',assistantEntryId:'m',toolCallId:'c',assistantSeq:1,order:0,label:'read',summary:'',status:'success'};
+  for(const mode of ['execute','complete'] as const){
+    expect(readAgentProgress('agent.tool',{tool},mode)).toEqual({event:'agent.tool',data:{tool}});
+    expect(()=>readAgentProgress('agent.tool',{tool:{...tool,resultEntryId:'invented'}},mode)).toThrow();
+  }
+  expect(()=>readAgentProgress('agent.tool',{tool},'run')).toThrow();
+  expect(readAgentProgress('agent.compacted',{entryId:null},'execute').data).toEqual({entryId:null});
+  expect(()=>readAgentProgress('agent.compacted',{entryId:null},'run')).toThrow();
+  expect(()=>readAgentProgress('agent.compacting',{},'complete')).toThrow();
+  expect(()=>readAgentProgress('run.compacting',{},'run')).toThrow();
+  expect(()=>readAgentProgress('agent.finished',{},'execute')).toThrow();
+});
+
 it('checks agent shapes and caller credentials before forwarding progress and results',async()=>{
+  const delta={messageId:'m',offset:0,status:'streaming',messages:[{role:'assistant',delta:{content:'ok'}}]};
   const request=vi.fn().mockImplementation(()=>new Response(
-    'event: run.delta\ndata: {"offset":0}\n\nevent: result\ndata: {"text":"ok"}\n\n',
+    'event: agent.delta\ndata: '+JSON.stringify(delta)+'\n\nevent: result\ndata: {"text":"ok"}\n\n',
     {headers:{'Content-Type':'text/event-stream'}}));
   const client={request} as unknown as Client;
   const signal=new AbortController().signal,progress=vi.fn(),bound={...plugin,token:'token'};
@@ -76,10 +114,21 @@ it('checks agent shapes and caller credentials before forwarding progress and re
   expect(()=>invoke('agent.execute',{...preset,input:'  '})).toThrow();
   expect(request).not.toHaveBeenCalled();
   expect(await invoke('agent.complete',direct)).toEqual({text:'ok'});
-  expect(progress).toHaveBeenCalledWith('run.delta',{offset:0});
+  expect(progress).toHaveBeenCalledWith('agent.delta',delta);
   expect(request).toHaveBeenCalledWith('/agent/complete','POST',{...direct,sessionId:'s'},{token:'token',signal,trace:true},true);
   await invoke('agent.execute',preset);
   expect(request).toHaveBeenLastCalledWith('/agent/execute','POST',{...preset,sessionId:'s'},{token:'token',signal,trace:true},true);
   await invoke('agent.run',{...preset,threadId:'side'});
   expect(request).toHaveBeenLastCalledWith('/sessions/s/threads/side/runs','POST',preset,{token:'token',signal,trace:true},true);
+  expect(progress.mock.calls).toEqual(Array(3).fill(['agent.delta',delta]));
+  progress.mockClear();
+  request.mockResolvedValueOnce(new Response(
+    'event: accepted\ndata: {"runId":"r"}\n\nevent: agent.delta\ndata: '+JSON.stringify(delta)+'\n\nevent: result\ndata: {"text":"ok"}\n\n',
+    {headers:{'Content-Type':'text/event-stream'}}));
+  await invoke('agent.run',preset,platform);
+  expect(progress.mock.calls).toEqual([['accepted',{runId:'r'}]]);
+  for(const event of ['run.delta','agent.compacting','agent.finished','accepted']){
+    request.mockResolvedValueOnce(new Response('event: '+event+'\ndata: {}\n\n',{headers:{'Content-Type':'text/event-stream'}}));
+    await expect(invoke('agent.complete',direct)).rejects.toThrow('UNKNOWN_EVENT');
+  }
 });

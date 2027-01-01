@@ -193,12 +193,14 @@ export function createThreads(storage:Parameters<typeof store>[0]) {
       requireFree(t);
       ensure(db.at(t).tail()?.id===runId,'RUN_CONFLICT');
     },
-    effectiveRunData(t:ThreadRef,namespace:string,key:string,runId?:string,upper?:string|null){
+    effectiveRunData(t:ThreadRef,namespace:string,key:string,range:{through?:string|undefined}|{before:string},upper?:string|null){
       const s=db.at(t);
       s.thread();
       const end=upper===undefined?Number.MAX_SAFE_INTEGER:upper===null?0:s.runSequence(id(upper));
-      const through=runId===undefined?end:s.runSequence(id(runId));
-      ensure(through<=end,'INVALID_RUN');
+      const runId='before' in range?range.before:range.through;
+      const anchor=runId===undefined?end:s.runSequence(id(runId));
+      ensure(anchor<=end,'INVALID_RUN');
+      const through='before' in range?anchor-1:anchor;
       const row=s.dataRows.page(id(namespace),id(key),through,1)[0];
       return row?{runId:row.runId,version:row.version,value:JSON.parse(row.value) as unknown}:null;
     },

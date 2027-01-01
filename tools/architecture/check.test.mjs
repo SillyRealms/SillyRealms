@@ -393,12 +393,14 @@ test('skill discovery and execution use the public platform/skills entry point',
   }
 });
 
-test('publishers and SDK use the shared event contract while HTTP transports types only',t=>{
+test('session publishers and the SDK share events while only the Host decodes request progress',t=>{
   const {root,write}=fixture(t,{});
   const dependency={'@sillyrealms/contracts':'workspace:*'};
-  for(const folder of ['apps/server','packages/sr-sdk'])write(folder+'/package.json',{type:'module',dependencies:dependency});
-  write('packages/contracts/package.json',{type:'module',name:'@sillyrealms/contracts',exports:{'./session-events':'./src/session-events.ts'}});
+  for(const folder of ['apps/server','apps/web','packages/sr-sdk'])write(folder+'/package.json',{type:'module',dependencies:dependency});
+  write('packages/contracts/package.json',{type:'module',name:'@sillyrealms/contracts',exports:{
+    './session-events':'./src/session-events.ts','./stream':'./src/stream.ts'}});
   write('packages/contracts/src/session-events.ts');
+  write('packages/contracts/src/stream.ts');
   mkdirSync(join(root,'node_modules/@sillyrealms'),{recursive:true});
   symlinkSync(join(root,'packages/contracts'),join(root,'node_modules/@sillyrealms/contracts'));
   const uses="\nimport {eventName} from '@sillyrealms/contracts/session-events'";
@@ -406,7 +408,15 @@ test('publishers and SDK use the shared event contract while HTTP transports typ
     write(from+'/events.ts',uses);
   const api='apps/server/src/api/subscriptions.ts';
   write(api,"import type {ProviderEvent} from '@sillyrealms/contracts/session-events'");
+  const progress='apps/server/src/platform/session-runtime/progress.ts';
+  const decoder="\nimport {readAgentProgress} from '@sillyrealms/contracts/stream'";
+  write(progress,"import type {AgentProgress} from '@sillyrealms/contracts/stream'");
+  write('apps/web/src/host/client/agent.ts',decoder);
   assert.deepEqual(check(root,modules),[]);
+  for(const from of [progress,'apps/web/src/frame/progress.ts']){
+    write(from,decoder);
+    rejects(check(root,modules),from,'boundary','packages/contracts/src/stream.ts');
+  }
   for(const from of [api,'apps/server/src/infra/script/invalid.ts','apps/server/src/platform/agent/invalid.ts']){
     write(from,uses);
     rejects(check(root,modules),from,'boundary','packages/contracts/src/session-events.ts');

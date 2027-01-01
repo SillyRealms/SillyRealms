@@ -43,6 +43,7 @@
 | GET sessions/:id/ui | 管理端只读目录 ui 及 uiErrors。按来源返回 providerType、providerId、name、version、components、slots、messageRules 和可选样式 |
 | POST sessions/:id/ui/components | 管理端按 providerType、providerId、version 和 components 批量取源码，每项传 id 与 path，返回文件、版本及 Host 专用的 binding，含 providerType、providerId、token |
 | POST sessions/:id/world/state/query、/update | World 直接处理 target 与 paths 或 updates，支持 global、session、run。全局变更仅发给同世界的存档观察者 |
+| POST sessions/:id/world/state/latestRunSnapshot、/previousRunSnapshot | 读取[世界轮次快照](world.md#状态读写)。JSON 请求体可传 threadId，默认 main。previousRunSnapshot 还须传 runId，排除该轮。返回完整快照或 null |
 | GET / POST sessions/:id/threads、GET / DELETE 同路径 /:threadId | Threads 主线和附加对话。创建传 id |
 | GET / POST 上述单条 Thread 下的 runs、GET runs/:runId、POST runs/:runId/stop、GET usage | 正式提交传 `agentId` 与 `input`。查询展示历史、停止、用量。查询不返回模型上下文 |
 | GET sessions/:id/threads/:threadId/contexts | 管理查询当前有效注入，返回 threadId、throughEntryId、items 和 providerNames。providerNames 只包含本次列表涉及的 ProviderRef 及展示名。每条含 entryId、runId、timestamp、provider、key、title |
@@ -96,7 +97,7 @@ Frame 只直接读取资源，通过 Host 调用其他能力。管理端和无 O
 
 `usage` 累计本次调用实际发生的模型请求，包括摘要与工具续调。缺失用量时保留已知数值并标为 `complete: false`。输入已包含缓存读写，输出已包含推理消耗。临时调用不会计入线程累计。
 
-正式轮次受理事务提交后，SSE 先发送 `accepted`，包含 `sessionId`、`threadId`、`runId`、`userEntryId` 和 `tipEntryId`。临时调用没有受理事件。进度包括 `run.delta`、`run.tool`、`run.usage` 以及摘要步骤的 `run.summarizing` 和 `run.summarized`。各条助手消息用 `messageId` 区分，文本和可见思考的偏移分别从零开始，按 UTF-16 计算。临时进度只交付当前连接，不广播为会话事件。会话订阅和请求进度分别遵循 [session-events](../../packages/contracts/src/session-events.ts) 和 [stream](../../packages/contracts/src/stream.ts)。
+正式轮次受理事务提交后，SSE 先发送 `accepted`，包含 `sessionId`、`threadId`、`runId`、`userEntryId` 和 `tipEntryId`。临时调用没有受理事件。三种调用的请求进度为 `agent.delta`、`agent.tool`、`agent.usage`，`run` 和 `execute` 还会发送 `agent.compacting` 和 `agent.compacted`。进度只包含对应步骤的数据。只有正式轮次的工具结果提供持久化的 `resultEntryId`，临时压缩的 `entryId` 固定为空值。各条助手消息用 `messageId` 区分，文本和可见思考的偏移分别从零开始，按 UTF-16 计算。临时进度只交付当前连接。有会话的调用另行广播执行开始和结束的公开元数据。会话订阅和请求进度分别遵循 [session-events](../../packages/contracts/src/session-events.ts) 和 [stream](../../packages/contracts/src/stream.ts)。
 
 慢客户端达到 256 个缓冲块后关闭流。断线或取消请求会中断临时推理和未受理的正式推理。正式受理后连接只负责观察，需用 `POST sessions/:id/threads/:threadId/runs/:runId/stop` 显式停止。原任务超时和关服仍会中断执行。断线时受理回执可能尚未送达，重新连接应先读取线程状态与历史，避免重复提交。
 

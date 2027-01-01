@@ -1,4 +1,4 @@
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {liveTextStart,merge,reduce} from './history.js';
 import type {Message,Delta,RunPage} from '@sillyrealms/contracts/session-events';
 import {matchMessage} from './message-matching.js';
@@ -34,7 +34,7 @@ it('ignores secondary threads and replays overlapping main run events only once'
     p=reduce(p,{provider:null,event:'run.delta',data:{...data,...item}},reload);
   }
   expect(missing).toEqual(['r']);expect(p.items[0]?.messages[1]?.content).toBe('小馆开门迎客');
-  p=reduce(p,{provider:null,event:'run.completed',data:{...data,tipEntryId:'m',savedMessageIds:['m']}},reload);
+  p=reduce(p,{provider:null,event:'run.settled',data:{...data,status:'completed',stopReason:null,tipEntryId:'m',savedMessageIds:['m']}},reload);
   expect(p.activeRunId).toBeNull();
   expect(reduce(p,{provider:null,event:'run.delta',data:{...data,...delta(6,'!')}},reload)).toBe(p);
 });
@@ -64,6 +64,51 @@ it('matches role and groups and skips conflicting replacements',()=>{
   expect(matchMessage('hi Bob','user',[rule])).toEqual([]);
 });
 
+async function activeFrame(){
+  const {state}=await import('./state.js');
+  const page:RunPage={items:[],activeRunId:null,tipEntryId:null,nextCursor:'earlier',hasMore:true};
+  const message={id:'u',timestamp:1,content:'hello',role:'user',status:'complete'} as const;
+  const data={sessionId:'s',threadId:'main',runId:'new',timestamp:1,model:null,provider:null};
+  const history=reduce(page,{provider:null,event:'run.created',data:{...data,agentId:'n',tipEntryId:'u',messages:[message]}},()=>{});
+  const invoke=vi.fn().mockResolvedValue(history.items[0]);
+  const frame=state({kind:'session',layout:'fill',api:'/',locale:'en',layouts:[],history,draft:{text:'',revision:0},
+    stage:{view:{sessionId:'s',title:null,world:null,effectiveAgentId:'n',threadId:'main',ui:[],effectiveUI:{slots:[],messageRules:[]},
+      runtimeConfig:{ui:{slots:[],messageRules:[],messageRuleOrder:[]},storyAfterExpanded:true,storyRunAsideExpanded:false,
+        agentId:'n',apiModelConfigId:null,thinkingLevel:null,fontSize:16}}}},
+    {send:()=>{},invoke});
+  return {...frame,invoke,data,history};
+}
+
+it('delivers state and execution events without treating their run IDs as history changes',async()=>{
+  const {runtime,notify,invoke,history}=await activeFrame();
+  const observed:string[]=[];
+  runtime.subscribe(e=>observed.push(e.event));
+  const session=runtime.session();
+  const target={threadId:'main',runId:'old'};
+  const execution={executionId:'x',sessionId:'s',caller:{type:'platform'},timestamp:4};
+  notify({provider:null,event:'state.changed',data:{...target,scope:'run',path:'hp',value:10}});
+  notify({provider:null,event:'agent.started',data:{...execution,mode:'complete',agentId:null}});
+  notify({provider:null,event:'agent.finished',data:{...execution,mode:'complete',agentId:null,status:'completed'}});
+  notify({provider:null,event:'agent.finished',data:{...execution,...target,mode:'run',agentId:'n',status:'completed',executionId:'old'}});
+  expect(observed).toEqual(['state.changed','agent.started','agent.finished','agent.finished']);
+  expect(invoke).not.toHaveBeenCalled();
+  expect(runtime.history()).toBe(history);
+  expect(runtime.session()).toBe(session);
+  expect(runtime.read().latestRunId).toBe('new');
+});
+
+it('rechecks a failed settlement and distinguishes a pending record from actual completion',async()=>{
+  const {runtime,notify,invoke,data}=await activeFrame();
+  notify({provider:null,event:'run.settlement_failed',data:{sessionId:'s',threadId:'main',runId:'new',errorCode:'SETTLEMENT_FAILED'}});
+  expect(invoke).toHaveBeenCalledWith('platform','runs.get',{threadId:'main',runId:'new'});
+  await invoke.mock.results[0]!.value;
+  expect(runtime.session()?.thread.status).toBe('unknown');
+  expect(runtime.history().items[0]?.status).toBe('running');
+  notify({provider:null,event:'run.settled',data:{...data,status:'stopped',stopReason:'cancelled',tipEntryId:'u',savedMessageIds:['u']}});
+  expect(runtime.session()?.thread).toMatchObject({status:'idle',activeRunId:null});
+  expect(runtime.history().items[0]).toMatchObject({status:'stopped',stopReason:'cancelled'});
+});
+
 it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with %s first, ignoring late reads and events after replacement',async order=>{
   const {state}=await import('./state.js');
   let resolve!:(v:unknown)=>void;
@@ -81,7 +126,7 @@ it.each(['receipt','SSE','receipt only','SSE only'])('applies deletion once with
       await promise;
       return (method==='runs.query'?{...initial,nextCursor:null,hasMore:false}:initial.items[0]) as T;
     }});
-  store.notify({provider:null,event:'run.completed',data:{sessionId:'s',threadId:'main',runId:'r',timestamp:2,model:null,provider:null,tipEntryId:'u',savedMessageIds:['u']}});
+  store.notify({provider:null,event:'run.settled',data:{sessionId:'s',threadId:'main',runId:'r',timestamp:2,model:null,provider:null,tipEntryId:'u',savedMessageIds:['u'],status:'completed',stopReason:null}});
   const earlier=store.runtime.earlier();
   const detail=store.details.load({threadId:'main',runId:'r',assistantEntryId:'a',resultEntryId:'tool',toolCallId:'1'},
     new AbortController().signal);

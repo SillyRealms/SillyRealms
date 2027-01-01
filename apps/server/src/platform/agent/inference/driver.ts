@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {Agent,type AgentTool} from '@earendil-works/pi-agent-core';
 import {createAssistantMessageEventStream,type AssistantMessage} from '@earendil-works/pi-ai';
 import type {Group} from '../context/history.js';
-import type {RunRecorder,AssistantSnapshot,ToolRecord} from '../history.js';
+import type {RunRecorder,AssistantSnapshot,ToolRecord,EntryPosition} from '../history.js';
 import type {Notify} from '../hooks.js';
 import {textOf,type Assistant,type DeltaObserver,type ToolMessage,type Reply,type Diagnostic,type ModelInfo} from '../model.js';
 import {invokeTool,type Result} from '../tools/result.js';
@@ -17,7 +17,8 @@ interface Drive {
   trace:Observation|undefined;
   signal:AbortSignal;model:ModelInfo;check:(()=>void)|undefined;
   tools:Map<string,Binding>;requests:Requester;plan:ReturnType<typeof budget>;
-  onAssistant:(value:AssistantSnapshot)=>void;onTool:(value:ToolRecord)=>void;
+  onAssistant:(value:AssistantSnapshot,position?:EntryPosition)=>void;
+  onTool:(value:ToolRecord,position?:EntryPosition)=>void;
   record:RunRecorder|undefined;notify:Notify;
   diagnostics:Diagnostic[];onDelta:DeltaObserver|undefined;advance:(id:string)=>void;
 }
@@ -62,7 +63,7 @@ export async function drive({trace,signal,model,check,tools,requests,plan,record
       const snapshot:AssistantSnapshot={messageId,status,message,calls:status==='complete'?
         calls.map(c=>({id:c.id,modelName:c.binding.declaration.name,toolRef:c.binding.ref})):[]};
       const position=record?.assistant(snapshot);
-      onAssistant(snapshot);
+      onAssistant(snapshot,position);
       writing=false;
       if(status==='streaming') partial=message;
       else {
@@ -156,7 +157,7 @@ export async function drive({trace,signal,model,check,tools,requests,plan,record
       ...(status==='success'&&result?.value.references&&{references:result.value.references}),
       ...(result?.display&&{display:result.display})};
     const position=record?.toolResult(tool);
-    if(!record)onTool(tool);
+    if(!position||position.inserted)onTool(tool,position);
     group.messages.push(tool.message);
     group.last=position?.entryId??randomUUID();
     if(position?.inserted){

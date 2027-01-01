@@ -1,8 +1,8 @@
 import type {Observation,Span} from '@sillyrealms/contracts/observation';
 import type {RunRecorder} from './history.js';
 
-// Keep business write failures visible to the original caller. Streaming updates
-// are represented by the provider events and a single final message snapshot.
+// Streaming updates still reach the business recorder. Only the terminal
+// message snapshot gets a trace node.
 export function observeWrites(record:RunRecorder,trace:Observation):RunRecorder{
   function write<T>(node:Span,input:unknown,commit:()=>T){
     node.put('input',input);

@@ -19,7 +19,7 @@ it('keeps a single frame and live channel through 50 changes, then closes it on 
     import {useSRSessionEvents} from '@sillyrealms/sdk';
     export default function Root(){
       const events=useSRSessionEvents();
-      useLayoutEffect(()=>{globalThis.counts.live++;const off=events.subscribe(['run.completed'],()=>{});
+      useLayoutEffect(()=>{globalThis.counts.live++;const off=events.subscribe(['run.settled'],()=>{});
         return ()=>{off();globalThis.counts.live--}},[events])
       return <p>mounted</p>;
     }`}));

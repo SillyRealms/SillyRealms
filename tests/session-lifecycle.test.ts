@@ -53,8 +53,12 @@ it('commits once before inference, reuses bindings for compaction and tool loops
     'pre','post','assistant','toolResult','pre','post','assistant','toolResult','pre','post','assistant','stop']);
   expect(held).toEqual([false]);
   expect(stops[0]).toMatchObject({throughSeq:11,versions:{'demo/p1':1,'demo/p2':1,'demo/p3':1},status:'completed',usage:{totalTokens:28}});
-  expect(events.map(e=>e.name)).toContain('run.summarized');
-  expect(events.at(-1)?.name).toBe('run.completed');
+  expect(events.filter(e=>['run.compacting','run.compacted'].includes(e.name)).map(e=>e.name))
+    .toEqual(['run.compacting','run.compacted']);
+  expect(events.slice(-2)).toMatchObject([
+    {name:'run.settled',data:{runId:result.runId,status:'completed',stopReason:null}},
+    {name:'agent.finished',data:{runId:result.runId,status:'completed'}},
+  ]);
   expect(order('bind')).toEqual(['demo/p1','demo/p2','demo/p3']);
   expect(order('context')).toEqual(['demo/p1','demo/p2','demo/p3']);
   expect(order('ui')).toEqual([]);
@@ -140,7 +144,11 @@ it('rolls back failed settlement and recovers once without emitting a false term
   const runId=thread.active(target)!.runId;
   expect(thread.fact(target,runId)).toBeNull();
   expect(thread.usage(target).total.totalTokens).toBe(0);
-  expect(events.at(-1)?.name).toBe('storage.error');
+  expect(events.slice(-2)).toMatchObject([
+    {name:'run.settlement_failed',data:{runId,errorCode:'SETTLEMENT_FAILED'}},
+    {name:'agent.finished',data:{runId,status:'failed'}},
+  ]);
+  expect(events.some(e=>e.name==='run.settled')).toBe(false);
   expect(thread.host.recover(t=>original(t.sessionId))).toHaveLength(1);
   expect(thread.host.recover()).toEqual([]);
   expect(thread.fact(target,runId)?.status).toBe('stopped');
@@ -192,7 +200,7 @@ it('reads the latest thread for temporary inference and writes a separate run na
   expect(names).toEqual(Array(2).fill(['prompt','pre','post','stop']).flat());
 });
 it.each(['execute','complete'])('cancels %s on disconnect',async mode=>{
-  const {open,request,pause,stops}=await paused();
+  const {open,request,pause,stops,events}=await paused();
   const control=new AbortController();
   const task=mode==='execute'?open().execute(input,{},control.signal):open().complete({messages:[{role:'user',content:'hi'}]},undefined,control.signal);
   await request.promise;
@@ -200,6 +208,10 @@ it.each(['execute','complete'])('cancels %s on disconnect',async mode=>{
   await expect(task).rejects.toThrow();
   pause.resolve();
   expect(stops).toMatchObject([{status:'cancelled'}]);
+  expect(events).toMatchObject([
+    {name:'agent.started',data:{mode}},
+    {name:'agent.finished',data:{mode,status:'cancelled',executionId:events[0]!.data.executionId}},
+  ]);
 });
 
 it('scopes native draft handles to their phase and rejects late operations before admission',async()=>{

@@ -3,6 +3,17 @@ import {service,platformStream,sse,stream} from './fixtures/server.js';
 import {modelServer} from './fixtures/model-server.js';
 import {installZip,manifest,pack,noHooks} from './fixtures/plugins/index.js';
 
+function expectSameDeltas(job:ReturnType<typeof stream>,watch:ReturnType<typeof platformStream>){
+  const received=job.events.filter(e=>e.event==='agent.delta').map(e=>e.data);
+  const published=watch.events.filter(e=>e.event==='run.delta').map(({data})=>{
+    const {messageId,offset,reasoningOffset,status,messages}=data;
+    return {messageId,offset,reasoningOffset,status,messages};
+  });
+  expect(received.length).toBeGreaterThan(0);
+  expect(received).toEqual(published);
+  return received;
+}
+
 test('thread usage separates the latest model request, last settled run and lifetime after reopening',async()=>{
   const model=await modelServer('ok','note','cached','hold','note','missing');
   const {setup,call,request,server,options}=await service(model.url);
@@ -49,18 +60,25 @@ test('through loopback request/observation share admission, deltas and authorita
   expect(accepted).toMatchObject({sessionId,threadId:'main',userEntryId:accepted.tipEntryId});
   const result=await job.until('result');
   expect(result).toMatchObject({runId:accepted.runId,status:'completed',text:'Okay'});
-  const completed=await watch.until('run.completed');
-  expect(completed).toMatchObject({provider:'groq',model:'llama-3.1-8b-instant',runId:accepted.runId});
-  const deltas=(s:typeof watch)=>s.events.filter(v=>v.event==='run.delta');
-  expect(deltas(job)).toEqual(deltas(watch));
-  expect(deltas(job).length).toBeGreaterThan(0);
+  const started=await watch.until('agent.started');
+  expect(started).toEqual({executionId:expect.any(String),mode:'run',agentId:'narrative',caller:{type:'platform'},
+    sessionId,threadId:'main',timestamp:expect.any(Number)});
+  expect(await watch.until('run.settled')).toMatchObject({provider:'groq',model:'llama-3.1-8b-instant',
+    runId:accepted.runId,status:'completed',stopReason:null});
+  expect(await watch.until('agent.finished')).toEqual({...started,runId:accepted.runId,status:'completed',timestamp:expect.any(Number)});
+  expect(watch.events.map(e=>e.event).filter(name=>!['run.delta','run.usage'].includes(name)))
+    .toEqual(['agent.started','run.created','run.settled','agent.finished']);
+  expect(job.events.every(e=>['accepted','agent.delta','agent.usage','result'].includes(e.event))).toBe(true);
+  expectSameDeltas(job,watch);
   expect((await call(runs+'/'+accepted.runId)).messages.map((m:{content:string})=>m.content)).toEqual([message,'Okay']);
   expect((await call(runs)).items[0].id).toEqual(accepted.runId);
+  const beforeTemporary=watch.events.length;
   expect((await call('/agent/execute','POST',{sessionId,agentId:'narrative',input:'临时'})).text).toBe('Okay');
   expect((await call('/agent/complete','POST',{sessionId,options:{maxOutputTokens:128},messages:[{role:'user',content:'direct'}]})).text).toBe('Okay');
   expect((await call(runs)).items).toHaveLength(2);
   await call(session+'/threads','POST',{id:'friend'});
   await watch.until('thread.created');
+  expect(watch.events.slice(beforeTemporary).map(e=>e.event)).toEqual(['agent.started','agent.finished','agent.started','agent.finished','thread.created']);
   expect(watch.events.filter(v=>v.event==='run.created')).toHaveLength(1);
   expect((await call(session+'/threads/friend')).id).toBe('friend');
   await call(session+'/threads/friend','DELETE');
@@ -104,23 +122,44 @@ test('both channels use UTF-16 offsets and terminal reasoning snapshot, temporar
   const watch=platformStream(await request(session+'/events'));
   const job=stream(await request(runs,'POST',{agentId:'narrative',input:'饭'.repeat(640)},sse));
   const result=await job.until('result');
-  await watch.until('run.completed');
+  expect(await watch.until('run.settled')).toMatchObject({status:'completed'});
   const row=(await call(runs+'/'+result.runId)).messages.at(-1);
   expect(row).toMatchObject({content:'去🏠吃饭',reasoning_content:'想🧠了',status:'complete'});
-  const deltas=watch.events.filter(e=>e.event==='run.delta');
-  expect(job.events.filter(e=>e.event==='run.delta')).toEqual(deltas);
-  expect(deltas.some(e=>e.data.reasoningOffset===3)).toBe(true);
-  expect(deltas.some(e=>e.data.offset===3)).toBe(true);
+  const deltas=expectSameDeltas(job,watch);
+  expect(deltas.some(e=>e.reasoningOffset===3)).toBe(true);
+  expect(deltas.some(e=>e.offset===3)).toBe(true);
   const temp=stream(await request('/agent/execute','POST',{input:'问'.repeat(630),agentId:'narrative',sessionId},sse));
-  expect(await temp.until('run.summarized')).toEqual({entryId:null});
+  await temp.until('agent.compacting');
+  expect(await temp.until('agent.compacted')).toEqual({entryId:null});
   await temp.until('result');
   expect((await call(runs)).items).toHaveLength(2);
   const formal=stream(await request(runs,'POST',{agentId:'narrative',input:'问'.repeat(635)},sse));
-  const summary=await formal.until('run.summarized');
+  await formal.until('agent.compacting');
+  const summary=await formal.until('agent.compacted');
   expect(summary.entryId).toBeTruthy();
   await formal.until('result');
-  expect(await watch.until('run.summarized')).toEqual(summary);
+  expect(await watch.until('run.compacting')).toMatchObject({sessionId,threadId:'main'});
+  expect(await watch.until('run.compacted')).toMatchObject({sessionId,threadId:'main',entryId:summary.entryId});
   await watch.cancel();
+});
+test('temporary tool progress stays on the invoking stream without a stored result identity',async()=>{
+  const mock=await modelServer('note','ok');
+  const {setup,request,call}=await service(mock.url);
+  const {session,sessionId,runs}=await setup();
+  await installZip(call,await pack());
+  const watch=platformStream(await request(session+'/events'));
+  const job=stream(await request('/agent/complete','POST',{
+    sessionId,messages:[{role:'user',content:'private'}],plugins:[manifest.id],options:{maxOutputTokens:128},
+  },sse));
+  expect(await job.until('result')).toMatchObject({text:'Okay'});
+  const tools=job.events.filter(e=>e.event==='agent.tool').map(e=>e.data.tool);
+  expect(tools).toMatchObject([{status:'running'},{status:'success'}]);
+  for(const tool of tools)expect(tool).not.toHaveProperty('resultEntryId');
+  expect(job.events.filter(e=>e.event==='agent.usage')).toHaveLength(2);
+  expect(await watch.until('agent.finished')).toMatchObject({mode:'complete',status:'completed'});
+  expect(watch.events.map(e=>e.event)).toEqual(['agent.started','agent.finished']);
+  await watch.cancel();
+  expect((await call(runs)).items).toHaveLength(1);
 });
 test('consumer losing response in a tool run can read it from thread without another tool invocation',async()=>{
   const mock=await modelServer('note','hold');
@@ -130,13 +169,13 @@ test('consumer losing response in a tool run can read it from thread without ano
   const watch=platformStream(await request(session+'/events'));
   const job=stream(await request(runs,'POST',{agentId:'plugin:demo/test#story',input:'go'},sse));
   const accepted=await job.until('accepted');
-  const first=await job.until('run.tool');
+  const first=await job.until('agent.tool');
   expect(first.tool).toMatchObject({status:'running',label:'记录'});
   await job.cancel();
   await watch.until('run.tool');
   expect((await watch.until('run.tool')).tool.status).toBe('success');
   mock.release();
-  await watch.until('run.completed');
+  expect(await watch.until('run.settled')).toMatchObject({status:'completed',runId:accepted.runId});
   await watch.cancel();
   const view=await call(runs+'/'+accepted.runId);
   expect(view.tools).toHaveLength(1);

@@ -17,7 +17,7 @@ function stage(handle:(method:Method,options?:Controls<AbortSignal>)=>Promise<vo
   };
   const submit=submission({read:()=>({status:'idle',latestRunId:'r',view:{sessionId:'s',title:null,world:null,effectiveAgentId:'n',threadId:'main',ui:[],effectiveUI:{slots:[],messageRules:[]},runtimeConfig:{ui:{slots:[],messageRules:[],messageRuleOrder:[]},
     storyAfterExpanded:true,storyRunAsideExpanded:false,agentId:'n',apiModelConfigId:null,thinkingLevel:null,fontSize:16}}}),invoke,
-    draft:()=>({text:draft,revision:1}),edit:next=>{draft=next;},report:e=>errors.push(e)},[],()=>{},()=>{});
+    draft:()=>({text:draft,revision:1}),edit:next=>{draft=next;},report:e=>errors.push(e)},[],()=>{});
   return {submit,calls,errors,draft:()=>draft,methods:()=>calls.map(c=>c.method)};
 }
 it('blocks duplicate regeneration and normal submission until completion and clears only its recovery at acceptance',async()=>{

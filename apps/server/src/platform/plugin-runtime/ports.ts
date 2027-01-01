@@ -75,7 +75,12 @@ export function statePorts(state:Binding['state'],signal:AbortSignal,writable:bo
     signal.throwIfAborted();
     return operation(request);
   };
-  return {'state.query':call(state.query),...writable&&state.update&&{'state.update':call(state.update)}};
+  return {
+    'state.query':call(state.query),
+    'state.latestRunSnapshot':call(state.latestRunSnapshot),
+    'state.previousRunSnapshot':call(state.previousRunSnapshot),
+    ...writable&&state.update&&{'state.update':call(state.update)},
+  };
 }
 
 export function hookPorts(data:PluginDataAPI,ctx:HostHookContext):Ports {

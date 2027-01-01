@@ -2,46 +2,46 @@
 
 [MVP 世界状态更新](design.md) · [MVP 任务](tasks.md) · [后续增强状态与记忆](enhanced/design.md) · [后续任务](enhanced/tasks.md)
 
-核对基线为 SillyRealms `25beca58`，插件清单 0.4、前端 SDK 0.4.0、Frame 14、世界卡 1.0。两个阶段均以现有接口为评审起点，本次不改动平台。
+方案一按当前平台工作树核对。插件清单 0.4、前端 SDK 0.6.0、插件 SDK 0.4.0、Frame 16、世界卡 1.0。第 2～4 节保留后续功能的独立评审，跨存档管理不影响 MVP。
 
-**MVP 可通过公开接口实现常规的自动更新、会话内手动重算和逐轮完整快照。** 自动回调取得前一轮基准有条件限制，见第 1 节。第 2～4 节仅适用于后续方案。世界卡搜索、跨存档编辑和图片访问缺口不阻塞 MVP。
+**平台不再自动创建世界轮次状态。** 开局声明与运行时实际值分开。[首版插件](https://github.com/SillyRealms/state-memory/releases/tag/v0.0.1)使用两个只读快照接口和现有 `state.update`。[开局与快照缺失](design.md#43-开局与快照缺失)由插件处理。
 
 ## 1. MVP · 世界卡原生轮次状态
 
-### 自动更新与命令
+### 动态上下文的参与和权限
 
 | 需要的能力 | 当前 SDK 支持与边界 |
 |---|---|
-| 每个正式主线成功轮触发 | [完成回调](../../docs/runtime/plugins.md#完成事件-hook)按已启用实例的订阅分发。插件检查 `input.threadId === 'main'` 和 `ctx.world?.state?.run`。无需预设声明本插件、参与标记或插件页面。开局、中断、截断和失败轮不触发 |
-| 获取字段定义和实际值 | [世界契约](../../packages/contracts/src/world.ts)中的 `ctx.world.state.run` 和 `useSRWorld().state.run` 提供字段定义。实际值通过 State API 的 `query({scope: 'run', threadId, runId})` 读取。开局值由 [World](../../apps/server/src/world/sessions/create.ts) 应用开局覆盖后保存。叙事中的原生值由模板显式引用 [state.run](../../docs/runtime/world-capabilities.md)，MVP 无需额外贡献上下文 |
-| 自动提取 | [runCompleted 输入](../../packages/contracts/src/hooks.ts)有本轮 userText 和 assistantText。[ctx.agent.complete](../../apps/server/src/platform/session-runtime/analysis.ts)只接受 instruction，复用叙事请求、模型及工具声明，追加最终回复和指令。模型仍可能看到旧对话。每个来源每个成功轮最多一次有效追加请求，失败也消耗机会，整个回调共用 [60 秒](../../apps/server/src/platform/session-runtime/run-completed.ts) |
-| `/update-world-state` | [会话组件](../../packages/sr-sdk/src/types.ts)通过 `useSRCommand` 注册，执行回调接收 rawArgs 和 signal。用 RunAPI.query 取最新两轮并核对正文。StateAPI.query 可分别指定前轮 P 和目标轮 T，AgentAPI.complete 自行构造[消息](../../packages/contracts/src/agent-ui.ts)。检查 finishReason、取消信号和写入目标，不新增叙事轮。自然语言参数无法直接给出字段白名单 |
+| 声明与注册 | [清单](../../packages/contracts/src/plugin-manifest.ts)声明 `runtime.dynamicContext: true`，[QuickJS 入口](https://github.com/SillyRealms/state-memory/blob/v0.0.1/runtime/main.js)提供 `dynamicContext(scope, ctx)`。服务端脚本不能发起 Agent 调用 |
+| 参与条件 | [来源选择](../../apps/server/src/platform/session-runtime/bind.ts)只为预设 `plugins` 列表中已启用的来源绑定上下文能力。已停用时跳过，缺失或加载失败可能阻断预设执行。预设的 `useWorld` 单独控制 World Provider。[调用绑定](../../apps/server/src/platform/session-runtime/invoke.ts)仍可将存档绑定世界及 State API 提供给被选中的插件 |
+| 正式主线 | [脚本类型](../../packages/sr-plugin-sdk/src/runtime.ts)有 `scope.mode`、`scope.target?.threadId`、`ctx.world` 和 `ctx.state`。检查正式 `run` 和 `main`。`execute` 同样允许动态上下文，但本插件对所有临时执行返回空数组。脚本参数没有执行调用方的 `tag`。`complete` 无该阶段 |
+| 字段和值 | [世界契约](../../packages/contracts/src/world.ts)中的 `world.state.run` 提供定义。选定开局的声明由 `world.openings` 提供。在正式受理前调用 `ctx.state.latestRunSnapshot()`，读取绑定线程可见上界内最近保存的快照。临时消息只用 `snapshot.values`，规则和示例留给更新指令 |
+| 位置与生命周期 | [上下文组装](../../apps/server/src/platform/agent/context/prepare.ts)将 `content` 作为 user 消息，[预算组装](../../apps/server/src/platform/agent/inference/budget.ts)将动态贡献排在有效历史后、玩家输入前。[正式受理](../../apps/server/src/platform/agent/execute.ts)只保存 `retention:'history'` 的贡献。临时状态每次重读，不依赖跨轮去重或缓存 |
+| 预算和异常 | 临时贡献计入固定输入预算。历史可被压缩，固定部分本身超限时会失败。插件拿不到整次组装后的精确剩余空间。[Provider 调用](../../apps/server/src/platform/agent/capabilities.ts)会传播未处理的异常。注入失败与模型更新失败处于不同阶段 |
+| 重复注入 | [世界模板](../../docs/runtime/world-capabilities.md)仍可显式引用 `state.run`。插件不能改写系统指令，也无法知晓其他来源渲染的等价文本。由作者避免重复配置 |
 
-### 前轮基准与写入目标
+### 自动更新与命令
 
-设成功叙事轮为 T，线程中紧邻的上一轮为 P。[State 绑定](../../apps/server/src/platform/session-runtime/bind.ts)在正式受理后将查询上界移至 T。[按轮读取](../../apps/server/src/platform/threads/index.ts)会向前寻找最近一份已保存的原生快照，省略 runId 时默认以该上界为准。[查询结果](../../apps/server/src/world/state/index.ts)只返回 path 和值，不返回实际快照所属的轮次。
+- [舞台插槽](../../docs/authoring.md)支持在 `floating` 挂载单个逻辑组件。组件用 `useSRCommand` 注册唯一命令，用本地 React 状态呈现[结果通知](design.md#51-执行结果通知)，空闲时返回 `null`。[现有 UI 服务](../../packages/sr-sdk/src/ui.ts)未提供通用通知方法。无需声明输入框按钮或扩展平台 SDK。
+- [平台事件](../../packages/contracts/src/session-events.ts)中的 `agent.finished` 由[执行生命周期](../../apps/server/src/platform/session-runtime/execution.ts)发布。使用 `events.subscribe(['agent.finished'], listener)` 限定平台来源。仅处理当前存档、`mode === 'run'`、`status === 'completed'`、`threadId === 'main'` 的通知。此时数据包含 `executionId`、`runId` 和 `agentId`，不含叙事正文。此前已经发布 `run.settled`，无需重复订阅。临时更新自身也有执行终态，由模式过滤。
+- [前端 SDK](../../packages/sr-sdk/src/types.ts)通过事件定位自动更新目标 T。手动入口通过 `useSRCommand` 获取 `rawArgs` 和 `signal`，用 `runs.query({threadId:'main',limit:1},{signal})` 读取当前尾轮。无世界时用 `useSRWorld({optional:true})` 安全跳过。两条路径都只处理已成功完成的主线叙事尾轮。
+- 调用 `state.previousRunSnapshot({threadId:'main',runId:T.id})` 取得 P，直接用 `previous.values` 生成[合并字段定义与实际值的指令](design.md#31-更新指令与内嵌示例)。[线程查询](../../apps/server/src/platform/threads/index.ts)先验证目标轮可见，再严格排除 T。快照读取与 `state.update` 不接收 `signal`，插件在异步读取完成后、写入前检查取消。
+- [手动重算](design.md#5-手动重算)跳过自动执行标记。命令参数仅用于构建模型指令。插件在 P 的副本上执行有效操作，将全部根字段一次提交到 T，无需读取 T 的原值参与合并。
+- `runs.setData` 以 [RunData 单行版本](../../apps/server/src/platform/threads/store/run-data.ts) 0 创建自动执行标记。只有创建成功的页面发起自动调用。该记录与 World 快照不能原子提交，也不能作为成功结算的证明。
+- [请求契约](../../packages/contracts/src/agent-ui.ts)的 `execute` 接收 `agentId`、`threadId`、`input` 和可选 `tag` 等参数，不能指定历史轮次。[执行入口](../../apps/server/src/platform/session-runtime/invoke.ts)读取调用开始时的最新历史，重新绑定预设和工具。[模型选择](../../apps/server/src/platform/session-runtime/plan.ts)在未提供模型 ID 时使用当前存档配置。T 只记录原预设 ID，不能保证模板、模型或上下文逐字复现。
+- `execute` 不写正式线程，断开会终止临时调用。正式叙事受理后可独立完成。插件不监听 `agentFinished`，服务端无结算或快照任务。重进后可手动重算最新成功轮。
 
-- T 尚无原生写入时，查询 T 继承截至 P 的有效值。此时可以取得常规自动更新需要的基准。
-- 若 T 已经被其他来源写入，查询 T 返回已写入的值。`runCompleted` 未提供 P 的 ID，也没有[历史消息接口](../../apps/server/src/platform/plugin-runtime/ports.ts)。单次查询无法判断值来自 T 还是 P。多来源写入时的处理见 [MVP 方案](design.md)第 6 节。
-- 手动重算能明确查询 P，按 P 计算后写回 T。不能从 T 的已结算结果再次扣款或追加。
+### 轮次状态的实际存储
 
-### 每轮完整快照
+- [建档](../../apps/server/src/world/sessions/create.ts)只保存会话状态和开局消息。[正式受理](../../apps/server/src/platform/threads/record.ts)不向新轮次复制世界状态，也不要求有前轮快照。
+- [State API](../../docs/runtime/world.md#状态读写)在前端 `useSRStateAPI()` 和服务端 `ctx.state` 都提供 `latestRunSnapshot` 和 `previousRunSnapshot`。每次读取在一个事务内返回 `{threadId,runId,version,values}` 或 `null`。两者都跳过空轮，返回实际保存数据的轮次和版本。检查最新轮是否已有快照需要比对 `runId`。普通 `query` 只返回字段，指定轮次时包含该轮。见[接口回归测试](../../tests/world-run-snapshots.test.ts)。
+- [显式写入](../../apps/server/src/world/state/run.ts)必须指定已有轮次。没有可用快照时，首次写入须提供全部根字段。删除目标轮时[外键级联](../../apps/server/src/platform/threads/store/schema.ts)清理该轮附属数据。相关验证见[开局测试](../../tests/world-opening-state.test.ts)。
 
-插件在本地解释模型的 JSON 操作，仅向 `state.update({scope: 'run', threadId, runId: T}, updates)` 提交已有路径的 `{path, value}` 终值。由 [World 写入逻辑](../../apps/server/src/world/state/run.ts)在事务中校验并保存[完整根值](../../apps/server/src/world/state/schema/run.ts)，底层为 `run_data` 的 `world / state`。MVP 无需维护第二份原生值。每项结果都要检查 success，接口没有调用方可指定的快照版本条件，复核与写入之间仍可能有外部变更。
-
-| 输入与目标情况 | 实际结果 |
-|---|---|
-| `updates = []` | 未建立新快照。模型确认无变化时也应提交非空的完整根值批次 |
-| T 尚无快照，提交与 P 相同的完整根值 | T 建立独立快照。值没有变化，不触发 `state.changed` |
-| T 已有相同快照，再次提交相同值 | 跳过重复写入，版本保持不变 |
-| T 有值变化且整批校验通过 | T 保存完整快照，只通知实际变化的根字段 |
-| 删除尾轮 T | [外键级联](../../apps/server/src/platform/threads/store/schema.ts)清理 T 的数据，后续读取恢复至存续轮有效值 |
-
-用内存 SQLite 和当前 `runState`、`createThreads` 核对了以上行为。普通查询读到相同值无法单独证明本轮已有独立快照，验收应核对实际保存的目标轮。回调超时、失效或写入失败仍可能导致目标轮缺少快照，不能把继承值当作写入成功的证据。此验证只覆盖数据层。
+**失败隔离**　模型的 OP 在插件内逐项校验。平台 `state.update` 以一批为事务，返回每项结果不代表各项独立提交。可用 `statePath` 定位被拒绝的根字段。结果未知时只核对原轮。接口没有调用方版本条件，写前复核无法完全避免并发覆盖。详细处理见[方案一](design.md#4-完整快照与失败处理)。
 
 ## 2. 后续 · 增强状态与记忆
 
-这一阶段才引入增强配置、在场识别、动态召回和插件私有状态。沿用第 1 节的原生更新能力，同轮到期内容共用一次自动提取请求。
+这一阶段才引入增强配置、在场识别、动态召回和插件私有状态。沿用第 1 节的原生更新能力，同轮到期内容合并为一次前端临时执行，实际模型请求数还受摘要和工具续调影响。
 
 | 产品目标 | 现有能力与限制 |
 |---|---|
@@ -52,7 +52,7 @@
 
 ### 增强状态完整快照
 
-- 完整增强值放入本插件私有 RunData。正式回调及当前会话组件可写入本来源数据。[版本检查](../../apps/server/src/platform/threads/store/run-data.ts)仅覆盖单行，0 表示该键尚不存在。原生快照和增强快照无法跨来源原子提交，分别判断写入结果。更新理由、移除条目后的值和执行记录见[后续方案第 6.3 节](enhanced/design.md#63-轮次存储待讨论问题)。
+- 完整增强值放入本插件私有 RunData。正式回调及当前会话组件可写入本来源数据。[版本检查](../../apps/server/src/platform/threads/store/run-data.ts)仅覆盖单行，0 表示该键尚不存在。原生快照和增强快照无法跨来源原子提交，分别判断写入结果。增强状态的理由、移除条目后的值和执行记录见[后续方案第 6.3 节](enhanced/design.md#63-轮次存储待讨论问题)。
 - `ctx.runData.get({key, runId})` 与 `runs.getData({threadId, runId, key})` 均精确读取指定轮，无该键返回空。回调中 `get({key})` 默认读取 T。[服务端 page](../../apps/server/src/platform/threads/run-data.ts)以受理前为上界，前端 [queryData](../../apps/server/src/platform/threads/run-data-page.ts)首次查询从线程尾开始。两者均按键倒序分页，跳过缺键轮。查看历史优先按实际 runId 读取，手动重算要排除 T。不能将某键的最近一行当作紧邻前轮。
 
 ## 3. 配置存储的现有能力

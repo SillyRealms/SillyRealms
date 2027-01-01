@@ -6,11 +6,12 @@ import {choice,json,runCard} from './fixtures/world.js';
 
 it('projects only the latest saved row with a bounded result over a long sparse thread',async()=>{
   const {db,root,thread,library,saves,worldProvider,read}=await setup();
-  await library.import(json(runCard()));
+  const card=runCard();
+  await library.import(json(card));
   const target={...saves.create(choice),threadId:'main'};
   const binding=read.binding(target.sessionId)!;
   const opening=thread.tip(target)!;
-  const value=thread.runData(target,opening.runId,'world').get('state')!.value;
+  const value={values:Object.fromEntries(card.data.state.run.map(field=>[field.id,field.value]))};
   const queries:{sql:string;args:unknown[];rows:number;bytes:number;ms:number}[]=[];
   const traced=createThreads({...db,prepare(sql){
     const statement=db.prepare(sql);
@@ -64,7 +65,9 @@ print(count)
       console.log('World RunData',label,{rows,bytes,ms,vmSteps:Number(steps)});
     }
   }
-  await measure('opening',1);
+  await measure('empty opening',0);
+  thread.runData(target,opening.runId,'world').set('state',value);
+  await measure('explicit opening value',1);
   const count=4096;
   const insertRun=db.prepare(`INSERT INTO runs(id,session_id,thread_id,agent_id,status,usage,created_at,finished_at)
     SELECT ?,session_id,thread_id,agent_id,status,usage,created_at,finished_at FROM runs WHERE id=?`);

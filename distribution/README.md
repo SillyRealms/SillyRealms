@@ -6,8 +6,8 @@
 | --- | --- | --- |
 | `builtin/themes/` | 中性灰、暖白、奶油。主题可带阅读样式 | 每次启动补缺、修复和整包同步，保留用户选择 |
 | `builtin/templates/` | 只读的 `narrative-template.json` | 供新建、补齐系统预设和主动恢复使用。已有预设保留修改 |
-| `preinstall/worlds/driving/` | 《教妹妹开车》1.2.4 及素材许可 | 新工作区安装一次，之后由用户管理 |
-| `preinstall/plugins/` | 行动建议 0.0.9 GitHub 快照 ZIP | 首装离线安装，默认关闭。玩家可启用、停用、卸载或手动更新 |
+| `preinstall/worlds/driving/` | 《教妹妹开车》1.2.5 及素材许可 | 新工作区安装一次，之后由用户管理 |
+| `preinstall/plugins/` | 行动建议 0.0.10、状态与记忆 0.0.1 的 GitHub 快照 ZIP | 新工作区离线安装，均默认关闭。玩家可分别启用、停用、卸载或手动更新 |
 
 资源使用 `version` 表示版本。世界卡使用 `specVersion: "1.0"`，Agent Definition 使用 `specVersion: "1.1"`，插件使用 `specVersion: "0.4"`。标准叙事模板版本为 `1.2.0`，默认 `useWorld: true`、`plugins: []`。世界卡版本取自作品的 `publication.release.version`。打包去除代码文件的 `.txt` 后缀。只处理清单选中的原件。小饭馆仅用于外部专项验收，详见[测试样本](../tests/scenarios.md)。
 
@@ -15,16 +15,21 @@
 
 World 由平台直接提供。构建后的 bootstrap 索引使用 `schemaVersion: 2`，只包含版本字段、`template`、`themes`、`worlds` 和 `preinstalledPlugins`。首次初始化的 `initialization.json` 仍使用 `schemaVersion: 1`，其中 `pending.plugins` 和 `pending.worlds` 只记录待完成项。
 
-[行动建议](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.9)由独立仓库交付，`preinstall.plugins` 锁定仓库身份、版本、提交、原始归档和摘要。安装来源为 GitHub。预装只决定首次安装时机，平台升级不会覆盖已有安装或恢复已卸载插件。手动建议和输入预测分别使用包内预设 `sillyrealms/action-suggestions#suggestions` 与 `sillyrealms/action-suggestions#prediction`。两者都通过前端 SDK 0.5.0 的 `agent.execute()` 读取主线历史，使用 `useWorld: false`、`plugins: []`，不写入用户库或新增剧情轮次。输入预测默认关闭，开启后由会话组件监听主线完成事件。
+[行动建议](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.10)和[状态与记忆](https://github.com/SillyRealms/state-memory/releases/tag/v0.0.1)分别由独立仓库交付。`preinstall.plugins` 逐项锁定仓库身份、版本、提交、原始归档和摘要。安装来源为 GitHub。平台升级不会向已有工作区追加新插件、覆盖已有安装或恢复已卸载插件。
+
+行动建议的手动建议和输入预测分别使用包内预设 `sillyrealms/action-suggestions#suggestions` 与 `sillyrealms/action-suggestions#prediction`。两者都通过前端 SDK 0.6.0 的 `agent.execute()` 读取主线历史，使用 `useWorld: false`、`plugins: []`，不写入用户库或新增剧情轮次。输入预测默认关闭，开启后由会话组件监听主线 `run.settled`，仅在 `status` 为 `completed` 时请求预测。
+
+状态与记忆依赖前端和服务端的[世界状态快照接口](../docs/runtime/world.md#状态读写)。预装不改变标准叙事模板的插件列表。
 
 ### 维护快照
 
-如果插件协议和原件同时更新，先编译校验器，再取独立插件正式 Release。完整构建会校验已有归档，不能用它来引导尚未完成的协议切换。
+如果插件协议和原件同时更新，先编译校验器，再取独立插件正式 Release。完整构建会校验已有归档，不能用它来引导尚未完成的协议切换。下列两条维护命令按本次需要更新的仓库分别执行。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter '@sillyrealms/server...' build
 node tools/release/prepare-preinstalled.mjs SillyRealms/action-suggestions
+node tools/release/prepare-preinstalled.mjs SillyRealms/state-memory
 ```
 
 只有维护命令需要联网。命令选择最新正式 Release，复核版本、仓库 ID、提交、原件字节、清单、SDK 及授权后再提交发行输入。禁止手改 ZIP、从相邻仓库复制开发包或跳过检查。普通构建只校验已锁定的本地文件。更新后从独立检出运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`。

@@ -6,10 +6,13 @@ export type Status='running'|'completed'|'failed'|'cancelled'|'stopped';
 export type NodeStatus=Status|'partialFailure';
 export type Totals=Readonly<{inputTokens:number;outputTokens:number;cacheReadTokens:number;cacheWriteTokens:number;totalTokens:number;complete:boolean}>;
 export type Phase='initialize'|'context'|'accept'|'tools'|'budget'|'compact'|'model'|'assistant'|'tool'|'toolResult'|'settle'|'hook'|'implementation';
-export type Meta={name?:string;participant?:Participant;count?:number;phase?:string;index?:number;model?:string;usage?:Totals;entryId?:string;error?:string};
+export type ModelPhase=import('./hooks.js').BeforeModelRequestInput['phase'];
+export type Meta={name?:string;participant?:Participant;count?:number;phase?:ModelPhase;index?:number;model?:string;usage?:Totals;entryId?:string;error?:string};
+export type PayloadPart='input'|'result'|'error'|'selection'|'catalog'|'sources'|'dependency'|'dependencies'|'skills'
+  |'history'|'variables'|'instructions'|'reads'|'missing'|'parameters'|'request'|'response'|'processing'|'events';
 export interface Span {
   readonly nodeId:string;
-  put(part:string,value:unknown):void;
+  put(part:PayloadPart,value:unknown):void;
   end(status?:Exclude<NodeStatus,'running'>,meta?:Meta):void;
   fail(error:unknown,cancelled?:boolean):void;
 }

@@ -2,7 +2,7 @@
 
 先写 `manifest.json`，再绑定声明的处理函数。SDK 从清单推导变量名、工具参数、Hook 输入和可用的上下文接口。只提供 UI、预设或技能的包可以直接做静态检查和构建。完整字段与生命周期见[插件安装与调用](runtime/plugins.md)。
 
-组件和插件页面采用[前端 SDK 0.5.0](authoring.md#前端-sdk-050) 和 Frame 15。主页与设置页通过 [RunAPI 指定存档](runtime/plugins.md)读取本插件的轮次数据。服务端使用 `@sillyrealms/plugin-sdk` 0.4.0，插件清单协议为 0.4，见[页面与固定](runtime/plugins.md#页面与固定)。
+组件和插件页面采用[前端 SDK 0.6.0](authoring.md#前端-sdk-060) 和 Frame 16。主页与设置页通过 [RunAPI 指定存档](runtime/plugins.md)读取本插件的轮次数据。服务端使用 `@sillyrealms/plugin-sdk` 0.4.0，插件清单协议为 0.4，见[页面与固定](runtime/plugins.md#页面与固定)。
 
 ## 准备开发环境
 

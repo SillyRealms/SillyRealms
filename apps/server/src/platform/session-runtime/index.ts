@@ -1,5 +1,4 @@
 import type {CreateInstances} from './extension.js';
-import {temporaryProgress} from './progress.js';
 export type {Origin} from './plan.js';
 import type {Target,Session,SessionInfo} from '@sillyrealms/contracts/session';
 import {patchSchema} from '../sessions/index.js';
@@ -61,7 +60,7 @@ export function createSessionRuntime(s:Services,createInstances:CreateInstances)
       ...sessionTasks(sessionId,authorize),
     });
   }
-  return {busy:()=>active.busy()||deletions.busy()||reg.notificationsPending(),getSessionRuntime,sessionTasks,execute,complete,temporaryProgress,register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
+  return {busy:()=>active.busy()||deletions.busy()||reg.notificationsPending(),getSessionRuntime,sessionTasks,execute,complete,register:reg.register,prepareRegistration:reg.prepareRegistration,hasExtension:(id:string)=>!!reg.lookup(id),
     extensionInUse:(id:string)=>reg.inUse(id,signal=>deletions.hasPending(signal)),
     async close(){await Promise.all([deletions.close(),active.close()]);reg.close();},
     patch:change,info,requireSession:s.sessions.requireSession,

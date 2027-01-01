@@ -15,6 +15,7 @@ export type SettingsBinding=Extract<Binding,{kind:'settings'}>;
 
 export const pluginPath='/plugins/:publisher/:name';
 export const dataOps=['get','list','set','delete'] as const;
+export const sessionStateOps=['query','update','latestRunSnapshot','previousRunSnapshot'] as const;
 export const settingsRunOps=['get','query'] as const;
 const settingsRoutes=new Set([
   ...dataOps.map(op=>'POST '+pluginPath+'/data/'+op),
@@ -23,7 +24,7 @@ const settingsRoutes=new Set([
 const thread='/sessions/:id/threads/:threadId',runs=thread+'/runs';
 const sessionRoutes=new Set([
   'GET /sessions/:id/events','POST /agent/execute','POST /agent/complete',
-  'POST /sessions/:id/world/state/query','POST /sessions/:id/world/state/update',
+  ...sessionStateOps.map(op=>'POST /sessions/:id/world/state/'+op),
   'GET /sessions/:id/threads','POST /sessions/:id/threads','GET '+thread,'DELETE '+thread,'GET '+thread+'/usage',
   'GET '+runs,'POST '+runs,'GET '+runs+'/:runId','POST '+runs+'/:runId/stop','DELETE '+runs+'/tail',
   'POST '+runs+'/data/query',...['get','set','delete'].map(op=>'POST '+runs+'/:runId/data/'+op),

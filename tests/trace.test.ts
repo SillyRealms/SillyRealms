@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {join} from 'node:path';
 import {mkdir,readFile,readdir,writeFile,rmdir} from 'node:fs/promises';
 import {service,stream} from './fixtures/server.js';
-import {modelServer} from './fixtures/model-server.js';
+import {modelServer,response as deferredResponse} from './fixtures/model-server.js';
 import {installZip,pack,manifest,script} from './fixtures/plugins/index.js';
 import {choice} from './fixtures/world.js';
 
@@ -43,11 +43,15 @@ it('traces actual requests, commits and hook owners without leaking to a differe
   const page=await call(run+'?limit=3');
   expect((await call(run+'?cursor='+page.cursor)).items[0]).toEqual(nodes[3]);
   const detail=run+'/nodes/'+nodes.find((n:{kind:string;meta:{name:string;phase:string}})=>n.kind==='model').nodeId;
+  expect((await call(detail)).parts).toEqual(['request','response']);
   const raw=await call(detail+'/payload?part=request');
   expect(JSON.parse(raw.content)).toEqual(model.requests[1]!.payload);
   expect(raw.content).not.toContain('sensitive-value');
   const response=await call(detail+'/payload?part=response');
-  expect(response.content).toContain('tool_calls');
+  expect(JSON.parse(response.content)).toMatchObject({
+    message:{stopReason:'toolUse',content:[{type:'toolCall',name:'note_demo_test',arguments:{}}]},
+    usage:{inputTokens:10,outputTokens:2,totalTokens:12}
+  });
   const hook=run+'/nodes/'+nodes.find((n:{kind:string;meta:{name:string;phase:string}})=>n.meta.name==='agentFinished').nodeId;
   const stop=await call(hook);
   expect(stop.children[0]).toMatchObject({status:'completed',meta:{participant:{providerType:'plugin',providerId:'demo/test',version:'1.0.0',name:'Demo'}}});
@@ -58,6 +62,41 @@ it('traces actual requests, commits and hook owners without leaking to a differe
     expect((await request(route,'GET',undefined,plugin)).status).toBe(403);
   }
 },20000);
+
+it('streams to the caller while tracing only the request and one complete, pageable response',async()=>{
+  const gate=deferredResponse('尾🌿'.repeat(12000));
+  const model=await modelServer(async emit=>{
+    emit('开头');
+    await gate.wait;
+    emit(gate.text);
+  });
+  const {request,setup,call}=await service(model.url);
+  const {session,runs}=await setup();
+  const job=stream(await request(runs,'POST',{agentId:'narrative',input:'stream'},{...on,accept:'text/event-stream'}));
+  const {runId}=await job.until('accepted');
+  expect(await job.until('agent.delta')).toMatchObject({status:'streaming',messages:[{delta:{content:'开头'}}]});
+  const path=session+'/traces/'+runId;
+  await expect.poll(async()=>(await call(session+'/traces')).items[0]?.status).toBe('running');
+  const modelNode=async()=>(await call(path)).items.find((n:{kind:string})=>n.kind==='model');
+  await expect.poll(async()=>(await modelNode())?.status).toBe('running');
+  const detail=path+'/nodes/'+(await modelNode()).nodeId;
+  await expect.poll(async()=>(await call(detail)).parts).toEqual(['request']);
+  const payload=detail+'/payload?part=response';
+  expect((await request(payload)).status).toBe(404);
+  gate.release();
+  const text='开头'+gate.text;
+  expect((await job.until('result')).text).toBe(text);
+  await expect.poll(async()=>(await modelNode()).status).toBe('completed');
+  expect((await call(detail)).parts).toEqual(['request','response']);
+  let page=await call(payload),content=page.content;
+  expect(page.cursor).toBeGreaterThan(0);
+  while(page.cursor!==null){
+    page=await call(payload+'&cursor='+page.cursor);
+    content+=page.content;
+  }
+  expect(JSON.parse(content)).toMatchObject({message:{content:[{type:'text',text}],stopReason:'stop'},usage:{totalTokens:12}});
+  expect(content).not.toContain('chat.completion.chunk');
+},15000);
 
 it('records a rejected request with one initialization failure and no hooks or private metadata',async()=>{
   const {setup,call,request}=await service();

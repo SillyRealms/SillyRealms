@@ -189,7 +189,7 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
       if(ctx.agent||ctx.history||!ctx.pluginData.set)throw Error()
       if(ctx.execution.mode!=='run')return
       if(!ctx.runData.set)throw Error()
-      await ctx.events.emit({event:'run.completed',data:{text:'private-payload'}})
+      await ctx.events.emit({event:'run.settled',data:{text:'private-payload'}})
     }
   }})`;
   await installZip(call,await pack(meta,code));
@@ -213,7 +213,7 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
   }finally{model.release();}
   expect(await job.until('result')).toMatchObject({status:'completed',runId});
   expect(job.events.some(e=>e.event==='session.event'||'payload' in e.data)).toBe(false);
-  expect(await next('run.completed',runId)).toEqual({text:'private-payload'});
+  expect(await next('run.settled',runId)).toEqual({text:'private-payload'});
   expect(watch.events.every(e=>e.event==='session.event')).toBe(true);
   await call('/agent/execute','POST',{agentId:'narrative',sessionId,input:'temp'});
   await next('before.accept');
@@ -234,7 +234,7 @@ it('binds a hooks-only QuickJS plugin to the accepted target and keeps extension
     expect(content).not.toContain('private-payload');
     const stats=JSON.parse(content);
     expect(stats).toMatchObject({provider:{providerType:'plugin',providerId:meta.id},sessionId,threadId:'main',runId:second.runId,count:stats.attempts.length});
-    expect(stats.attempts.at(-1)).toMatchObject({event:name==='agentFinished'?'run.completed':'run.delta',result:'accepted'});
+    expect(stats.attempts.at(-1)).toMatchObject({event:name==='agentFinished'?'run.settled':'run.delta',result:'accepted'});
     expect(stats.attempts.at(-1).bytes).toBeGreaterThan(0);
     if(name==='runAccepted')expect(stats.attempts).toContainEqual(expect.objectContaining({event:'a/b',result:'INVALID_EVENT_NAME'}));
   }

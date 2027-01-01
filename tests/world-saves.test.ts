@@ -14,14 +14,14 @@ it('opens an author message only, using empty UI and empty model',async()=>{
   expect(sessions.get(sessionId)).toMatchObject({title:'Start',runtimeConfig:{
     agentId:'narrative',apiModelConfigId:null}});
   expect(sessions.get(sessionId).runtimeConfig.ui).toEqual({slots:[],messageRules:[],messageRuleOrder:[]});
-  expect(events.map(e=>e.name)).toEqual(['session.created']);
+  expect(events).toEqual([]);
   expect(thread.runs({sessionId,threadId:'main'}).items).toMatchObject([{origin:'opening',usage:{totalTokens:0},
     messages:[{role:'assistant',content:'Hello Player'}]}]);
   expect(saves.update(sessionId,{title:null,fontSize:19})).toMatchObject({title:null,runtimeConfig:{fontSize:19}});
   expect(events.at(-1)?.name).toBe('session.configuration.updated');
   const after=sessions.get(sessionId);
   expect(saves.update(sessionId,{title:null,fontSize:19})).toEqual(after);
-  expect(events.map(e=>e.name)).toEqual(['session.created','session.configuration.updated']);
+  expect(events.map(e=>e.name)).toEqual(['session.configuration.updated']);
   for(const patch of [{userCharacterId:'other'},{openingId:'bad'},{userCharacterId:'bad'},{runtimeConfig:{provider:{}}},
     {runtimeConfig:{agentId:'missing'}},{stage:{kind:'world'}}])expect(()=>saves.create({...choice,...patch})).toThrow();
   expect(vault.reads).toBe(0);
@@ -80,18 +80,13 @@ it('paginates complete visible groups independently of batch, hiding newest reco
   expect(read).not.toHaveBeenCalled();
 });
 
-it('seeds state with the opening and rolls back the entire save on a failed snapshot',async()=>{
-  const {db,library,saves,thread,events,sessions}=await world();
+it('creates the opening without any run data writes even when run fields exist',async()=>{
+  const {db,library,saves,thread,events}=await world();
   await library.import(json(runCard()));
   db.exec("CREATE TRIGGER fail_state AFTER INSERT ON run_data BEGIN SELECT RAISE(ABORT,'STATE_FAILED'); END");
-  expect(()=>saves.create(choice)).toThrow('STATE_FAILED');
-  expect(sessions.activityPage().map(s=>s.id)).toEqual(['s']);
-  expect(saves.candidates()).toEqual([]);
-  expect(events).toEqual([]);
-  expect(db.prepare('SELECT id FROM runs').all()).toEqual([]);
-  db.exec('DROP TRIGGER fail_state');
   const {sessionId}=saves.create(choice),t={sessionId,threadId:'main'};
   const id=thread.tip(t)!.runId;
-  expect(thread.runData(t,id,'world').get('state')).toMatchObject({version:1,value:{values:{money:500,stallId:'001',marketClosed:true}}});
-  expect(events.map(e=>e.name)).toEqual(['session.created']);
+  expect(thread.getRun(t,id).messages).toMatchObject([{role:'assistant',content:'Hello Player'}]);
+  expect(thread.runData(t,id,'world').get('state')).toBeNull();
+  expect(events).toEqual([]);
 });

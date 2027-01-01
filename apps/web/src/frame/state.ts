@@ -7,7 +7,7 @@ import type {connect} from './channel.js';
 import {toolDetails} from './tool-detail.js';
 import {i18n} from '../ui/i18n/instance.js';
 import {commands} from './commands.js';
-import {liveTextStart,reduce,removeRun} from './history.js';
+import {isRunChange,liveTextStart,reduce,removeRun} from './history.js';
 import {submission} from './submission.js';
 
 function bus<T=void>(){
@@ -39,6 +39,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   let surface=boot.kind==='session'?boot.stage:null;
   const threadId=surface?.view.threadId??'main';
   let online=true,waiting=false;
+  let failedSettlement:string|undefined;
   let latest=page.items[0]?.id??null;
   const report=(e:unknown)=>{
     if((e as Error)?.name==='AbortError')return;
@@ -46,7 +47,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   };
   const sync=()=>{
     const view=surface?.view??null;
-    data=immutable({view,status:!online||!view?'unknown':page.activeRunId||waiting?'generating':'idle',
+    data=immutable({view,status:!online||!view||page.activeRunId===failedSettlement?'unknown':page.activeRunId||waiting?'generating':'idle',
       latestRunId:latest});
     if(view){
       const next=view.world;
@@ -72,13 +73,13 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   function refresh(id:string){
     if(pending.has(id)||deleted.has(id))return;
     const buffered:PlatformEvent[]=[];
-    const off=events.subscribe(e=>{if(e.provider===null&&'threadId' in e.data&&e.data.threadId===threadId&&'runId' in e.data&&e.data.runId===id)buffered.push(e);});
+    const off=events.subscribe(e=>{if(e.provider===null&&isRunChange(e)&&e.data.threadId===threadId&&e.data.runId===id)buffered.push(e);});
     const task=channel.invoke<RunView>('platform','runs.get',{threadId,runId:id}).then(run=>{
       if(deleted.has(id))return;
       const existing=page.items.find(r=>r.id===id);
-      if(existing?.finishedAt!=null&&run.finishedAt===null)return;
-      page={...page,items:existing?page.items.map(r=>r===existing?run:r):[run,...page.items],
-        activeRunId:run.finishedAt===null?id:page.activeRunId===id?null:page.activeRunId};
+      if(!existing||existing.finishedAt!=null&&run.finishedAt===null)return;
+      page={...page,items:page.items.map(r=>r===existing?run:r),
+        activeRunId:run.finishedAt!==null&&page.activeRunId===id?null:page.activeRunId};
       for(const e of buffered)page=reduce(page,e,()=>{},threadId);
       latest=page.items[0]?.id??null;
       sync();history.emit();
@@ -103,37 +104,34 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
   function notify(raw:unknown){
     if(!surface)return;
     const e=immutable(readSessionEvent(raw,surface.view.sessionId));
-    if(e.provider===null)applyPlatform(e,false);
+    if(e.provider===null)applyPlatform(e);
     else events.emit(e);
   }
-  function applyPlatform(e:PlatformEvent,request:boolean){
-    if(!surface)return;
-    if('threadId' in e.data&&e.data.threadId!==threadId){
-      if(e.event==='run.deleted'){
+  function applyPlatform(e:PlatformEvent){
+    if(e.event==='run.deleted'){
+      if(e.data.threadId===threadId){
+        if(deleted.has(e.data.deletedRunId))return;
+        deleted.add(e.data.deletedRunId);
+        removed(e.data);
+      }else{
         const key=JSON.stringify([e.data.threadId,e.data.deletedRunId]);
         if(otherDeleted.has(key))return;
         otherDeleted.add(key);
       }
-      if(!request||e.event==='run.deleted')events.emit(e);
-      return;
-    }
-    if(e.event==='run.deleted'){
-      if(deleted.has(e.data.deletedRunId))return;
-      deleted.add(e.data.deletedRunId);
-      removed(e.data);
-      events.emit(e);
-      return;
-    }
-    if('runId' in e.data&&deleted.has(e.data.runId))return;
-    const before=page;page=reduce(page,e,refresh,threadId);
-    if(before!==page){
+    }else if(isRunChange(e)&&e.data.threadId===threadId){
+      if(deleted.has(e.data.runId))return;
+      if(e.event==='run.settlement_failed'&&e.data.runId===page.activeRunId){
+        failedSettlement=e.data.runId;
+        sync();
+      }
+      const before=page;page=reduce(page,e,refresh,threadId);
       if(page.activeRunId!==before.activeRunId||page.items[0]?.id!==before.items[0]?.id){
         latest=page.items[0]?.id??null;
         sync();
       }
-      history.emit();
+      if(before!==page)history.emit();
     }
-    if(!request)events.emit(e);
+    events.emit(e);
   }
   const runtime:Runtime={
     async invoke<T>(scope:string,method:Method,input:unknown,options?:Controls<AbortSignal>):Promise<T>{
@@ -146,7 +144,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
         const event=immutable(readPlatformEvent('run.deleted',result,surface.view.sessionId));
         if(event.event!=='run.deleted'||event.data.threadId!==target.threadId||
           event.data.deletedRunId!==target.runId)throw Error('EVENT_TARGET');
-        applyPlatform(event,true);
+        applyPlatform(event);
         return event.data as T;
       }catch{
         throw Object.assign(Error('INVALID_DELETE_RECEIPT'),{uncertain:true});
@@ -182,8 +180,6 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     const next=submit.read().waiting;
     if(waiting!==next){waiting=next;sync();}
     composer.emit();
-  },(name,value)=>{
-    if(surface)applyPlatform(immutable(readPlatformEvent(name,value,surface.view.sessionId)),true);
   },id=>deleted.has(id));
   sync();
   return {runtime,submit,notify,details,

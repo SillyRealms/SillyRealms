@@ -54,6 +54,7 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
     const api=session(client,sessionId,signal),draft=drafts(sessionId);
     const threadId='main',queued:SessionEvent[]=[];
     let current:HostView|undefined,writing=0;
+    let activeRunId:string|null=null;
     let detailRead:AbortController|undefined,uiRead:AbortController|undefined;
     let needDetail=false,needUI=false;
     const restore=new Set<'storyAfterExpanded'|'storyRunAsideExpanded'>();
@@ -147,12 +148,16 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
     function event(e:SessionEvent){
       if(e.provider===null&&e.event==='session.configuration.updated')invalidate(true,false);
       if(!current){queued.push(e);return;}
-      if(e.provider===null&&'threadId' in e.data){
-        const finished=e.event==='run.completed'||e.event==='run.stopped'||e.event==='run.deleted';
-        if(e.data.threadId===threadId){
-          if(e.event==='run.created'||e.event==='run.summarized')label('generating');
-          if(e.event==='run.summarizing')label('summarizing');
-          if(finished){label('connected');refreshSessions();}
+      if(e.provider===null&&'threadId' in e.data&&e.data.threadId===threadId){
+        if(e.event==='run.created'){
+          activeRunId=e.data.runId;label('generating');
+        }else if(e.event==='run.compacting'||e.event==='run.compacted'){
+          if(activeRunId===e.data.runId)label(e.event==='run.compacting'?'summarizing':'generating');
+        }else if(e.event==='run.settled'||e.event==='run.deleted'||e.event==='run.settlement_failed'){
+          const id=e.event==='run.deleted'?e.data.deletedRunId:e.data.runId;
+          if(activeRunId===id){activeRunId=null;label('connected');}
+          if(e.event==='run.settlement_failed')fail(t('settlementFailed'));
+          refreshSessions();
         }
       }
       bridge.send({type:'notification',...e});
@@ -209,7 +214,8 @@ export function StageHost({client,deployment,surface,sessionId}:Page){
       if(signal.aborted)return;
       if(!consistent(detail,dir)){setDirectoryFailed(true);fail(t('reenter'));dir={ui:[],uiErrors:[]};}
       const initial=combine(detail,dir,threadId);
-      show(current=initial);label(history.activeRunId?'generating':'connected');
+      activeRunId=history.activeRunId;
+      show(current=initial);label(activeRunId?'generating':'connected');
       bridge.init({...currentSurface.current,kind:'session',layout:'fill',layouts:readLayouts(sessionId),storyAfterSelection:readStoryAfter(sessionId),storyRunAsideSelection:readStoryRunAside(sessionId),stage:stageView(initial),history,draft:draft.read(),recoveries:draft.recoveries()},[]);
       updateSurface.current=({locale,theme})=>bridge.send({type:'surface',locale,theme});
       for(const item of queued.splice(0)){

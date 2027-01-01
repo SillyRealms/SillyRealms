@@ -5,7 +5,6 @@ import type {Sessions} from '../../platform/sessions/index.js';
 import type {Threads} from '../../platform/threads/index.js';
 import type {Preferences} from '../../platform/settings/index.js';
 import {renderUserName} from '../content/prompt-template.js';
-import {openingValues,runNamespace,runKey} from '../state/schema/run.js';
 import {initial} from '../state/initial.js';
 
 const id=z.string().min(1).refine(v=>v.trim()===v);
@@ -14,7 +13,7 @@ const request=z.strictObject({worldId:id,expectedRevision:z.int().positive(),use
     thinkingLevel:z.enum(['off','minimal','low','medium','high','xhigh','max']).nullable().optional(),fontSize:z.int().optional()}).optional()});
 export type Dependencies={
   sessions:Pick<Sessions,'create'|'get'|'update'|'remove'|'summaries'|'activityPage'>;
-  threads:Pick<Threads,'create'|'seed'|'runData'>;
+  threads:Pick<Threads,'create'|'seed'>;
   defaults:()=>Pick<Preferences,'defaultAgentId'|'defaultApiModelConfigId'>;
   requireAvailable:(id:string)=>string;
   existingModelId:(id:string|null)=>string|null;
@@ -28,7 +27,7 @@ export function notify(d:Dependencies,name:string,data:Record<string,unknown>){
 export function creation(store:WorldStore,d:Dependencies) {
   return (input:z.input<typeof request>)=>{
     const {worldId,expectedRevision,userCharacterId,openingId,title,runtimeConfig:options={}}=request.parse(input);
-    const result=store.transaction(()=>{
+    return store.transaction(()=>{
       if(store.worlds.revision(worldId)!==expectedRevision)throw Error('WORLD_CONFLICT');
       const {data}=store.worlds.content(worldId);
       const user=data.characters.find(c=>c.id===userCharacterId&&c.userSelectable);
@@ -47,12 +46,8 @@ export function creation(store:WorldStore,d:Dependencies) {
       store.saves.associate(sessionId,{worldId,userCharacterId,openingId},state);
       d.threads.create(thread);
       const content=renderUserName(opening.content,user.name);
-      const position=d.threads.seed(thread,{agentId,content});
-      const values=openingValues(data.state?.run,opening.state?.run);
-      if(data.state?.run?.length)d.threads.runData(thread,position.runId,runNamespace).set(runKey,{values},0);
-      return {sessionId,tipEntryId:position.entryId,timestamp:position.timestamp,opening:{threadId:thread.threadId,runId:position.runId,
-        message:{id:position.entryId,timestamp:position.timestamp,role:'assistant',content,status:'complete'}}};
-    },committed=>notify(d,'session.created',committed));
-    return {sessionId:result.sessionId};
+      d.threads.seed(thread,{agentId,content});
+      return {sessionId};
+    });
   };
 }

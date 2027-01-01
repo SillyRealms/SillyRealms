@@ -31,9 +31,14 @@ export function removeRun(page:RunPage,d:RunDeletion):RunPage{
     activeRunId:page.activeRunId===d.deletedRunId?null:page.activeRunId};
 }
 
+export function isRunChange(e:PlatformEvent){
+  return e.event==='run.created'||e.event==='run.delta'||e.event==='run.tool'||e.event==='run.usage'||
+    e.event==='run.settled'||e.event==='run.settlement_failed';
+}
+
 export function reduce(page:RunPage,e:PlatformEvent,refresh:(runId:string)=>void,threadId='main'):RunPage{
   if(e.event==='run.deleted')return removeRun(page,e.data);
-  if(!('runId' in e.data)||!('threadId' in e.data)||e.data.threadId!==threadId)return page;
+  if(!isRunChange(e)||e.data.threadId!==threadId)return page;
   const id=e.data.runId,run=page.items.find(r=>r.id===id);
   if(run?.finishedAt!=null)return page;
   if(e.event==='run.created'){
@@ -42,7 +47,7 @@ export function reduce(page:RunPage,e:PlatformEvent,refresh:(runId:string)=>void
       messages:e.data.messages,tools:[],usage:{inputTokens:0,outputTokens:0,totalTokens:0,cacheReadTokens:0,cacheWriteTokens:0,complete:false}};
     return {...page,items:[created,...page.items],activeRunId:id,tipEntryId:e.data.tipEntryId};
   }
-  if(!run){refresh(id);return page;}
+  if(!run)return page;
   const replace=(item:RunView)=>({...page,items:page.items.map(r=>r.id===id?item:r)});
   switch(e.event){
     case 'run.delta':{
@@ -58,13 +63,13 @@ export function reduce(page:RunPage,e:PlatformEvent,refresh:(runId:string)=>void
       return replace({...run,tools});
     }
     case 'run.usage':return replace({...run,usage:e.data.usage});
-    case 'run.completed':case 'run.stopped':{
-      const item:RunView=e.event==='run.completed'?{...run,status:'completed',stopReason:null,finishedAt:e.data.timestamp}:
-        {...run,status:'stopped',stopReason:e.data.stop_reason,finishedAt:e.data.timestamp};
+    case 'run.settled':{
+      const item:RunView=e.data.status==='completed'?{...run,status:'completed',stopReason:null,finishedAt:e.data.timestamp}:
+        {...run,status:'stopped',stopReason:e.data.stopReason,finishedAt:e.data.timestamp};
       refresh(id);
       return {...replace(item),activeRunId:page.activeRunId===id?null:page.activeRunId,tipEntryId:e.data.tipEntryId};
     }
-    case 'storage.error':refresh(id);
+    case 'run.settlement_failed':refresh(id);
   }
   return page;
 }

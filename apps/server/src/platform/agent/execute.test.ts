@@ -154,11 +154,15 @@ it.each(['accept','assistant','toolResult','progress','settle'] as const)('never
   const f=fixture(),{requests,model}=script(call('A_demo_p'),text());
   const fail=vi.fn(()=>{throw Error('WRITE_FAILED');});
   f.task.record[key]=fail;
-  const promise=run({...f.task,model,definition:use,providers:[provider]},f.observer);
+  const assistant=vi.fn(),tool=vi.fn(),usage=vi.fn();
+  const promise=run({...f.task,model,definition:use,providers:[provider]},{...f.observer,assistant,tool,usage});
   if(key==='accept'||key==='settle') await expect(promise).rejects.toThrow('WRITE_FAILED');
   else expect(await promise).toMatchObject({status:'stopped',stopReason:'WRITE_FAILED'});
   expect(fail).toHaveBeenCalledOnce();
   expect(requests.length).toBe(key==='accept'?0:key==='settle'?2:1);
+  expect(assistant).toHaveBeenCalledTimes(f.answers.length);
+  expect(tool).toHaveBeenCalledTimes(f.results.length);
+  expect(usage).toHaveBeenCalledTimes(f.log.filter(entry=>entry==='progress').length);
 });
 
 it('complete preserves explicit ordering and parameters and has no implicit calls',async()=>{
