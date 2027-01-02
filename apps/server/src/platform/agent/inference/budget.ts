@@ -7,6 +7,8 @@ import {groupHistory,type Group} from '../context/history.js';
 import {deduplicate} from '../context/dedup.js';
 import type {Prepared} from '../context/prepare.js';
 import type {Requester} from './request.js';
+import type {Binding} from '../tools/select.js';
+import {recentTools} from '../tools/recent.js';
 
 function limits(model:ModelInfo,definition:AgentDefinition|undefined,options:GenerationOptions) {
   const output=Math.min(model.maxTokens,definition?.context.maxOutputTokens??Infinity,options.maxOutputTokens??Infinity);
@@ -36,11 +38,13 @@ export type MessageSource=
 interface BudgetInput {
   trace?:Observation|undefined;
   source:MessageSource;model:ModelInfo;options:GenerationOptions;receipt:Receipt|undefined;
-  tools:Declaration[];notify:Notify;requests:Requester;diagnostics:Diagnostic[];
+  bindings:Binding[];notify:Notify;requests:Requester;diagnostics:Diagnostic[];
   commit:(cut:Compaction)=>string|null;onCompact:(event:Steps['afterCompaction'])=>void;
 }
 
-export function budget({trace,source,model,options,receipt,tools,notify,requests,diagnostics,commit,onCompact}:BudgetInput) {
+export function budget({trace,source,model,options,receipt,bindings,notify,requests,diagnostics,commit,onCompact}:BudgetInput) {
+  const tools=bindings.map(b=>b.declaration);
+  const recent=recentTools(bindings);
   const {definition,prepared,history}=source;
   const {input,output,threshold}=limits(model,definition,options);
   const instructions=prepared?.instructions??[];
@@ -48,7 +52,7 @@ export function budget({trace,source,model,options,receipt,tools,notify,requests
   const fixed=prepared?[...pinned,prepared.input]:source.messages;
   const overhead={instructions:inputCost(instructions),tools:toolCost(tools),context:inputCost(pinned),input:prepared?size(prepared.input):inputCost(fixed)};
   let previous=history?.summary?.summary;
-  const stream=groupHistory(history?.pages??[]);
+  const stream=groupHistory(history?.pages??[],recent.add);
   const groups: (Group & {tokens:number})[]=[];
   let tokens=0;
   let peakGroups=0;
@@ -65,6 +69,7 @@ export function budget({trace,source,model,options,receipt,tools,notify,requests
     node?.put('parameters',{input,output,threshold,overhead,contextWindow:model.contextWindow});
     try{
       const messages=await assembleMessages(batch,node);
+      recent.snapshot(messages);
       node?.put('result',{estimate:diagnostics.at(-1),messages});
       node?.end();
       return messages;
@@ -149,6 +154,6 @@ export function budget({trace,source,model,options,receipt,tools,notify,requests
     const reserve=Math.max(summaryTokens(),size(summaryMessage(''))+1);
     return total+reserve<=input&&summaryCost(definition,messages,previous)<model.contextWindow;
   }
-  return {assemble,output,fits,dispose:()=>stream.return(undefined),
+  return {assemble,output,fits,recent,dispose:()=>stream.return(undefined),
     ...(source.messages && {preservePrefix:source.messages.length})};
 }

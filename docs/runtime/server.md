@@ -18,7 +18,7 @@
 
 三个宿主都从服务端私有的 `dist/bootstrap/` 读取索引、模板和按需打开的归档。按以下顺序启动。
 
-1. 初始化工作区。验证索引和模板，取得数据根独占权。仅空目录登记首装快照，先在 `.sr-creating/` 建库，再依次交接数据库与待办文件。已有库按[存储与身份](../release/cutover.md#存储与身份)核对身份，V10 备份后迁移至 V11，拒绝范围外版本。
+1. 初始化工作区。验证索引和模板，取得数据根独占权。仅空目录登记首装快照，先在 `.sr-creating/` 建库，再依次交接数据库与待办文件。已有库按[存储与身份](../release/cutover.md#存储与身份)核对身份，V10 和 V11 备份后迁移至 V12，拒绝范围外版本。
 2. 检查内置资源。按 ID 和文件摘要核对主题及配套样式，按需修复。确保系统预设和有效默认引用，再装载已启用插件。
 3. 检查预装资源。逐项核对首装待办和业务记录，已完成的归档无需打开。失败只保留对应待办。详见[恢复说明](../recovery.md)。
 4. 绑定监听后进入就绪状态。关服时取消在途执行，排空写入，关闭插件与数据库，释放锁。
@@ -46,9 +46,9 @@
 | POST sessions/:id/world/state/latestRunSnapshot、/previousRunSnapshot | 读取[世界轮次快照](world.md#状态读写)。JSON 请求体可传 threadId，默认 main。previousRunSnapshot 还须传 runId，排除该轮。返回完整快照或 null |
 | GET / POST sessions/:id/threads、GET / DELETE 同路径 /:threadId | Threads 主线和附加对话。创建传 id |
 | GET / POST 上述单条 Thread 下的 runs、GET runs/:runId、POST runs/:runId/stop、GET usage | 正式提交传 `agentId` 与 `input`。查询展示历史、停止、用量。查询不返回模型上下文 |
-| GET sessions/:id/threads/:threadId/contexts | 管理查询当前有效注入，返回 threadId、throughEntryId、items 和 providerNames。providerNames 只包含本次列表涉及的 ProviderRef 及展示名。每条含 entryId、runId、timestamp、provider、key、title |
-| GET sessions/:id/threads/:threadId/contexts/:entryId | 重新检查当前有效范围，返回 entryId、title、content 和可选 detail。两项查询均拒绝查询参数和组件绑定 |
-| POST sessions/:id/threads/:threadId/runs/:runId/tool-details | 平台阅读器查询一次已提交的调用。传 `{assistantEntryId,resultEntryId,toolCallId}`，返回 `{toolCallId,arguments,content}`。content 只含当时提交的文本块。拒绝组件绑定，记录归属或配对不符返回 404 |
+| GET sessions/:id/threads/:threadId/contexts | 管理查询当前有效注入，返回 threadId、throughEntryId、items 和 providerNames。默认每条含 entryId、runId、timestamp、provider、key、title。同时传 providerType 和 toolName 时，按历史顺序插入匹配的成功工具结果，每条含 entryId、runId、timestamp 和带 data 的 provider。providerNames 只含来源身份及展示名。拒绝组件绑定 |
+| GET sessions/:id/threads/:threadId/contexts/:entryId | 重新检查当前有效范围。动态注入返回 entryId、title、content 和可选 detail。带数据的成功工具结果返回 entryId、title 为 null、provider 和当时的完整文本 content。拒绝查询参数和组件绑定 |
+| POST sessions/:id/threads/:threadId/runs/:runId/tool-details | 平台阅读器查询一次已提交的调用。传 `{assistantEntryId,resultEntryId,toolCallId}`，返回 `{toolCallId,arguments,content,provider}`。content 只含当时提交的文本块。拒绝组件绑定，记录归属或配对不符返回 404 |
 | DELETE sessions/:id/threads/:threadId/runs/tail | 会话绑定必须传单个非空 `?runId=<id>`，受信任的本机调用可以省略，禁止首尾空白和非空请求体。返回完整 [RunDeleted](session-runtime.md#删除尾轮)。目标与实际尾轮不符时返回 409 RUN_CONFLICT，忙碌时返回 409 THREAD_BUSY 或 UPDATE_BUSY |
 | POST runs/:runId/data/get、/set、/delete | RunData 按来源绑定，传 key、value、version |
 | POST agent/execute | 请求体传 `agentId`、`input`，可带 `sessionId` 和对应的 `threadId`。重新按预设构建上下文 |
@@ -60,7 +60,7 @@
 | GitHub 预检进度 | 上述两个预检入口传 JSON 并指定 `Accept: text/event-stream` 时，`progress` 事件中的 `phase` 依次为 `checking`、`downloading`、`verifying`。下载中可带累计接收的 `bytes`。以 `result` 返回预检结果，或以 `error` 返回错误。取消流会中止在途请求。默认 JSON 响应及本地 ZIP 流程保持不变 |
 | POST plugins/updates/check | 仅管理端，空对象，无查询参数。手动检查已装 GitHub 插件，跳过时间缓存并复用在途检查。`total` 为目标数，`checked` 为成功数，`newer` 为其中发现新版数，`failed` 为检查失败数，`skipped` 为限流、取消等跳过数。可返回 `retryAt` |
 | GET plugins/updates | 全局管理 SSE，事件 `updates` 含 count、可选 id 和 reason。首帧 snapshot，变更分 catalog、pin、upgrade。count 为有新版提示的数量，同一项提示版本变化也发送 upgrade。只读本地状态 |
-| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /pages、GET /pages/{home 或 settings}、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表包含 `items` 和可选 `retryAt`。GitHub 项的 `github` 展示仓库名和 `releaseId`、`assetId`、`sha256`，旧快照展示真实 `commit`。可选 `newRelease: {version, checkedAt}` 仅表示发现新版。管理列表返回 `installationRevision` 和 `instanceId`，分别标识本进程的安装与当前加载实例。来源限 local 与 github。首次安装默认关闭。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
+| GET plugins、PATCH plugins/{完整 ID}/enabled、POST /retry、GET /pages、GET /pages/{home 或 settings}、POST /data/get、/list、/set、/delete | 完整 ID 为 `publisher/name`，列表与预设插件目录均返回 `source`。管理列表包含 `items` 和可选 `retryAt`。GitHub 项的 `github` 展示仓库名和 `releaseId`、`assetId`、`sha256`，旧快照展示真实 `commit`。可选 `newRelease: {version, checkedAt}` 仅表示发现新版。管理列表返回 `installationRevision` 和 `instanceId`，分别标识本进程的安装与当前加载实例。来源限 local 与 github。首次安装、预装和卸载后重装默认启用，覆盖安装保留原开关。仅通过 `PATCH /enabled` 设置整包开关，请求体只接受布尔字段 `enabled`。列表保留声明元数据，移除能力开关数组和分项更新接口。停用后组件身份失效 |
 | GET plugins/navigation、GET plugins/{完整 ID}/icon | pinnedPlugins 按顺序保留固定偏好，items 仅包含已启用、加载成功且声明主页的固定插件，page 始终为 home。图标仅允许读取与 revision 匹配的当前声明文件 |
 | PATCH plugins/{完整 ID}/pinned | 提交 installationRevision 和布尔 pinned。设为 true 需要 pages.home，否则返回 PLUGIN_PAGE_MISSING。允许取消已有固定。固定变更仅通知管理端 |
 | POST sessions/:id/assets/get、sessions/:id/assets/read | 校验会话访问权和组件绑定。查询返回来源、文件页或单个文件，读取返回二进制响应，整读上限 100,000,000 字节 |
@@ -68,7 +68,9 @@
 | POST capabilities/image、capabilities/tts、GET / HEAD / POST assets/* | 媒体和文件。已装资源位于 worlds/:id/assets 或 plugins/:publisher/:name/assets。上传只接受绑定所有者，返回文件描述和 created。用户上传和生成结果按所有者单独存储，包内相对 URI 保持 sr-asset://assets/。参见 [图片模型支持目录与参数示例](../image-models/README.md) |
 | GET themes、markdown-styles、markdown-styles/:id，POST 各自 /import，DELETE 各自 /:id | Appearance 返回内置标记和默认主题映射。导入与删除校验主题及配套阅读样式权限 |
 
-会话分页和单轮刷新只返回展示用的调用记录。工具结果依据助手消息 ID 和同批次顺序配对，列表 SQL 不返回工具结果正文，并在 SQLite 内裁去助手调用参数。详情读取校验会话、Thread、Run、消息角色、调用序号、调用 ID 和名称，独立于观测开关。不会重跑工具或返回内部 details、历史引用与同批其他调用的参数。
+会话分页和单轮刷新只返回展示用的调用记录。工具结果依据助手消息 ID 和同批次顺序配对，列表 SQL 省略工具正文、来源自定义数据和调用参数。详情读取校验会话、Thread、Run、消息角色、调用序号、调用 ID 和名称，独立于观测开关。不会重跑工具，也不会返回同批其他调用的参数。
+
+工具结果的 `ext_data.tool` 保存 assistantEntryId、order、status 和可选的 `display.label`。工具进度和历史列表仅展示名称与状态。同级 `ext_data.provider` 是详情中的 `{providerType,providerId,toolName,data}`。前三项来自平台绑定的来源和工具原名。内置工具使用 `builtin` 和空值 `null`，世界与插件使用各自的来源标识。成功结果的 data 为工具返回的 JSON 对象，未提供、失败或中断时为 `null`。`payload` 只包含 `message`，模型正文保存在 `message.content`。工具详情要求记录含完整的 `provider`。
 
 [观测接口](trace.md)归属 sessions/:id/traces，供授权 Host 分页查询，正文单独读取。
 

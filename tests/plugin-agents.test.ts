@@ -23,7 +23,8 @@ it('installs only the requested copies, keeps all package agents callable, and i
   const preview=await plugins.inspect(()=>archive(),signal);
   expect(preview.agentChanges.map(a=>a.agentId)).toEqual([library('alpha'),library('beta')]);
   const installed=await plugins.confirm(preview.installId,signal);
-  expect(installed.enabled).toBe(false);
+  expect(installed.enabled).toBe(true);
+  await plugins.enabled(owner,false);
   expect(installed.agents.map(a=>a.id)).toEqual(entries.map(a=>a.id));
   expect(()=>presets.resolve(owner+'#alpha')).toThrow('PLUGIN_INACTIVE');
   expect(()=>presets.resolve(library('gamma'))).toThrow('PRESET_MISSING');

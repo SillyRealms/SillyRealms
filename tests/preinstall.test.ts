@@ -43,9 +43,8 @@ it.each([false,true])('seeds GitHub once per ID, respects uninstall (clear=%s) a
   const {boot,snapshot}=await fixture();
   const item=await snapshot('demo'),id=item.id;
   const first=await boot(item);
-  expect(await first.list()).toMatchObject([{id,source:'github',enabled:false,error:null,github:{repository:item.repository,commit:item.commit}}]);
-  expect(await first.call('/navigation')).toEqual({items:[],pinnedPlugins:[id]});
-  await first.call('/'+id+'/enabled',{enabled:true},'PATCH');
+  expect(await first.list()).toMatchObject([{id,source:'github',enabled:true,error:null,github:{repository:item.repository,commit:item.commit}}]);
+  expect(await first.call('/navigation')).toMatchObject({items:[{id,page:'home'}],pinnedPlugins:[id]});
   await first.call('/'+id+'/data/set',{scope:'settings',scopeId:'',key:'text',value:'saved'});
   await first.call('/'+id+'/enabled',{enabled:false},'PATCH');
   await first.close();
@@ -62,10 +61,24 @@ it.each([false,true])('seeds GitHub once per ID, respects uninstall (clear=%s) a
   expect(preview).toMatchObject({operation:'install',previous:null,versionChange:0,retainedData:!deleteData});
   expect(JSON.stringify(preview)).not.toContain('1.0.0');
   await third.call('/install',{installId:preview.installId});
-  expect(await third.list()).toMatchObject([{id,version:'0.9.0',enabled:false,source:'github'}]);
+  expect(await third.list()).toMatchObject([{id,version:'0.9.0',enabled:true,source:'github'}]);
   await third.close();
   const fourth=await boot(newer);
-  expect(await fourth.list()).toMatchObject([{id,version:'0.9.0'}]);
+  expect(await fourth.list()).toMatchObject([{id,version:'0.9.0',enabled:true}]);
+});
+
+it('keeps a plugin, its disabled state and settings when it leaves the preinstall list',async()=>{
+  const {boot,snapshot}=await fixture();
+  const item=await snapshot('optional'),path='/'+item.id;
+  const first=await boot(item);
+  const key={scope:'settings',scopeId:'',key:'text'};
+  await first.call(path+'/data/set',{...key,value:'saved'});
+  await first.call(path+'/enabled',{enabled:false},'PATCH');
+  await first.close();
+  const next=await boot();
+  expect(await next.list()).toMatchObject([{id:item.id,version:item.version,source:'github',enabled:false}]);
+  await next.call(path+'/enabled',{enabled:true},'PATCH');
+  expect(await next.call(path+'/data/get',key)).toMatchObject({value:'saved'});
 });
 
 it('isolates invalid snapshots, retries on repair and never replaces a user ZIP',async()=>{
@@ -108,7 +121,7 @@ it('checks a commit preinstall only after readiness and upgrades to an independe
   const restarted=await boot(item);
   restarted.ready();
   const [entry]=await restarted.list();
-  expect(entry).toMatchObject({version:state.version,enabled:false});
+  expect(entry).toMatchObject({version:state.version,enabled:true});
   expect(entry.github).toEqual(source);
   expect(entry).not.toHaveProperty('newRelease');
   expect(requests).toEqual([]);
@@ -124,10 +137,10 @@ it('seeds a Release asset offline without requiring a fabricated commit or check
   const github={repository,releaseId:'3200',assetId:'5200',sha256:createHash('sha256').update(zip).digest('hex')};
   const item={id,version,file,repositoryId,...github};
   const first=await boot(item);
-  expect((await first.list())[0].github).toEqual(github);
+  expect(await first.list()).toMatchObject([{id,enabled:true,github}]);
   await first.close();
   const reopened=await boot(item);
-  expect((await reopened.list())[0].github).toEqual(github);
+  expect(await reopened.list()).toMatchObject([{id,enabled:true,github}]);
   expect(requests).toEqual([]);
 });
 

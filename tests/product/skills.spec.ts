@@ -25,14 +25,12 @@ it('confirms a bundled preset once and exposes skills only through the plugin de
   expect(requests.filter(r=>r.path==='/plugins/install')).toHaveLength(1);
   expect(requests.filter(r=>r.path.includes('/agent-definitions/items/'))).toHaveLength(0);
   await page.locator('#plugin-enabled').waitFor();
-  expect(await page.locator('#plugin-enabled').isChecked()).toBe(false);
-  await page.locator('#plugin-enabled').click();
-  await expect.poll(()=>page.locator('#plugin-enabled').isChecked()).toBe(true);
+  expect(await page.locator('#plugin-enabled').isChecked()).toBe(true);
+  expect(requests.some(r=>r.path.endsWith('/enabled'))).toBe(false);
   expect(await page.locator('dd [data-kind]').allTextContents()).toEqual(['技能','预设']);
   expect(await page.getByRole('switch').count()).toBe(1);
   expect(requests.some(r=>r.path.endsWith('/capabilities'))).toBe(false);
   await page.goto(webOrigin+'/?page=agent-definitions&id='+encodeURIComponent(id));
-  await page.getByRole('button',{name:'更多配置'}).click();
   const row=page.locator('[data-plugin="studio/shop"]');
   await row.getByRole('button',{name:/移除插件/}).waitFor();
   expect(await row.getByRole('switch').count()).toBe(0);

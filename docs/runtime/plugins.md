@@ -22,7 +22,7 @@
 
 `pinned` 是可选布尔值，默认为 false。只有声明 `pages.home` 的插件才能设置 `pinned: true` 或由用户固定到导航栏。仅提供 `pages.settings` 时，请省略 `pinned` 或设为 `false`，启用后从插件管理的「插件设置」进入。
 
-首次安装默认停用。启用后按用户固定顺序显示导航，点击固定入口始终打开主页。取消后再次固定排到末尾。停用、加载失败或升级移除主页时保留固定偏好并隐藏导航入口，主页恢复后按原顺序显示。升级与覆盖保留用户选择，卸载清除偏好，重装重新初始化。
+首次安装默认启用。启用后按用户固定顺序显示导航，点击固定入口始终打开主页。取消后再次固定排到末尾。停用、加载失败或升级移除主页时保留固定偏好并隐藏导航入口，主页恢复后按原顺序显示。升级与覆盖保留用户选择，卸载清除偏好，重装重新初始化。
 
 旧清单报告 `PLUGIN_SPEC_UNSUPPORTED`，安装记录、来源和用户数据保留。可通过插件管理升级、覆盖或卸载。
 
@@ -85,7 +85,7 @@ export function registerWeather(plugin: Plugin) {
   plugin.tool('forecast', async ({place}, _scope, ctx) => {
     if (!ctx.sessionId) return {text:'未绑定存档'}
     const row = await ctx.pluginData.get({scope:'weather', scopeId:ctx.sessionId, key:place})
-    return row ? {text:String(row.value), references:[{refId:place}]} : {text:'暂无记录'}
+    return row ? {text:String(row.value), data:{place}} : {text:'暂无记录'}
   })
 }
 ```
@@ -116,7 +116,7 @@ export function registerWeather(plugin: Plugin) {
     async forecast({place}, scope, ctx) {
       if (!ctx.sessionId) return {text:'未绑定存档'}
       const row = await ctx.pluginData.get({scope:'weather',scopeId:ctx.sessionId,key:place})
-      return row ? {text:String(row.value),references:[{refId:place}]} : {text:'暂无记录'}
+      return row ? {text:String(row.value),data:{place}} : {text:'暂无记录'}
     }
   },
   hooks: {
@@ -128,9 +128,11 @@ export function registerWeather(plugin: Plugin) {
 })
 ```
 
-未提供的类别应同时省略声明与实现。变量名列表、工具名和事件名不得重复，动态上下文只声明 `true`。工具参数为必填名称到 string、number、boolean 的映射。变量返回 JSON 对象，可只提供声明键的子集，也可以返回空对象。返回额外键会在实际求值时报 `UNDECLARED_VARIABLE`，模板读取缺失值仍按模板规则处理。工具返回 `text`，可附 `data`、`summary` 和仅含 `refId` 的引用，归属由宿主填写。两种写法最终都经过同一 QuickJS 沙箱。宿主核对导出与清单一一对应，检查后立即释放。仅通过 TypeScript 检查不能代替宿主校验。每次调用使用独立 Worker 和虚拟机，禁止系统模块、文件和网络。取消会终止执行。跨次数据保存在宿主存储。
+未提供的类别应同时省略声明与实现。变量名列表、工具名和事件名不得重复，动态上下文只声明 `true`。工具参数为必填名称到 string、number、boolean 的映射。变量返回 JSON 对象，可只提供声明键的子集，也可以返回空对象。返回额外键会在实际求值时报 `UNDECLARED_VARIABLE`，模板读取缺失值仍按模板规则处理。工具结果只接受必填的字符串 `text` 和可选的 JSON 对象 `data`。两种写法最终都经过同一 QuickJS 沙箱。宿主核对导出与清单一一对应，检查后立即释放。仅通过 TypeScript 检查不能代替宿主校验。每次调用使用独立 Worker 和虚拟机，禁止系统模块、文件和网络。取消会终止执行。跨次数据保存在宿主存储。
 
-安装后先启用，再在预设的 `plugins` 中显式加入 `alice/weather`。指令或使用中的世界资料可以引用 `<%- variables['alice/weather'].description %>`。执行开始按预设顺序绑定已启用插件的推理能力，未引用变量时不调用变量函数。预设依赖只控制模板变量、动态上下文、工具和技能。已启用实例的 Hook、UI 和组件主动调用独立生效。组件调用 `run` 或 `execute` 使用目标预设的依赖。包内预设若要使用本插件的推理能力，也须在自己的 `plugins` 中显式列出本插件。
+安装后在预设的 `plugins` 中显式加入 `alice/weather`。指令或使用中的世界资料可以引用 `<%- variables['alice/weather'].description %>`。执行开始按预设顺序绑定已启用插件的推理能力，跳过未安装、停用或加载失败的插件。未引用变量时不调用变量函数。预设依赖只控制模板变量、动态上下文、工具和技能。已启用实例的 Hook、UI 和组件主动调用独立生效。组件调用 `run` 或 `execute` 使用目标预设的依赖。包内预设若要使用本插件的推理能力，也须在自己的 `plugins` 中显式列出本插件。
+
+工具返回的 `text` 供模型读取。正式调用成功后，可选的 JSON 对象 `data` 原样存入 `ext_data.provider.data`，其内部字段由作者定义。宿主填写同级的 providerType、providerId 和 toolName。平台前端可以通过工具详情和指定工具的有效上下文查询读取这些数据。不要在 data 中保存密钥或私有状态。插件私有业务数据请使用 PluginData 或 RunData。工具名称取自声明。旧插件升级时须删除工具返回值顶层的 `summary` 和 `references`，否则结果校验失败。
 
 ### 前端发起推理
 
@@ -176,7 +178,15 @@ export default function SceneCount({sessionId}: {sessionId: string}) {
 
 `getData({runId,key})` 在轮次存在但缺键时返回 null。`queryData({threadId,key,limit,cursor})` 按轮次从新到旧返回 items 和 nextCursor，默认 main，每页默认 32 条、最多 100 条。下一页传回非空 nextCursor。新增轮次需从首屏刷新，边界轮删除、目标变化或服务重启导致 INVALID_CURSOR 时也要重查首屏。存档切换后旧读取对象仍指向原存档。
 
-变量、动态上下文和临时工具可用 `ctx.pluginData.get/list`，正式工具另有 set 和 delete。所有插件 Hook 都可读写 PluginData。PluginData 由插件 ID、scope、scopeId、key 定位，与存档生命周期独立。更新和删除可传 ifMatch 的字符串行 ID 和数字版本。已提交操作不会因后续工具失败回滚。
+### 插件私有数据
+
+前端通过 `useSRPlugin().pluginData` 访问，服务端通过 `ctx.pluginData` 访问。变量、动态上下文和临时工具可用 `get/list`，正式工具和所有插件 Hook 还可用 `set/delete`。每条记录由插件 ID、`scope`、`scopeId`、`key` 定位，生命周期独立于存档。已提交操作不会因后续工具失败回滚。
+
+- `set({ ...address, value })` 只创建新行。同一地址并发创建时仅一个请求成功。
+- `set({ ...address, value, ifMatch: { id, version } })` 只更新匹配的行。传入上次读取或写入返回的字符串行 ID 和数字版本。成功后使用返回的新版本继续修改。删除后在相同地址重建的行具有新 ID。
+- `delete(address)` 按地址删除。仅允许删除自己读到的版本时，传 `delete({ ...address, ifMatch: { id, version } })`。
+
+重复创建、条件写入或删除时记录已消失、ID 或版本不匹配，均保留现有数据。HTTP 返回 409，前端可检查 `error.code === 'VERSION_CONFLICT'`。服务端脚本收到通用的 `OPERATION_REJECTED`，不能仅凭该错误判断冲突。遇到冲突时重新读取记录，确认要保留的内容后再提交。
 
 ## Hook 名称和触发资格
 
@@ -397,9 +407,9 @@ key 不能留首尾空白。title 和 content 必须包含非空白文字。deta
 
 平台升级不会借预装覆盖已有版本、换源、修复加载失败的包、恢复已卸载插件或重置启停选择。从预装清单中移除一个插件不会卸载它。用户仍可自行更新或换源。
 
-首次安装、预装、卸载后重装一律关闭。通过 `PATCH /api/v1/plugins/:publisher/:name/enabled` 提交 `{"enabled":true}` 或 `{"enabled":false}`，一次启停整个插件。启用成功后开放已声明的设置、UI、包内预设和订阅。覆盖和升级保留整包启用状态，失败时保留原安装。
+首次安装、预装、卸载后重装默认启用。通过 `PATCH /api/v1/plugins/:publisher/:name/enabled` 提交 `{"enabled":true}` 或 `{"enabled":false}`，一次启停整个插件。启用成功后开放已声明的设置、UI、包内预设和订阅。覆盖和升级保留整包启用状态，失败时保留原安装。
 
-插件管理页从已校验的目录生成只读能力标签。模板变量、动态上下文、工具、技能、Hook、组件、消息规则和预设各显示至多一个标签。组件标签要求存在插槽挂载或使用组件的消息规则。插件设置有单独入口，仅供设置使用的组件不计入能力。查看标签不启动脚本。V11 保留 `plugins.disabled_capabilities` 原有列和约束，安装、管理与执行均不读取或更新其内容。
+插件管理页从已校验的目录生成只读能力标签。模板变量、动态上下文、工具、技能、Hook、组件、消息规则和预设各显示至多一个标签。组件标签要求存在插槽挂载或使用组件的消息规则。插件设置有单独入口，仅供设置使用的组件不计入能力。查看标签不启动脚本。数据库保留 `plugins.disabled_capabilities` 原有列和约束，安装、管理与执行均不读取或更新其内容。
 
 管理列表和舞台插件先列 GitHub 再列本地，组内按完整 ID 升序。世界卡声明在插件之前。同一来源按声明顺序。玩家可另设消息规则顺序，推理依赖顺序由预设的 `plugins` 数组控制。
 
@@ -437,7 +447,7 @@ GitHub 入口接受 `https://github.com/owner/repo`，允许末尾斜线或 `.gi
 
 卸载在 `plugins` 保留 ID、版本及来源，将 `deleted` 置为 1、`enabled` 置为 0。两种卸载都保留该记录。列表、启停、检查更新和运行时只处理 `deleted = 0` 的记录。已删除记录不参与版本和来源比较，重新安装时只显示待安装版本，成功后覆盖原记录并将 `deleted` 重置为 0。
 
-再次安装同 ID 插件使用普通安装确认，默认关闭，已有定义依赖保持原样。插件 ID 不证明作者身份。各渠道的预检结果都包含是否保留私有数据，确认页不单独展示此项。旧任务仍有可能继续写入。新旧插件版本的数据兼容由插件作者负责。即使清除私有数据，原会话中的轮次数据仍遵循已有访问规则。
+再次安装同 ID 插件使用普通安装确认，默认启用，已有定义依赖保持原样。插件 ID 不证明作者身份。各渠道的预检结果都包含是否保留私有数据，确认页不单独展示此项。旧任务仍有可能继续写入。新旧插件版本的数据兼容由插件作者负责。即使清除私有数据，原会话中的轮次数据仍遵循已有访问规则。
 
 ## 启动检查
 

@@ -23,7 +23,7 @@ function fixture(platform:Desktop|'android-arm64'=build.platform,version='0.1.1'
     name,id:i+1,browser_download_url:rootUrl+name,size:payload.length}))};
   const manifest=JSON.stringify({schema:2,repository:'SillyRealms/SillyRealms',releaseId:11,
     commit:'a'.repeat(40),tag:row.tag_name,version,notesHash:hash(row.body),
-    minVersion:'0.1.0',minSchema:10,maxSchema:11,targets:[{appId:android?'com.sillyrealms.next':'com.sillyrealms.next.desktop',platform,name:file,id:1,size:payload.length,
+    minVersion:'0.1.0',minSchema:10,maxSchema:12,targets:[{appId:android?'com.sillyrealms.next':'com.sillyrealms.next.desktop',platform,name:file,id:1,size:payload.length,
       sha256:hash(payload),...android&&{versionCode:5}}]});
   const files:Record<string,string>={[file]:payload,'sr-update.json':manifest,
     'sr-update.sig':sign('sha256',Buffer.from(manifest),privateKey).toString('base64')};
@@ -231,9 +231,9 @@ it('checks pending deletion hooks at both upgrade gates and rejects tail writes 
     runtime:{entry:'quickjs',path:'runtime/main.js',hooks:['runDeleted']}},
     `({hooks:{async 'runDeleted'(input,ctx){
       const key={scope:'gate',scopeId:'',key:input.deletedRunId}
-      await ctx.pluginData.set({...key,value:'busy'})
-      while((await ctx.pluginData.get(key)).value==='busy'){}
-      await ctx.pluginData.set({...key,value:'done'})
+      let row=await ctx.pluginData.set({...key,value:'busy'})
+      while(row.value==='busy')row=await ctx.pluginData.get(key)
+      await ctx.pluginData.set({...key,value:'done',ifMatch:{id:row.id,version:row.version}})
     }}})`));
   const first=await call(runs,'POST',{agentId:'narrative',input:'first'});
   const last=await call(runs,'POST',{agentId:'narrative',input:'last'});
@@ -251,7 +251,8 @@ it('checks pending deletion hooks at both upgrade gates and rejects tail writes 
     expect(await upgrade()).toMatchObject({phase:'failed',error:'busy'});
     expect(install).not.toHaveBeenCalled();
     expect(await readdir(dirname(options.dataRoot))).not.toContain('upgrade-backups');
-    await call(data+'set','POST',{...key,value:'released'});
+    const {id,version}=await call(data+'get','POST',key);
+    await call(data+'set','POST',{...key,value:'released',ifMatch:{id,version}});
     await expect.poll(()=>call(data+'get','POST',key)).toMatchObject({value:'done'});
     await expect.poll(async()=> (await upgrade()).phase).toBe('downloading');
     // Check in-process so the short backup phase cannot finish between two network round trips.

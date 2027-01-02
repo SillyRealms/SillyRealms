@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import type {Locator} from 'playwright';
-import {bundle,browser,shippedCommandCount} from '../fixtures/browser.js';
+import {bundle,browser,disablePreinstalled,systemCommandCount} from '../fixtures/browser.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {response} from '../fixtures/model-server.js';
 import {choice} from '../fixtures/world.js';
@@ -167,6 +167,7 @@ async function checkSummary(header:Locator){
 
 it('observes platform and plugin calls, restores the switch and resets page-local details',async()=>{
   const {page,frame,enter,call,requests,errors}=await browser(['ok','unicode','ok','ok'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   await call('/worlds/import','POST',await bundle('inn'));
   await page.setViewportSize({width:1360,height:860});
   await installZip(call,await commandPack());
@@ -193,7 +194,7 @@ it('observes platform and plugin calls, restores the switch and resets page-loca
   await panel.getByText('暂无执行记录').waitFor();
   await toggle.click();await panel.waitFor({state:'hidden'});
   const initial=reads().length;
-  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(shippedCommandCount+1));
+  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(systemCommandCount+1));
   await draft.fill('/probe');await draft.press('Control+Enter');
   await frame.getByText('结果 Okay',{exact:false}).first().waitFor();
   await expect.poll(async()=>(await call('/sessions/'+sessionId+'/traces')).items.length).toBe(1);

@@ -23,7 +23,7 @@ it('drives real SQLite admission, compaction, two batches, restart and failed bu
     definition,input:'input',providers:[{provider:{providerId:'demo/p',providerType:'plugin'},variables(){order.push('variables');return {};},
       dynamicContext(){order.push('context');return [{content:'keep',key:'example',title:'Example',retention:'history'},{content:'temporary',key:'example',title:'Example',retention:'temporary'}];},
       tools(){order.push('tools');return ['A','B'].map(name=>({name,parameters:{type:'object',properties:{}},description:name,
-        execute(){order.push(name);return {text:'result',references:[{providerType:'plugin',providerId:'demo/p',refId:name}]};}}));}}],
+        execute(){order.push(name);return {text:'result',data:{name}};}}));}}],
     model:{id:'mock',contextWindow:4096,maxTokens:200,reasoning:false,async request(q) {
       order.push(q.phase);
       expect(q.maxRetries).toEqual(0);

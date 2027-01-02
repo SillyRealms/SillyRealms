@@ -85,7 +85,7 @@ export function checkDeclarations(plugin:Plugin){
   // @ts-expect-error Argument types come from the individual tool.
   plugin.tool('forecast',({place})=>({text:place.toFixed()}));
   // @ts-expect-error Tool result text is required.
-  plugin.tool('forecast',()=>({summary:'missing'}));
+  plugin.tool('forecast',()=>({data:{missing:true}}));
   // @ts-expect-error Valid but unsubscribed Hook.
   plugin.hook('beforeModelRequest',()=>{});
   // @ts-expect-error The legacy Hook spelling is invalid.

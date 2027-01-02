@@ -22,10 +22,6 @@ export function match(entries:Material[],input:string,history:HistoryReader,prov
     if(history.seen(provider,id)){decisions.set(id,'duplicate');continue;}
     if(!pending.has(id))pending.set(id,item);
   }
-  if(pending.size){
-    const delivered=history.successfulReferences(provider,[...pending.keys()]);
-    for(const id of delivered)if(pending.delete(id))decisions.set(id,'duplicate');
-  }
   return {fresh:[...pending.values()],decisions};
 }
 

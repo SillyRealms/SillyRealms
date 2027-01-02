@@ -10,8 +10,8 @@ const addr={scope:'notes',scopeId:'s',key:'k'};
 it('installs and executes a single-provider package through QuickJS on an existing non-world target',async()=>{
   const {plugins,open,script:steps,requests,thread,target,presets}=await mounted();
   const installed=await plugins.install(await pack());
-  expect(installed.enabled).toBe(false);
-  expect(installed.instanceId).toBeNull();
+  expect(installed).toMatchObject({enabled:true,instanceId:expect.any(String)});
+  await plugins.enabled(id,false);
   expect(()=>plugins.page(id,'settings')).toThrow('PLUGIN_INACTIVE');
   expect(()=>presets.resolve('demo/test#story')).toThrow('PLUGIN_INACTIVE');
   await plugins.enabled(id,true);
@@ -32,14 +32,16 @@ it('installs and executes a single-provider package through QuickJS on an existi
   expect(requests[0]!.messages.at(-2)?.content).toBe('data-test');
   const rows=thread.history(target).reader.page({view:'full'}).items;
   expect(rows[0]).toMatchObject({provider:{providerType:'plugin',providerId:id},type:'context',payload:{key:'example',title:'Example',detail:'example',message:{role:'user'}}});
-  expect(rows[3]?.payload).toMatchObject({references:[{providerType:'plugin',providerId:id,refId:'item'}]});
+  expect(Object.keys(rows[3]!.payload)).toEqual(['message']);
+  expect([...thread.history(target).effective().pages].flat()[3]).toHaveProperty('ext_data.provider',
+    {providerType:'plugin',providerId:id,toolName:'note',data:{id:'item'}});
   expect(await plugins.data(id).get(addr)).toMatchObject({version:1,value:'test'});
   steps.push('note_demo_test');
   await rt.execute(input);
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain('readonly-1');
   expect(thread.tip(target)?.seq).toBe(5);
 },20000);
-it('keeps committed private writes on errors and rejects tool references claiming other owners',async()=>{
+it('keeps committed private writes on errors and rejects obsolete top-level references',async()=>{
   const {plugins,open,script:steps}=await mounted();
   await installAndEnable(plugins,await pack());
   for(const value of ['fail','fake','delete']){
@@ -317,7 +319,9 @@ it('binds writable data to the original run and only allows reads at an interrup
       if(!failed)throw Error();
     }
     const prior=await ctx.runData.page({key,limit:1});
-    await ctx.pluginData.set({...addr,value:prior.items[0]?.runId??null});
+    const last=await ctx.pluginData.get(addr);
+    await ctx.pluginData.set({...addr,value:prior.items[0]?.runId??null,
+      ...last&&{ifMatch:{id:last.id,version:last.version}}});
     await ctx.pluginData.list(group);
   }`;
   const code='({hooks:{'+names.map(name=>name+':((key)=>('+body+'))("'+name+'")').join(',')+'}})';
@@ -464,9 +468,7 @@ it('accepts the former engine ID only as an ordinary removable local plugin',asy
   }
   const meta={id:former,name:'Ordinary',specVersion:'0.4',version:'1.0.0',ui:manifest.ui};
   const first=await plugins.install(await pack(meta));
-  expect(first).toMatchObject({source:'local',enabled:false,instanceId:null});
-  expect((await open().directory()).ui).toEqual([]);
-  await plugins.enabled(former,true);
+  expect(first).toMatchObject({source:'local',enabled:true,instanceId:expect.any(String)});
   expect((await open().directory()).ui).toMatchObject([{providerType:'plugin',providerId:former}]);
   const standard=presets.details('narrative');
   presets.update('narrative',{...standard.definition,plugins:[former]},{expectedRevision:standard.revision});

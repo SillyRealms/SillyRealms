@@ -1,7 +1,7 @@
 import {it,expect} from 'vitest';
 import {resolve} from 'node:path';
 import type {Locator} from 'playwright';
-import {browser} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 
 const source = '## 出发前\n“**今天**，*去哪里*？”\n> 带上 ~~旧图~~ `指南针` 和 [地图](https://example.com)';
 const rendered = ['出发前','“今天，去哪里？”','带上 旧图 指南针 和 地图'];
@@ -20,6 +20,7 @@ async function typography(root:Locator) {
 for(const narrow of [false,true]){
   it('shares message Markdown styles and sends original source on '+(narrow?'mobile dark':'desktop light'),async()=>{
     const {setup,enter,call,page,frame,errors}=await browser(['ok'],resolve('apps/server/dist/bootstrap'));
+    await disablePreinstalled(call);
     const {sessionId,runs}=await setup();
     if(narrow)await page.setViewportSize({width:390,height:760});
     await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),narrow?'neutral-gray':'warm-white');

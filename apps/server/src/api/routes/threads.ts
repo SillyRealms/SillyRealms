@@ -1,4 +1,4 @@
-import {providerKey,type ProviderRef} from '@sillyrealms/contracts/plugin';
+import {providerKey,toolSelector,type ProviderRef} from '@sillyrealms/contracts/plugin';
 import type {Hono,Context} from 'hono';
 import {z} from 'zod';
 import type {createSessionRuntime} from '../../platform/session-runtime/index.js';
@@ -47,18 +47,24 @@ export function threadRoutes(api:Hono,access:Access,platform:Pick<ReturnType<typ
     return ok(threads.toolDetail(t,id(c,'runId'),query));
   });
   api.get(R,async c=>ok(threads.showRun(await ref(c),id(c,'runId'))));
-  async function contextTarget(c:Context){
-    management(c);
-    if(new URL(c.req.url).search)throw Error('INVALID_REQUEST');
-    return ref(c);
-  }
   api.get(T+'/contexts',async c=>{
-    const target=await contextTarget(c);
-    const entries=threads.contexts(target);
-    const ids=new Map(entries.items.map(item=>[providerKey(item.provider),item.provider]));
+    management(c);
+    const target=await ref(c);
+    const params=new URL(c.req.url).searchParams;
+    if(params.size && params.size!==2)throw Error('INVALID_REQUEST');
+    const entries=threads.contexts(target,params.size?toolSelector.parse(c.req.query()):undefined);
+    const ids=new Map<string,ProviderRef>();
+    for(const {provider} of entries.items){
+      const {providerType,providerId}=provider;
+      ids.set(providerKey(provider),{providerType,providerId});
+    }
     return ok({...entries,providerNames:providerNames([...ids.values()],target.sessionId)} satisfies ContextList);
   });
-  api.get(T+'/contexts/:entryId',async c=>ok(threads.contextDetail(await contextTarget(c),id(c,'entryId'))));
+  api.get(T+'/contexts/:entryId',async c=>{
+    management(c);
+    if(new URL(c.req.url).search)throw Error('INVALID_REQUEST');
+    return ok(threads.contextDetail(await ref(c),id(c,'entryId')));
+  });
   api.get(T+'/usage',async c=>ok(threads.displayUsage(await ref(c))));
   api.post(T+'/runs/data/query',async c=>{
     const t=await ref(c);

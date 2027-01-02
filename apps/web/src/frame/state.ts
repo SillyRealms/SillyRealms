@@ -6,6 +6,7 @@ import {readSessionEvent,readPlatformEvent,type PlatformEvent,type SessionEvent,
 import type {connect} from './channel.js';
 import {toolDetails} from './tool-detail.js';
 import {i18n} from '../ui/i18n/instance.js';
+import {controls} from '../ui/index.js';
 import {commands} from './commands.js';
 import {isRunChange,liveTextStart,reduce,removeRun} from './history.js';
 import {submission} from './submission.js';
@@ -134,6 +135,7 @@ export function state(boot:Boot,channel:ReturnType<typeof connect>){
     events.emit(e);
   }
   const runtime:Runtime={
+    controls,
     async invoke<T>(scope:string,method:Method,input:unknown,options?:Controls<AbortSignal>):Promise<T>{
       if(method!=='runs.deleteTail')return channel.invoke<T>(scope,method,input,options);
       const {threadId='main',runId}=methods[method].parse(input);

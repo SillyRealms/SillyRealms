@@ -8,7 +8,7 @@ export const delta=z.strictObject({
   messages:z.tuple([z.strictObject({role:z.literal('assistant'),delta:fields,snapshot:fields.optional()})]),
 }).refine(e=>e.messages[0].delta.reasoning_content===undefined||e.reasoningOffset!==undefined);
 
-const tool=z.strictObject({assistantEntryId:key,toolCallId:key,assistantSeq:count,order:count,afterMessageId:key,label:z.string(),summary:z.string()});
+const tool=z.strictObject({assistantEntryId:key,toolCallId:key,assistantSeq:count,order:count,afterMessageId:key,label:z.string()});
 const running=tool.extend({status:z.literal('running')});
 const finished=tool.extend({status:z.enum(['success','failed','interrupted'])});
 export const recordedTool=z.union([running,finished.extend({resultEntryId:key})]);

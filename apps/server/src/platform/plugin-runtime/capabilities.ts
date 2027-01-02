@@ -17,7 +17,6 @@ function parameters(tool:ToolDeclaration){
     properties:Object.fromEntries(entries.map(([k,type])=>[k,{type}]))};
 }
 const object=z.record(z.string(),z.json());
-const refs=z.array(z.strictObject({refId:z.string().min(1).refine(v=>v.trim()===v)}));
 type ProviderBundle=Pick<Package,'manifest'|'view'|'components'|'skills'>;
 export function pluginProvider(bundle:ProviderBundle,script:Script|undefined,pluginData:PluginDataAPI,resourceVersion:string):Source {
   const {id,name,runtime,version,ui}=bundle.manifest;
@@ -57,15 +56,12 @@ export function pluginProvider(bundle:ProviderBundle,script:Script|undefined,plu
       ...binding.need.toolNames.length>0&&{tools(scope:ToolScope){
         const toolScope={...projection(id,scope),...formal&&{input:scope.input}};
         return tools.filter(t=>binding.need.toolNames.includes(t.name)).map((tool):ToolCandidate=>({
-          name:tool.name,description:tool.description,parameters:parameters(tool),
+          name:tool.name,title:tool.title,description:tool.description,parameters:parameters(tool),
           async execute(args:JsonObject,requestSignal:AbortSignal){
             const signal=lifetime(requestSignal);
-            const output=await script!.call({path:['tools',tool.name],strictPortArgs:true,args:[args,toolScope],signal,
+            return await script!.call({path:['tools',tool.name],strictPortArgs:true,args:[args,toolScope],signal,
               context:ctx,ports:{...ports(pluginData,scope.history,formal,signal),...statePorts(binding.state,signal,formal)}}) as ToolResult;
-            if(output.references===undefined)return output;
-            return {...output,references:refs.parse(output.references).map(({refId})=>({...ref,refId}))};
           },
-          display(value){return {label:tool.title,summary:value.summary??''};},
         }));
       }}};
     const skills=bundle.skills.filter(s=>binding.need.skillNames?.includes(s.name))

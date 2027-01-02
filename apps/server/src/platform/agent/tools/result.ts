@@ -5,29 +5,22 @@ import type {ToolResult} from '../capabilities.js';
 import {copyJson,cancellable,type JsonObject} from '../values.js';
 import type {Binding} from './select.js';
 
-import {isReference} from '@sillyrealms/contracts/plugin';
-const schema=z.strictObject({text:z.string(),data:z.record(z.string(),z.json()).optional(),summary:z.string().optional(),
-  references:z.array(z.custom(isReference)).optional()});
-const displaySchema=z.strictObject({label:z.string(),summary:z.string()});
-export type Result={finish?:(value:ToolResult)=>Result;status:ToolStatus;value:ToolResult;display?:{label:string;summary:string}};
-export async function invokeTool({tool,ref}:Binding,id:string,raw:JsonObject,signal:AbortSignal,requestIndex:number,trace?:Observation):Promise<Result>{
+const schema=z.strictObject({text:z.string(),data:z.record(z.string(),z.json()).optional()});
+export type Result={finish?:(value:ToolResult)=>Result;status:ToolStatus;value:ToolResult};
+export async function invokeTool({tool,ref}:Binding,id:string,raw:JsonObject,signal:AbortSignal,requestIndex:number,trace?:Observation,recent?:readonly JsonObject[]):Promise<Result>{
   const args=copyJson(raw);
   const step={toolRef:ref,requestIndex,toolCallId:id};
   signal.throwIfAborted();
   const node=trace?.begin('tool',{name:('builtin' in ref?'builtin':ref.providerId)+'.'+ref.name});
   node?.put('input',{...step,arguments:args});
   try {
-    const value=copyJson(await cancellable(signal,()=>tool.execute(args,signal,id)));
+    const value=copyJson(await cancellable(signal,()=>tool.execute(args,signal,id,recent)));
     schema.parse(value);
-    if(!('builtin' in ref)&&value.references?.some(r=>r.providerId!==ref.providerId||r.providerType!==ref.providerType))
-      throw Error('INVALID_REFERENCE');
-    tool.validateResult?.(value,args);
+    tool.validateResult?.(value,args,recent);
     const finish=(value:ToolResult):Result=>{
-      let display;
-      try {if(tool.display) display=displaySchema.parse(copyJson(tool.display(value)));} catch { /* generic presentation */ }
-      node?.put('result',{value,display});
+      node?.put('result',{value});
       node?.end();
-      return {status:'success',value,...(display && {display})};
+      return {status:'success',value};
     };
     return tool.compact?{status:'success',value,finish}:finish(value);
   } catch(error) {

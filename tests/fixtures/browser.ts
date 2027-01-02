@@ -9,11 +9,15 @@ import {ZipFile} from '@sillyrealms/server/testing';
 import {innBundle} from './shop.js';
 import {service} from './server.js';
 import {modelServer} from './model-server.js';
-// Preinstalled plugins are disabled until the user enables them.
-export const shippedCommandCount=3;
+// The default browser fixture contains only system commands and no preinstalled plugins.
+export const systemCommandCount=3;
+export const shippedCommandCount=systemCommandCount+2;
+export async function disablePreinstalled(call:Awaited<ReturnType<typeof service>>['call']){
+  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
+}
 export async function shippedGithub(){
   const manifest=JSON.parse(await readFile('apps/server/dist/bootstrap/index.json','utf8'));
-  return (manifest.preinstalledPlugins as {id:string;version:string}[]).map(({id,version})=>({id,version,source:'github',enabled:false,error:null}))
+  return (manifest.preinstalledPlugins as {id:string;version:string}[]).map(({id,version})=>({id,version,source:'github',enabled:true,error:null}))
     .sort((a,b)=>a.id<b.id?-1:1);
 }
 export async function bundle(name:string){

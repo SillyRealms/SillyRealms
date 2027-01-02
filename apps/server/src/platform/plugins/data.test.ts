@@ -14,6 +14,8 @@ it('uses indexed stable grouped cursors, exact row ids and optimistic replacemen
   const group={scope:'a',scopeId:''},addr={...group,key:'k'};
   const initial=await a.set({...addr,value:null});
   expect(initial.id).toBe('9007199254740993');
+  await expect(a.set({...addr,value:'duplicate',sort:3})).rejects.toThrow('VERSION_CONFLICT');
+  expect(await a.get(addr)).toEqual(initial);
   expect(await b.get(addr)).toBeNull();
   await a.set({...addr,scope:'other',value:3});
   expect((await a.get(addr))?.value).toBeNull();
@@ -26,10 +28,11 @@ it('uses indexed stable grouped cursors, exact row ids and optimistic replacemen
   await expect(a.list({...q,scopeId:'bad'})).rejects.toThrow();
   await expect(b.list(q)).rejects.toThrow();
   const ifMatch={id:initial.id,version:initial.version};
-  await a.set({...addr,ifMatch,value:1});
+  expect(await a.set({...addr,ifMatch,value:1})).toMatchObject({id:initial.id,value:1,version:2});
   await expect(a.set({...addr,ifMatch,value:2})).rejects.toThrow('VERSION_CONFLICT');
   await expect(a.delete({...addr,ifMatch})).rejects.toThrow('VERSION_CONFLICT');
   await a.delete(addr);
+  await expect(a.set({...addr,ifMatch,value:2})).rejects.toThrow('VERSION_CONFLICT');
   const next=await a.set({...addr,value:false});
   expect(next.id).not.toEqual(initial.id);
   await expect(a.set({...addr,ifMatch,value:true})).rejects.toThrow('VERSION_CONFLICT');

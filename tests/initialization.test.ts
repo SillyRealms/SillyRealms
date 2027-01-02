@@ -2,10 +2,13 @@ import {ZipFile} from '@sillyrealms/server/testing';
 import {buffer} from 'node:stream/consumers';
 import {createHash} from 'node:crypto';
 import {cp,mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {expect,it,onTestFinished} from 'vitest';
-import {card} from './fixtures/world.js';
-import {launch,start} from './fixtures/server.js';
+import {card,choice,runCard} from './fixtures/world.js';
+import {launch,service,start} from './fixtures/server.js';
+import {modelServer} from './fixtures/model-server.js';
+import {releases} from './fixtures/plugins/github.js';
+import {textConfig} from './fixtures/model-credentials.js';
 
 const read=async(file:string)=>JSON.parse(await readFile(file,'utf8'));
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex');
@@ -36,7 +39,7 @@ it('keeps edited narrative on upgrade, uses the new read-only template for draft
   const index=join(options.assetRoot,'index.json'),data=await read(index);
   const file=join(options.assetRoot,'builtin/templates',data.template.file);
   const instructions=[{id:'new',content:'new release'}];
-  const body=JSON.stringify({...await read(file),version:'2.0.0',useWorld:true,instructions});
+  const body=JSON.stringify({...await read(file),version:'2.0.0',useWorld:true,instructions,plugins:['demo/new']});
   await writeFile(file,body);
   await writeFile(index,JSON.stringify({...data,template:{...data.template,version:'2.0.0',sha256:digest(body)}}));
   const b=await boot(options);
@@ -49,7 +52,7 @@ it('keeps edited narrative on upgrade, uses the new read-only template for draft
   const current=await b.call(item);
   expect(current).toMatchObject({definition:edited.definition,revision:edited.revision,deletable:false});
   const reset=await b.call(item+'/reset','POST',{expectedRevision:current.revision,expectedReferenceCount:current.referenceCount});
-  expect(reset.definition).toEqual({...draft,id:'narrative',name:'标准叙事'});
+  expect(reset.definition).toEqual({...draft,id:'narrative',name:'标准叙事',plugins:['demo/new']});
   await expect(stat(join(options.dataRoot,'templates'))).rejects.toMatchObject({code:'ENOENT'});
 });
 
@@ -58,23 +61,52 @@ it('installs every locked GitHub release offline and preserves independent plugi
   await cp('apps/server/dist/bootstrap',options.assetRoot,{recursive:true});
   const locked:{id:string;version:string;repository:string;commit?:string;releaseId?:string;assetId?:string;sha256:string}[]=(await read('distribution/manifest.json')).preinstall.plugins;
   const expected=locked.map(({id,version,repository,commit,releaseId,assetId,sha256})=>({
-    id,version,source:'github',github:commit?{repository,commit}:{repository,releaseId,assetId,sha256},enabled:false,error:null,
+    id,version,source:'github',github:commit?{repository,commit}:{repository,releaseId,assetId,sha256},enabled:true,error:null,
   })).sort((a,b)=>a.id<b.id?-1:1);
   const first=await boot(options);
   const installed=(await first.call('plugins')).items;
   expect(installed).toMatchObject(expected);
+  const memory='sillyrealms/state-memory';
+  const standard=await first.call('agent-definitions/items/narrative');
+  expect(standard.definition.plugins).toEqual([memory]);
+  expect((await first.call('agent-definitions/template')).plugins).toEqual([]);
+  const copy=await first.call('agent-definitions/items/narrative/copy','POST',{});
+  expect(copy.definition.plugins).toEqual([memory]);
   for(const item of expected){
-    await first.call('plugins/'+item.id+'/enabled','PATCH',{enabled:true});
-    item.enabled=true;
+    await first.call('plugins/'+item.id+'/enabled','PATCH',{enabled:false});
+    item.enabled=false;
     expect((await first.call('plugins')).items).toMatchObject(expected);
   }
-  const {id,installationRevision}=installed[0];
+  const {id,installationRevision}=installed.find((item:{id:string})=>item.id===memory);
   await first.call('plugins/'+id+'/uninstall','POST',{installationRevision,deleteData:false});
   await first.close();
   const second=await boot(options);
-  expect((await second.call('plugins')).items).toMatchObject(expected.slice(1));
-  expect((await second.call('agent-definitions/items/narrative')).definition.plugins).toEqual([]);
+  expect((await second.call('plugins')).items).toMatchObject(expected.filter(item=>item.id!==memory));
+  expect((await second.call('agent-definitions/items/narrative')).definition.plugins).toEqual([memory]);
 });
+
+it('uses the shipped state provider in standard narrative and keeps the save playable without it',async()=>{
+  releases(); // Keep automatic update checks for the shipped plugins offline.
+  const model=await modelServer('ok','ok','ok','ok');
+  const {call}=await service(model.url,undefined,undefined,{assetRoot:resolve('apps/server/dist/bootstrap')});
+  await call('/api-model-configs','POST',textConfig);
+  await call('/worlds/import','POST',runCard());
+  const {sessionId}=await call('/world-sessions','POST',choice);
+  const path='/plugins/sillyrealms/state-memory';
+  const turn=async(present:boolean)=>{
+    await call('/sessions/'+sessionId+'/threads/main/runs','POST',{agentId:'narrative',input:'Continue'});
+    const state=model.requests.at(-1)!.payload.messages.filter(m=>m.content.includes('money: 500'));
+    expect(state).toHaveLength(present?1:0);
+  };
+  await turn(true);
+  await call(path+'/enabled','PATCH',{enabled:false});
+  await turn(false);
+  const {installationRevision}=await call(path+'/enabled','PATCH',{enabled:true});
+  await turn(true);
+  await call(path+'/uninstall','POST',{installationRevision,deleteData:false});
+  await turn(false);
+  expect(model.requests).toHaveLength(4);
+},30000);
 
 it('repairs installed themes and companion CSS without reopening completed archives or restoring a deleted world',async()=>{
   const options=await launch();

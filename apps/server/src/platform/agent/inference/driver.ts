@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {Agent,type AgentTool} from '@earendil-works/pi-agent-core';
 import {createAssistantMessageEventStream,type AssistantMessage} from '@earendil-works/pi-ai';
 import type {Group} from '../context/history.js';
+import {toolProvider} from '@sillyrealms/contracts/plugin';
 import type {RunRecorder,AssistantSnapshot,ToolRecord,EntryPosition} from '../history.js';
 import type {Notify} from '../hooks.js';
 import {textOf,type Assistant,type DeltaObserver,type ToolMessage,type Reply,type Diagnostic,type ModelInfo} from '../model.js';
@@ -40,7 +41,7 @@ export async function drive({trace,signal,model,check,tools,requests,plan,record
       try {check?.();} catch(error){failure=error;}
       const result:Result=failedTool || failure || signal.aborted?
         {status:'interrupted',value:{text:'Tool execution interrupted.'}}:
-        await invokeTool(binding,id,args as JsonObject,signal,requests.index,trace);
+        await invokeTool(binding,id,args as JsonObject,signal,requests.index,trace,plan.recent.data(binding));
       results.set(id,result);
       diagnostics.push({event:'tool',ref:binding.ref,callId:id,status:result.status});
       if(result.status!=='success') failedTool=true;
@@ -131,7 +132,7 @@ export async function drive({trace,signal,model,check,tools,requests,plan,record
     const status=result?.status??(signal.aborted?'interrupted':'failed');
     const value=result?.value??{text:'Tool execution failed.'};
     const message=(v:typeof value):ToolMessage=>({role:'toolResult',toolName:binding.declaration.name,toolCallId:id,
-      isError:status!=='success',content:[{type:'text',text:v.text}],timestamp,...(v.data&&{details:v.data})});
+      isError:status!=='success',content:[{type:'text',text:v.text}],timestamp});
     const minimum=result?.finish?binding.tool.compact!():value;
     return {binding,result,status,value,message,minimum};
   }
@@ -153,12 +154,14 @@ export async function drive({trace,signal,model,check,tools,requests,plan,record
     timestamps.clear();
   }
   function saveTool(group:Group,order:number,message:ToolMessage,status:ToolRecord['status'],result?:Result){
-    const tool:ToolRecord={assistantEntryId:group.first,order,toolRef:calls[order]!.binding.ref,status,message,
-      ...(status==='success'&&result?.value.references&&{references:result.value.references}),
-      ...(result?.display&&{display:result.display})};
+    const {ref,tool:{title}}=calls[order]!.binding;
+    const tool:ToolRecord={assistantEntryId:group.first,order,toolRef:ref,status,message,
+      ...(status==='success'&&result?.value.data&&{data:result.value.data}),
+      ...(title&&{display:{label:title}})};
     const position=record?.toolResult(tool);
     if(!position||position.inserted)onTool(tool,position);
     group.messages.push(tool.message);
+    plan.recent.add(tool.message,toolProvider(ref,tool.data));
     group.last=position?.entryId??randomUUID();
     if(position?.inserted){
       advance(position.entryId);

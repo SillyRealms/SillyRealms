@@ -1,11 +1,11 @@
 import {useLayoutEffect, useRef} from 'react';
 
 /** Move the selected underline from the previous one's on-screen position. */
-export function useTabIndicator(selected: string) {
-  const nav = useRef<HTMLElement>(null);
+export function useTabIndicator<T extends HTMLElement=HTMLElement>(selected: string) {
+  const nav = useRef<T>(null);
   const previous = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const next = nav.current?.querySelector<HTMLElement>('[aria-current="page"] > .sr-tab-indicator') ?? null;
+    const next = nav.current?.querySelector<HTMLElement>(':is([aria-current="page"],[aria-selected="true"]) > .sr-tab-indicator') ?? null;
     const from = previous.current;
     previous.current = next;
     if (!next || !from?.isConnected || next === from || matchMedia('(prefers-reduced-motion: reduce)').matches) return;

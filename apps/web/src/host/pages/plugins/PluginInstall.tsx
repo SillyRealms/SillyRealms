@@ -51,6 +51,7 @@ function Review({item}:{item:Preview}){
     </dl>
     <section className={styles.disclaimer}>
       <b><TriangleAlert size={16} aria-hidden="true"/>{t('pluginDisclaimer')}</b>
+      {item.operation==='install'&&<p>{t('pluginAutoEnable')}</p>}
       <p>{t('pluginDisclaimerRisks')}</p>
       <p>{t('pluginDisclaimerLiability')}</p>
     </section>

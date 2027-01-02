@@ -1,6 +1,7 @@
 import {createContext,useContext} from 'react';
 import type {Locale} from '@sillyrealms/contracts/frame';
 export {BrandWordmark} from './brand/BrandWordmark.js';
+export {controls} from './components/ui/controls.js';
 export {installTooltips} from './components/ui/tooltips.js';
 export const LocaleContext=createContext<Locale>('zh-CN');
 export function useText(){

@@ -12,10 +12,10 @@
 .dialog[open] {display:flex;flex-direction:column}
 .dialog::backdrop {background:var(--shade);backdrop-filter:blur(3px)}
 .dialog :is(h2,h3,dd,dl){margin:0}
-.dialog button,.repeats summary,.toolbar select {cursor:pointer;font:inherit;color:inherit}
+.dialog button,.toolbar select {cursor:pointer;font:inherit;color:inherit}
 .dialog button {border:0;background:transparent;display:flex;align-items:center;gap:var(--space-2);text-align:start;min-height:var(--touch-target);border-radius:var(--radius-control)}
-.dialog button:hover,.repeats summary:hover {background:var(--surface-hover)}
-.dialog :is(button,select,summary,article):focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.dialog button:hover {background:var(--surface-hover)}
+.dialog :is(button,select,article):focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 .dialog svg {flex:none;stroke-width:1.7}
 .dialog header,.toolbar {display:flex;align-items:center;gap:var(--space-3);flex:none;padding-inline:var(--inset)}
 .dialog header {padding-block:var(--space-4) var(--space-2)}
@@ -35,10 +35,9 @@
 .source strong {font-weight:var(--weight-strong)}
 .source span {margin-inline-start:auto;color:var(--text-secondary);font-size:var(--font-13)}
 .source[aria-expanded=false] svg {transform:rotate(-90deg)}
-.list .item,.repeats summary {padding-inline-start:var(--space-6);color:var(--text-secondary)}
+.list .item {padding-inline-start:var(--space-6);color:var(--text-secondary)}
 .item span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.repeats summary {padding-block:var(--space-2)}
-.repeats .item {padding-inline-start:var(--space-8);font-size:var(--font-13)}
+.item small {flex:none;margin-inline-start:auto;font-size:var(--font-13);font-variant-numeric:tabular-nums}
 .list .item[aria-current=true] {background:color-mix(in srgb,var(--accent) 13%,transparent);box-shadow:inset 3px 0 var(--accent);color:var(--text);font-weight:var(--weight-medium)}
 .reader {display:flex;flex-direction:column}
 .dialog .back {display:none}
@@ -60,7 +59,6 @@
   .body {display:flex;flex-direction:column;height:68dvh}
   .toolbar {flex-wrap:wrap;gap:var(--space-2)}
   .toolbar select {flex:1}
-  .count {display:none}
   .body[data-reading=true] .list,.body[data-reading=false] .reader {display:none}
   .reader,.list {flex:1;border:0}
   .dialog .back {display:flex;flex:none;margin:var(--space-1) var(--space-2);color:var(--text-secondary)}

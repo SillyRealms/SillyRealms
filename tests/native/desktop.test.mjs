@@ -93,7 +93,7 @@ test('desktop starts without project data, mounts the stage and releases both po
       return (await (await fetch('/api/v1/plugins')).json()).data.items;
     },Array.from(await demo()));
     const plugin=installed.find(p=>p.id==='studio/shop');
-    assert.equal(plugin.enabled,false);
+    assert.equal(plugin.enabled,true);
     assert.deepEqual(plugin.skills.map(s=>s.name),['menu-pricing','receipt']);
     assert.equal(await app.evaluate(({BrowserWindow})=>{
       const web=BrowserWindow.getAllWindows()[0].webContents;

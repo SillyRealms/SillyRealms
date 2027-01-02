@@ -1,4 +1,4 @@
-import type {ProviderRef} from '@sillyrealms/contracts/plugin';
+import {providerKey,type ProviderRef} from '@sillyrealms/contracts/plugin';
 import type {Span} from '@sillyrealms/contracts/observation';
 import {z} from 'zod';
 import {renderTemplates,type MaterialBody,type Missing,type Read} from '../../../infra/templates/index.js';
@@ -40,12 +40,17 @@ export async function prepare(def:AgentDefinition,{scope,diagnostics,byId,invoke
   const reads:Read[]=[];
   const onRead=span?(read:Read)=>{if(reads.length<1024)reads.push(read);}:undefined;
   const seen=new Set<string>();
+  const absentRoots=new Set(def.plugins
+    .filter(providerId=>!byId.has(providerKey({providerType:'plugin',providerId})))
+    .map(id=>'variables['+JSON.stringify(id)+']'));
   const missing=(issue:Missing)=>{
     const key=JSON.stringify(issue);
     if(seen.has(key)) return;
     seen.add(key);
     diagnostics.push({event:'variable.missing',...issue});
     span?.put('missing',{issue,reads});
+    // The renderer omits the affected interpolation. Bound providers still owe every required field.
+    if(absentRoots.has(issue.missingAt))return;
     throw Object.assign(Error('TEMPLATE_VARIABLE_MISSING '+key),{code:'TEMPLATE_VARIABLE_MISSING',issue,location:[issue.nodeId,issue.bodyId,issue.line+':'+issue.column,issue.variable,issue.missingAt]});
   };
   const nodes=def.instructions.filter(n=>n.enabled!==false).map(n=>({id:n.id,prompt:n.content}));

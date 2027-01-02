@@ -30,9 +30,11 @@ it('dispatches independent hooks while keeping enabled plugins out of existing d
     expect(requests[calls]!.tools).toEqual([]);
   };
   await run(a,0);
-  for(const id of [quest,peer])expect((await plugins.install(await completedPack(id,notify))).enabled).toBe(false);
+  for(const id of [quest,peer])expect((await plugins.install(await completedPack(id,notify))).enabled).toBe(true);
+  await run(a,2);
+  for(const id of [quest,peer])await plugins.enabled(id,false);
   await run(a,0);
-  expect(notices).toEqual([]);
+  expect(notices).toHaveLength(2);
   for(const id of [quest,peer])await plugins.enabled(id,true);
   await run(a,2);
   await run(b,2);
@@ -69,6 +71,31 @@ it('separates RunData and template inputs from context and hook participation',a
     expect(messages.includes('injected')).toBe(selected);
     await expect.poll(()=>notices.length).toBe(++callbacks);
   }
+});
+
+it('omits an unavailable plugin interpolation without removing the reference or weakening active field checks',async()=>{
+  const {create,plugins,presets,open,requests}=await setup();
+  const agentId=create([quest]);
+  const instructions=[{id:'intro',content:'left<%- variables["demo/quest"].name %>right'}];
+  presets.update(agentId,{...presets.details(agentId).definition,instructions},{expectedRevision:1});
+  const before=presets.details(agentId);
+  const invoke=async(expected:string)=>{
+    await open().execute({agentId,input:'test'});
+    expect(requests.at(-1)!.messages[0]!.content).toBe(expected);
+  };
+  await invoke('leftright');
+  const bundle=await completedPack(quest,'',{variables:'variables(){return {name:"middle"}}'});
+  await plugins.install(bundle);
+  await invoke('leftmiddleright');
+  const disabled=await plugins.enabled(quest,false);
+  await invoke('leftright');
+  await plugins.uninstall(quest,disabled.installationRevision!,false);
+  await invoke('leftright');
+  await plugins.install(bundle);
+  await invoke('leftmiddleright');
+  expect(presets.details(agentId)).toEqual(before);
+  await plugins.install(await completedPack(quest,'',{variables:'variables(){return {}}'},'1.0.1'));
+  await expect(open().execute({agentId,input:'test'})).rejects.toThrow('TEMPLATE_VARIABLE_MISSING');
 });
 
 it('routes two same-name tools by exact model key and carries the original names across a global change',async()=>{

@@ -13,24 +13,15 @@ import { useTabIndicator } from '../../../ui/components/ui/useTabIndicator.js';
 import { PageHeader } from '../../../ui/components/ui/PageHeader.js';
 import {PluginPageError,PluginPageView,usePluginPages,usePluginResource} from '../../plugin-pages/index.js';
 import { Button, IconButton } from '../../../ui/components/ui/Button.js';
-import { Badge } from '../../../ui/components/ui/Field.js';
 import { Switch } from '../../../ui/components/ui/Switch.js';
 import { useLibraryWorkspace, WorkspaceItem } from '../../../ui/components/ui/WorkspaceItem.js';
 import { ErrorNotice, Loading } from '../../../ui/app/ui.js';
-import { PluginCapabilityBadges, PluginSourceBadge } from '../../controls/management/ManagementData.js';
+import { PluginCapabilityBadges, PluginSourceBadge, PluginStatusBadge } from '../../controls/management/ManagementData.js';
 import { api } from '../../client/request.js';
 import { pluginDisplayText, type PluginItem } from './catalog.js';
 import { currentLocale } from '../../../ui/i18n/instance.js';
 
 import styles from './Plugins.module.css';
-
-function PluginStatus({ plugin }: { plugin: PluginItem }) {
-  const { t } = useTranslation('common');
-  if (plugin.error) return <Badge intent="danger">{t('pluginLoadFailed')}</Badge>;
-  return <Badge intent={plugin.enabled ? 'success' : 'neutral'}>
-    {t(plugin.enabled ? 'pluginEnabled' : 'pluginDisabled')}
-  </Badge>;
-}
 
 function PluginDetailSections({plugin,refresh,children}:{plugin:PluginItem;refresh:()=>void;children:ReactNode}) {
   const { t } = useTranslation('common');
@@ -174,7 +165,7 @@ export function PluginsPage() {
             <span className={styles.itemId} title={plugin.id}>{plugin.id}</span>
             <span className={styles.itemTags}>
               <PluginSourceBadge source={plugin.source}/>
-              <PluginStatus plugin={plugin}/>
+              <PluginStatusBadge plugin={plugin}/>
             </span>
           </WorkspaceItem>)}
         </nav>}
@@ -186,7 +177,7 @@ export function PluginsPage() {
               aria-label={updateLabel} title={t('pluginCompatibilityCheck')} aria-haspopup="dialog" disabled={busy||!!retryTime} onClick={()=>setTarget(selected)}>
               <span className={styles.updateVersion}>v{release.version}</span>
             </Button>}
-            <PluginStatus plugin={selected}/>
+            <PluginStatusBadge plugin={selected}/>
           </header>
           <PluginDetailSections plugin={selected} refresh={catalog.refresh}>
             <dl className={styles.facts}>

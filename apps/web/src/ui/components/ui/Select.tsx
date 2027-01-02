@@ -9,11 +9,15 @@ import {matchingOptionIndices} from './select-options.js';
 import styles from './Select.module.css';
 
 type OptionAction = {label:string; icon:ReactNode; run:()=>void};
-type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;variant?:'default'|'plain';align?:'start'|'end';valueIcon?:ReactNode;searchable?:boolean;clearLabel?:string;optionAction?:((value:string,label:string)=>OptionAction|undefined)|undefined};
+type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {
+ value:string|number;'aria-label':string;variant?:'default'|'plain';align?:'start'|'end';valueIcon?:ReactNode;
+ searchable?:boolean;clearLabel?:string;optionAction?:((value:string,label:string)=>OptionAction|undefined)|undefined;
+ onValueChange?:(value:string)=>void;
+};
 const text=(node:ReactNode):string=>Children.toArray(node).map(child=>isValidElement<{children?:ReactNode}>(child)?text(child.props.children):String(child)).join('');
 
-/** Themed picker with optional catalog search. The native control retains form/change semantics only. */
-export function Select({children,value,variant='default',align='start',valueIcon,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
+/** Controlled pickers return the value directly. Form callers keep their hidden change target. */
+export function Select({children,value,onValueChange,variant='default',align='start',valueIcon,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
   useTranslation();
  const generated=useId(),id=providedId??generated;
  const trigger=useRef<HTMLButtonElement>(null),native=useRef<HTMLSelectElement>(null),menu=useRef<HTMLDivElement>(null);
@@ -49,7 +53,9 @@ export function Select({children,value,variant='default',align='start',valueIcon
  function choose(index:number){
   const option=options[index];if(!option||option.disabled||disabled)return;
   setOpen(false);
-  if(native.current&&option.value!==String(value)){
+  if(option.value===String(value))return;
+  if(onValueChange)onValueChange(option.value);
+  else if(native.current){
    native.current.value=option.value;
    native.current.dispatchEvent(new Event('change',{bubbles:true}));
   }
@@ -116,7 +122,7 @@ export function Select({children,value,variant='default',align='start',valueIcon
   </button>
   {canClear&&<IconButton className={styles.clear} size="compact" inset disabled={disabled} aria-label={clearLabel!}
    onClick={event=>{event.preventDefault();choose(emptyOption);}}><X size={16} aria-hidden="true"/></IconButton>}
-  <select {...props} ref={native} id={id+'-native'} value={value} disabled={disabled} aria-hidden="true" tabIndex={-1} hidden style={{display:'none'}}>{children}</select>
+  {!onValueChange&&<select {...props} ref={native} id={id+'-native'} value={value} disabled={disabled} aria-hidden="true" tabIndex={-1} hidden style={{display:'none'}}>{children}</select>}
   {expanded&&<div ref={menu} popover="manual" className={styles.menu+' sr-flyout sr-select-panel'} data-searchable={searchable||undefined} data-keyboard={keyboard}
    onPointerMove={event=>{if(event.pointerType!=='touch')setKeyboard(false);}}>
    {searchable&&<Input ref={input} role="combobox" aria-label={label} aria-labelledby={labelledBy} aria-autocomplete="list" aria-expanded={expanded} aria-controls={id+'-list'} aria-activedescendant={activeId}

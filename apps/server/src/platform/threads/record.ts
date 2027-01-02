@@ -1,4 +1,4 @@
-import {isUsedTool,isReference} from '@sillyrealms/contracts/plugin';
+import {isUsedTool,toolProvider} from '@sillyrealms/contracts/plugin';
 import {encodeRole} from './history/provider.js';
 import type {drafts} from './run-data.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -30,16 +30,18 @@ function modelCall(source:Row,order:number){
   return message.content.filter(c=>c.type==='toolCall')[order];
 }
 function toolResult(s:Store,runId:string,input:ToolRecord) {
-  const {assistantEntryId,order,toolRef,status,message,references,display}=input;
+  const {assistantEntryId,order,toolRef,status,message,display}=input;
   const source=s.byId(assistantEntryId);
   const call=callsOf(source)[order];
   const original=call&&modelCall(source,order);
   ensure(source.run_id===runId && source.status==='complete' && call && call.id===message.toolCallId &&
     isDeepStrictEqual(call.toolRef,toolRef) && original?.id===call.id && original.name===message.toolName &&
-    message.isError===(status!=='success') && (status==='success'||!references?.length),'INVALID_PAIR');
-  for(const ref of references??[]) ensure(isReference(ref));
-  const payload={message,...(references?.length && {references})};
-  const ext_data={tool:{assistantEntryId,order,toolRef,status,...(display && {display})}};
+    message.isError===(status!=='success'),'INVALID_PAIR');
+  const payload={message};
+  const ext_data={
+    tool:{assistantEntryId,order,status,...(display && {display})},
+    provider:toolProvider(call.toolRef,status==='success'?input.data:null),
+  };
   const existing=s.byCall(runId,assistantEntryId,message.toolCallId);
   if(existing) {
     ensure(isDeepStrictEqual(JSON.parse(existing.payload),payload) &&

@@ -61,7 +61,7 @@ it('confirms removal, warns before reusing data, and refuses to act on a replace
   await dialog.locator('input[type=file]').setInputFiles({name:'demo.zip',mimeType:'application/zip',buffer:await pack({...manifest,version:'2.1.0'})});
   await dialog.getByRole('button',{name:'下一步'}).click();
   await dialog.getByText('免责声明',{exact:true}).waitFor();
-  expect(await dialog.locator('section p').count()).toBe(2);
+  await dialog.getByText('安装完成后，插件将自动启用。',{exact:true}).waitFor();
   expect(await dialog.getByText('private theme').count()).toBe(0);
   if(process.env.SR_UNINSTALL_SHOTS)await page.screenshot({animations:'disabled',path:process.env.SR_UNINSTALL_SHOTS+'/retained.png'});
   for(const width of [1280,375]){
@@ -81,9 +81,7 @@ it('confirms removal, warns before reusing data, and refuses to act on a replace
   await dialog.getByRole('button',{name:'确认安装'}).click();
   await open.waitFor();
   const enabled=page.locator('#plugin-enabled');
-  expect(await enabled.isChecked()).toBe(false);
-  await enabled.click();
-  await expect.poll(()=>enabled.isChecked()).toBe(true);
+  expect(await enabled.isChecked()).toBe(true);
   expect(await call(path+'/data/get','POST',key)).toMatchObject({value:'private theme'});
   expect(errors).toEqual([]);
 },30000);

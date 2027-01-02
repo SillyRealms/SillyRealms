@@ -1,8 +1,11 @@
-const pinsSchema=`CREATE TABLE plugin_pins (
-  position INTEGER PRIMARY KEY,
-  plugin_id TEXT NOT NULL UNIQUE REFERENCES plugins(id) ON DELETE CASCADE
-) STRICT;`;
-export function addPluginPins(db:Statements):undefined{db.exec(pinsSchema);}
+import type {PluginSource} from '@sillyrealms/contracts/plugin';
+import type {Statements,Storage} from '../../infra/sqlite/connection.js';
+import {origin,matchesRepository,type Origin} from './github.js';
+
+// Fresh and upgraded databases must have identical table SQL in sqlite_schema.
+const pinPositionSchema=`ALTER TABLE plugins ADD COLUMN pin_position INTEGER
+  CHECK(pin_position IS NULL OR (deleted=0 AND typeof(pin_position)='integer' AND pin_position>0));
+CREATE UNIQUE INDEX plugins_pin_position ON plugins(pin_position) WHERE pin_position IS NOT NULL;`;
 
 export const schema=`CREATE TABLE plugins (
   id TEXT PRIMARY KEY NOT NULL,
@@ -14,6 +17,7 @@ export const schema=`CREATE TABLE plugins (
     CHECK(json_valid(disabled_capabilities) AND json_type(disabled_capabilities)='array'),
   metadata TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata) AND json_type(metadata)='object')
 );
+${pinPositionSchema}
 CREATE TABLE plugin_data (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   plugin_id TEXT NOT NULL, scope TEXT NOT NULL CHECK(length(scope)>0),
@@ -25,13 +29,21 @@ CREATE TABLE plugin_data (
   UNIQUE(plugin_id,scope,scope_id,key)
 );
 CREATE INDEX idx_plugin_data_list ON plugin_data(plugin_id,scope,scope_id,sort,id);
-${pinsSchema}
 `;
 
-import type {PluginSource} from '@sillyrealms/contracts/plugin';
-import type {Statements,Storage} from '../../infra/sqlite/connection.js';
-import {origin,matchesRepository,type Origin} from './github.js';
+export function addPluginPins(db:Statements):undefined{
+  db.exec(`CREATE TABLE plugin_pins (
+  position INTEGER PRIMARY KEY,
+  plugin_id TEXT NOT NULL UNIQUE REFERENCES plugins(id) ON DELETE CASCADE
+) STRICT;`);
+}
 
+export function movePluginPins(db:Statements):undefined{
+  db.exec(`${pinPositionSchema}
+    UPDATE plugins SET pin_position=plugin_pins.position FROM plugin_pins
+      WHERE plugins.id=plugin_pins.plugin_id AND plugins.deleted=0;
+    DROP TABLE plugin_pins;`);
+}
 
 function metadata(id:string,raw:string):Origin|undefined{
   const value=JSON.parse(raw);
@@ -61,16 +73,18 @@ export function installed(db:Storage){
     db.prepare('UPDATE plugins SET enabled=? WHERE id=? AND deleted=0').run(Number(enabled),id);
   }
   function remove(id:string){
-    const result=db.prepare(`UPDATE plugins SET enabled=0,deleted=1
+    const result=db.prepare(`UPDATE plugins SET enabled=0,deleted=1,pin_position=NULL
       WHERE id=? AND deleted=0`).run(id);
     if(result.changes!==1)throw Error('PLUGIN_UNINSTALL_CONFLICT');
   }
   function pins(){
-    return db.prepare('SELECT plugin_id FROM plugin_pins ORDER BY position').all().map(row=>String(row.plugin_id));
+    return db.prepare('SELECT id FROM plugins WHERE pin_position IS NOT NULL ORDER BY pin_position').all().map(row=>String(row.id));
   }
   function pin(id:string,pinned:boolean){
-    if(pinned)db.prepare('INSERT INTO plugin_pins(plugin_id) VALUES(?) ON CONFLICT(plugin_id) DO NOTHING').run(id);
-    else db.prepare('DELETE FROM plugin_pins WHERE plugin_id=?').run(id);
+    if(pinned)db.prepare(`UPDATE plugins SET pin_position=(
+        SELECT COALESCE(MAX(pin_position),0)+1 FROM plugins WHERE pin_position IS NOT NULL)
+      WHERE id=? AND deleted=0 AND pin_position IS NULL`).run(id);
+    else db.prepare('UPDATE plugins SET pin_position=NULL WHERE id=? AND pin_position IS NOT NULL').run(id);
   }
   return {list,exists,put,enable,remove,pins,pin};
 }

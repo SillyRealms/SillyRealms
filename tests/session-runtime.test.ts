@@ -80,9 +80,35 @@ it.each([[],['demo/p1'],['demo/p3','demo/p2','demo/p1']].map(plugins=>({plugins}
     expect(requests[0]?.tools).toHaveLength(plugins.length===3?5:plugins.length*2);
     expect(thread.tip(target)).toBeNull();
   });
-it('rejects missing IDs, implicit dependencies and capability overrides before admission',async()=>{
-  const {open,thread,target,add,services,requests,order,definition}=await environment();
-  await expect(open().run(input,observer)).rejects.toThrow('PLUGIN_MISSING');
+it('skips unavailable preset plugins in both modes and reuses their declarations when restored',async()=>{
+  const {open,add,services,requests,order,definition,calls}=await environment();
+  const declared=['demo/p3','demo/missing','demo/p2','demo/p1'];
+  definition.plugins=[...declared];
+  definition.instructions=[{id:'vars',content:declared.map(id=>`<%- variables['${id}']?.name ?? '-' %>`).join(' ')}];
+  await open().run(input,observer);
+  expect(requests[0]!.tools).toEqual([]);
+  add();
+  services.pluginStatus=id=>id==='demo/p1'?'disabled':id==='demo/p2'?'failed':id==='demo/missing'?'missing':'active';
+  await open().execute(input);
+  for(const method of ['bind','variables','context','tools'])expect(order(method)).toEqual(['demo/p3']);
+  expect(requests[1]!.tools.map(t=>t.name)).toEqual(['t4_demo_p3','t5_demo_p3']);
+  calls.length=0;
+  delete services.pluginStatus;
+  await open().run(input,observer);
+  for(const method of ['bind','variables','context','tools'])expect(order(method)).toEqual(['demo/p3','demo/p2','demo/p1']);
+  expect(definition.plugins).toEqual(declared);
+});
+it('rejects unavailable plugins explicitly requested by complete before sending',async()=>{
+  const {open,services,requests}=await environment();
+  for(const [status,error] of [['missing','PLUGIN_MISSING'],['disabled','PLUGIN_DISABLED'],['failed','PLUGIN_UNAVAILABLE']] as const){
+    services.pluginStatus=()=>status;
+    await expect(open().complete({messages:[{role:'user',content:'hi'}],plugins:['demo/p1']})).rejects.toThrow(error);
+  }
+  expect(requests).toHaveLength(0);
+});
+it('rejects missing presets, implicit dependencies and capability overrides before admission',async()=>{
+  const {open,thread,target,add,requests,definition}=await environment();
+  await expect(open().run({...input,agentId:'missing'},observer)).rejects.toThrow('PRESET_MISSING');
   add();
   for(const update of [{agentId:undefined},{providers:[]},{tools:[]},{skills:[]},{plugins:[]},{useWorld:true},{options:{maxOutputTokens:1}}])
     await expect(open().run(Object.assign({},input,update),observer)).rejects.toThrow();
@@ -90,10 +116,6 @@ it('rejects missing IDs, implicit dependencies and capability overrides before a
   await expect(open().run(input,observer)).rejects.toThrow('PLUGIN_DEPENDENCY_REQUIRED');
   expect(thread.tip(target)).toBeNull();
   expect(requests).toHaveLength(0);
-  definition.instructions=[];
-  services.pluginStatus=id=>id==='demo/p2'?'disabled':'active';
-  await open().execute(input);
-  expect(order('bind')).toEqual(['demo/p1','demo/p3']);
 });
 it('omits inherited thinking for another model and preserves configured public parameters across sources',async()=>{
   const {services,runtime,sessions,thread,id,models,requests,source,definition}=await environment();

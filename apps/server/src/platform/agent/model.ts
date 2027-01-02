@@ -8,7 +8,7 @@ export type Thinking={type:'thinking';thinking:string;redacted?:boolean};
 export type Assistant={role:'assistant';content:(Text|Thinking|ToolCall)[];timestamp:number;
   stopReason:'stop'|'toolUse'|'length'|'error'|'aborted';api?:string;provider?:string;model?:string};
 export type User={role:'user';content:string;timestamp:number};
-export type ToolMessage={role:'toolResult';toolCallId:string;toolName:string;content:Text[];isError:boolean;timestamp:number;details?:JsonObject};
+export type ToolMessage={role:'toolResult';toolCallId:string;toolName:string;content:Text[];isError:boolean;timestamp:number};
 export type Message=Assistant|User|ToolMessage|{role:'system';content:string;timestamp:number};
 export type Declaration=Readonly<{name:string;description:string;parameters:JsonObject}>;
 export type ModelInfo=Readonly<{id:string;contextWindow:number;maxTokens:number;reasoning:boolean}>;

@@ -9,8 +9,6 @@ const scriptRequest=z.strictObject({path:z.string().min(1),input:z.record(z.stri
 type File={s:BoundSkill;entry:Entry};
 const size=(data:unknown)=>Buffer.byteLength(JSON.stringify(data));
 const compact=():ToolResult=>({text:'{"status":"too_large"}',data:{status:'too_large'}});
-const reference=({s,entry}:File,run=false)=>({providerType:'plugin' as const,providerId:s.provider,
-  refId:JSON.stringify([run?'skill-script':'skill',s.name,s.revision,entry.path])});
 function media(path:string){
   const types:Record<string,string>={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',pdf:'application/pdf',wav:'audio/wav',mp3:'audio/mpeg'};
   return types[path.split('.').pop()!.toLowerCase()];
@@ -71,7 +69,7 @@ export function composeSkills(skills:BoundSkill[],schedule:Schedule){
       const result=await execute(schedule,s,entry,input,signal);
       if(s.signal.aborted||result.status==='unavailable')return unavailable(path);
       const info={path,status:result.status,revision:s.revision};
-      return {text:JSON.stringify({...info,...result}),data:info,...result.status==='ok'&&{references:[reference(file,true)]}};
+      return {text:JSON.stringify({...info,...result}),data:info};
     },
     beforeCommit(value){
       const path=value.data?.path;
@@ -84,14 +82,12 @@ function unavailable(path:string){
   return {data,text:JSON.stringify(data)};
 }
 function readResult(raw:{path:string;status:string;revision?:string}[],files:Map<string,File>):ToolResult{
-  const references=[];
   const items=[];
   for(const item of raw){
     const file=files.get(item.path);
     if(!file||file.s.signal.aborted){items.push({path:item.path,status:'unavailable'});continue;}
-    if(item.status==='ok')references.push(reference(file));
     items.push(item);
   }
   if(size({items})>limit)return compact();
-  return {text:JSON.stringify({items}),references,data:{items:items.map(({path,status,revision})=>({path,status,...revision&&{revision}}))}};
+  return {text:JSON.stringify({items}),data:{items:items.map(({path,status,revision})=>({path,status,...revision&&{revision}}))}};
 }

@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import {resolve} from 'node:path';
-import {browser,shippedGithub} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 function plugin(id:string,name:string,title:string,description:string){
@@ -20,7 +20,7 @@ function plugin(id:string,name:string,title:string,description:string){
 
 for(const theme of ['warm-white','neutral-gray'])it('labels plugin commands and disambiguates IDs in '+theme,async()=>{
   const {frame,page,call,setup,enter,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
-  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
+  await disablePreinstalled(call);
   const {sessionId}=await setup();
   await installZip(call,await plugin('demo/story','剧情插画','叙事插图','从当前剧情中提取镜头并绘制插画。'.repeat(12)));
   await installZip(call,await plugin('demo/portrait','角色工坊','角色立绘','绘制当前角色的半身像'));

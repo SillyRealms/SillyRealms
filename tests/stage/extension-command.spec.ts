@@ -1,12 +1,13 @@
 import {resolve} from 'node:path';
 import {it,expect} from 'vitest';
-import {browser,bundle,shippedCommandCount} from '../fixtures/browser.js';
+import {browser,bundle,disablePreinstalled,systemCommandCount} from '../fixtures/browser.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {commandPack} from '../fixtures/plugins/command.js';
 import {installZip,pack,manifest,script} from '../fixtures/plugins/index.js';
 
 it('imports the inn, a temporary command and a plugin header on two origins',async()=>{
   const {page,frame,enter,call,requests,model,errors}=await browser(['ok','unicode'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   await call('/worlds/import','POST',await bundle('inn'));
 
   await installZip(call,await commandPack());
@@ -29,7 +30,7 @@ it('imports the inn, a temporary command and a plugin header on two origins',asy
   if(process.env.SR_USAGE_SHOTS)await menu.screenshot({path:process.env.SR_USAGE_SHOTS+'/command-groups.png',animations:'disabled'});
   await frame.getByRole('option',{name:/临时指令/}).click();
   expect(await draft.textContent()).toContain('在厨房');
-  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(shippedCommandCount+1));
+  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(systemCommandCount+1));
   await draft.fill('/probe');await draft.press('Control+Enter');
   await frame.getByText('结果 Okay',{exact:false}).first().waitFor();
   expect(model.requests).toHaveLength(1);
@@ -42,13 +43,13 @@ it('imports the inn, a temporary command and a plugin header on two origins',asy
   expect(await draft.textContent()).toBe('准备营业');
   expect(await draft.getAttribute('data-initial')).toBe('true');
   expect(await frame.locator('.sr-story').count()).toBe(1);
-  expect(await frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(shippedCommandCount));
+  expect(await frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(systemCommandCount));
   expect(requests.filter(r=>r.path==='/sessions/'+sessionId+'/ui')).toHaveLength(1);
   await page.reload();await frame.getByText('VN 小饭馆').waitFor();
   expect(requests.filter(r=>r.path.endsWith('/components')&&r.body?.includes('CommandProbe'))).toHaveLength(1);
   await stage.click();await page.getByRole('switch',{name:'临时指令'}).click();await stage.click();
   await frame.locator('.sr-story').waitFor();
-  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(shippedCommandCount+1));
+  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(systemCommandCount+1));
   await draft.press('Control+Enter');
   await frame.getByText('去🏠吃饭').waitFor();
   expect(await draft.locator('.cm-line').evaluateAll(lines=>lines.map(line=>{const copy=line.cloneNode(true) as typeof line;copy.querySelector('.cm-placeholder')?.remove();return copy.textContent;}))).toEqual(['']);
@@ -86,13 +87,14 @@ it('accepts a second command and a normal turn while an earlier command is pendi
 
 it('cancels an unmounted command and restores the prediction without invoking a model on reopen',async()=>{
   const {setup,call,requests,page,enter,frame,model}=await browser(['hold','ok'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
 
   const {sessionId,runs}=await setup();
   await installZip(call,await pack(manifest,script,{'components/Widget.tsx':"export default ()=> <b>VN</b>;"}));
   await installZip(call,await commandPack({completed:true}));
   await enter(sessionId);
   const draft=frame.getByLabel('输入消息'),stage=page.getByRole('button',{name:'会话面板',exact:true});
-  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(shippedCommandCount+1));
+  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(systemCommandCount+1));
   await draft.fill('/probe');await draft.press('Control+Enter');
   await expect.poll(()=>model.requests.length).toBe(1);
   const cancelled=page.waitForEvent('requestfailed',{predicate:r=>r.url().endsWith('/agent/execute')});

@@ -1,4 +1,4 @@
-export type {PluginDataAPI,PluginRow,PluginManifest,ToolDeclaration,UsedTool,Reference,ProviderType,ProviderRef} from '@sillyrealms/contracts/plugin';
+export type {PluginDataAPI,PluginRow,PluginManifest,ToolDeclaration,UsedTool,ProviderType,ProviderRef} from '@sillyrealms/contracts/plugin';
 export type {
   AgentCaller,AgentExecution,HookContext,HookEvents,HookSession,HookName,HookInputs,LifecycleHooks,
   AgentStartedInput,AgentFinishedInput,RunAcceptedInput,MessageCommittedInput,RunDeletedInput,RunDeletedContext,

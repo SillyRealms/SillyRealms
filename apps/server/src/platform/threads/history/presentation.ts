@@ -18,7 +18,7 @@ export function presentation(threadId:string,row:RunRow,entries:ReadingRow[]):Ru
       const {assistantEntryId,order,display,status}=JSON.parse(e.ext_data).tool;
       const key=JSON.stringify([assistantEntryId,order]);
       const prior=tools.get(key);
-      if(prior) tools.set(key,{...prior,status,resultEntryId:e.id,label:display?.label??prior.label,summary:display?.summary??''});
+      if(prior) tools.set(key,{...prior,status,resultEntryId:e.id,label:display?.label??prior.label});
       continue;
     }
     const {message}=JSON.parse(e.payload);
@@ -32,7 +32,7 @@ export function presentation(threadId:string,row:RunRow,entries:ReadingRow[]):Ru
         ...(reasoning&&{reasoning_content:reasoning})});
       if(e.status==='complete') blocks.filter(v=>v.type==='toolCall').forEach((v,order)=>{
         tools.set(JSON.stringify([e.id,order]),{assistantEntryId:e.id,assistantSeq:e.seq,afterMessageId:e.id,
-          toolCallId:v.id,order,label:v.name,summary:'',status:'running'});
+          toolCallId:v.id,order,label:v.name,status:'running'});
       });
     }
   }

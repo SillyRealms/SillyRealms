@@ -3,7 +3,7 @@ import {ZipFile} from '@sillyrealms/server/testing';
 import {card,choice} from '../fixtures/world.js';
 import {resolve} from 'node:path';
 import {it,expect} from 'vitest';
-import {browser,shippedGithub} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {installZip} from '../fixtures/plugins/index.js';
 import {author} from '../fixtures/extensions/index.js';
 
@@ -19,7 +19,12 @@ const extras=(names:string[])=>author('demo/extras',undefined,'',{
 });
 
 it('keeps autonomous instances across tab, fold, run and regeneration changes and remembers both the chosen tab and expansion',async()=>{
-  const {frame,setup,enter,call,model,requests,errors}=await browser(['hold','ok','delay']);
+  let finish!:()=>void;
+  const streaming=new Promise<void>(resolve=>{finish=resolve;});
+  const {page,frame,setup,enter,call,model,requests,errors}=await browser(['hold',emit=>{
+    emit('沿河的灯火一盏接一盏亮了起来。');
+    return streaming;
+  },'delay']);
   const {sessionId,runs}=await setup();
   await installZip(call,await extras(['行程','笔记']));
   await enter(sessionId);
@@ -66,11 +71,18 @@ it('keeps autonomous instances across tab, fold, run and regeneration changes an
   await check(next,'completed',1);
   expect(await input.inputValue()).toBe('第二项');
   await frame.getByRole('button',{name:'重新生成'}).click();
-  await expect.poll(()=>model.requests.length).toBe(2);
+  try{
+    await frame.getByText('沿河的灯火一盏接一盏亮了起来。').waitFor();
+    await check(await latest(),'running',1);
+    expect(await frame.locator('.stage-after').boundingBox()).toBeNull();
+    expect(await frame.getByRole('tablist',{name:'叙事附属区'}).count()).toBe(0);
+    if(process.env.SR_STAGE_SHOTS)await page.screenshot({path:resolve(process.env.SR_STAGE_SHOTS,'after-streaming.png')});
+  }finally{finish();}
   await frame.getByRole('button',{name:'重新生成'}).waitFor();
   const replacement=await latest();
   expect(replacement).not.toBe(next);
   await check(replacement,'completed',1);
+  expect(await notes.getAttribute('aria-selected')).toBe('true');
   expect(await toggle.count()).toBe(1);
   expect(await frame.locator('.sr-turn').first().locator('[data-story-after-toggle]').count()).toBe(0);
   expect(await input.inputValue()).toBe('第二项');
@@ -83,6 +95,7 @@ it('keeps autonomous instances across tab, fold, run and regeneration changes an
   await expect.poll(latest).not.toBe(replacement);
   const stopped=await latest();
   await check(stopped,'running',1);
+  expect(await frame.locator('.stage-after').isVisible()).toBe(false);
   await frame.getByLabel('停止生成').click();
   await toggle.waitFor();
   await check(stopped,'stopped',1);
@@ -126,7 +139,7 @@ it('mounts inactive components with null turn fields when the initial history is
 
 it.each(['warm-white','neutral-gray'])('keeps long tabs inside the reading column in %s',async theme=>{
   const {page,frame,setup,enter,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
-  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
+  await disablePreinstalled(call);
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const {sessionId}=await setup();
   const names=['行程','剧情插图','场景笔记',...Array.from({length:16},(_,i)=>'地点 '+i),'超长标题'.repeat(20)];
@@ -159,7 +172,7 @@ it.each(['warm-white','neutral-gray'])('keeps long tabs inside the reading colum
 
 it.each(['warm-white','neutral-gray'])('preserves the world component layout when plugin tabs join in %s',async theme=>{
   const {call,frame,page,enter,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
-  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
+  await disablePreinstalled(call);
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const zip=new ZipFile(),body=buffer(zip.outputStream),world=card('demo','渡口');
   world.data.openings[0]!.name='渡口来信';

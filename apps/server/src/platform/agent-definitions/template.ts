@@ -10,7 +10,7 @@ export function narrativeTemplate(input:unknown){
   return {id,version,standard:parsePreset({...body,id:'narrative',name:'标准叙事'})};
 }
 
-export function draftFrom(standard:Preset){
-  const {specVersion,instructions,context,useWorld,plugins}=standard;
-  return structuredClone({specVersion,instructions,context,useWorld,plugins});
+export function draftFrom(standard:Preset):Omit<Preset,'id'|'name'>{
+  const {specVersion,instructions,context,useWorld}=standard;
+  return structuredClone({specVersion,instructions,context,useWorld,plugins:[]});
 }

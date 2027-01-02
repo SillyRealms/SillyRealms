@@ -4,4 +4,4 @@
 
 在本机浏览器打开 http://127.0.0.1:45862 。服务仅绑定本机。舞台使用独立端口 45863。端口冲突时可以分别指定 `SR_WEB_PORT` 和 `SR_STAGE_PORT`。请保留两者的来源隔离。
 
-默认数据位于 `~/.sillyrealms/data`。当前版本新建 V11，支持从 V10 备份升级。首次启动可用 `SR_DATA_ROOT="$HOME/.sillyrealms/v11-data" npm start` 指向独立空目录。关闭时按 Ctrl+C。更换版本前请停服并备份完整数据目录。Web 版本需手动更换程序文件。同一基线且结构一致时可重用数据目录。遇到旧库时保留原程序与完整数据目录，请勿单独删除数据库或修改版本号。第三方声明见 `apps/web/dist/host/assets/licenses.txt`。
+默认数据位于 `~/.sillyrealms/data`。当前版本新建 V12，支持从 V10 和 V11 备份升级。首次启动可用 `SR_DATA_ROOT="$HOME/.sillyrealms/v12-data" npm start` 指向独立空目录。关闭时按 Ctrl+C。更换版本前请停服并备份完整数据目录。Web 版本需手动更换程序文件。同一基线且结构一致时可重用数据目录。遇到旧库时保留原程序与完整数据目录，请勿单独删除数据库或修改版本号。第三方声明见 `apps/web/dist/host/assets/licenses.txt`。

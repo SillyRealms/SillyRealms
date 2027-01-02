@@ -23,7 +23,7 @@ function observe<T>(fn:((value:T)=>void)|undefined,value:T) {
 }
 function readOnly(reader:HistoryReader):HistoryReader {
   const view:HistoryReader={
-    seen:reader.seen,successfulReferences:reader.successfulReferences,
+    seen:reader.seen,
     recent:n=>copyJson(reader.recent(n)),run:id=>copyJson(reader.run(id)),page:q=>copyJson(reader.page(q)),
   };
   return Object.freeze(view);
@@ -126,7 +126,7 @@ async function perform(task:Task,observer:ProgressObserver & Partial<RunObserver
     const selection=trace?.begin('tools');
     selection?.put('result',{tools:[...tools.values()].map(({ref,declaration})=>({ref,declaration})),diagnostics:diagnostics.filter(item=>item.event==='selection'||item.event==='provider')});
     selection?.end();
-    const plan=budget({trace,source,model,options,receipt,tools:[...tools.values()].map(t=>t.declaration),
+    const plan=budget({trace,source,model,options,receipt,bindings:[...tools.values()],
       notify,requests,diagnostics,commit:cut=>{
         const position=record?.compaction(cut);
         if(position) compactionId=position.entryId;

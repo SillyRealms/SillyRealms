@@ -10,6 +10,5 @@ export function toolDetail(store:Store,runId:string,query:ToolDetailQuery):ToolD
   const call=blocks.filter(block=>block.type==='toolCall')[pair.orderIndex];
   ensure(call && call.id===toolCallId && pair.callId===toolCallId && pair.name===call.name,'RECORD_NOT_FOUND');
   const content:ToolMessage['content']=JSON.parse(pair.content);
-  // Only the arguments and delivered text belong in the reader. Keep internal details private.
-  return {toolCallId,arguments:call.arguments,content:content.map(({text})=>({type:'text',text}))};
+  return {toolCallId,arguments:call.arguments,content:content.map(({text})=>({type:'text',text})),provider:JSON.parse(pair.provider)};
 }

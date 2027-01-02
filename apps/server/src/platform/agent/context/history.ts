@@ -1,8 +1,9 @@
+import type {ToolProvider} from '@sillyrealms/contracts/plugin';
 import type {HistoryEntry} from '../history.js';
-import type {Message} from '../model.js';
+import type {Message,ToolMessage} from '../model.js';
 
 export type Group={first:string;last:string;messages:Message[];current?:boolean};
-export function* groupHistory(pages:Iterable<readonly HistoryEntry[]>):Generator<Group> {
+export function* groupHistory(pages:Iterable<readonly HistoryEntry[]>,remember?:(message:ToolMessage,provider:ToolProvider|null)=>void):Generator<Group> {
   let open:Group|undefined;
   let runId:string|undefined;
   let calls:Map<string,string>|undefined;
@@ -13,7 +14,9 @@ export function* groupHistory(pages:Iterable<readonly HistoryEntry[]>):Generator
     open.last=row.entryId;
     open.messages.push(message);
     if(calls) {
-      if(message.role!=='toolResult'||calls.get(message.toolCallId)!==message.toolName) throw Error('HISTORY_INCOMPLETE');
+      if(row.type!=='message'||message.role!=='toolResult'||calls.get(message.toolCallId)!==message.toolName) throw Error('HISTORY_INCOMPLETE');
+      const {tool,provider}=row.ext_data;
+      remember?.(message,tool?.status==='success'&&provider?provider:null);
       calls.delete(message.toolCallId);
       if(calls.size) continue;
       calls=undefined;

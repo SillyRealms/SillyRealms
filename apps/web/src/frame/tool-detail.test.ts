@@ -5,7 +5,8 @@ import {toolDetails} from './tool-detail.js';
 
 it('shares a pending read, ignores late results and invalidates only the deleted run',async()=>{
   const requests:{signal:AbortSignal;complete:()=>void}[]=[];
-  const value:ToolDetail={toolCallId:'same',content:[{type:'text',text:'result'}],arguments:{}};
+  const value:ToolDetail={toolCallId:'same',content:[{type:'text',text:'result'}],arguments:{},
+    provider:{providerType:'plugin',providerId:'demo/test',toolName:'note',data:null}};
   const invoke:Invoke<AbortSignal>=<T>(...args:Parameters<Invoke<AbortSignal>>)=>new Promise<T>(resolve=>{
     requests.push({signal:args[3]!.signal!,complete:()=>resolve(value as T)});
   });

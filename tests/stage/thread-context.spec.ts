@@ -1,6 +1,7 @@
 import {expect,it} from 'vitest';
 import {response} from '../fixtures/model-server.js';
 import {browser,bundle} from '../fixtures/browser.js';
+import {card} from '../fixtures/world.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {narrative} from '../fixtures/world-capabilities/narrative.js';
 import {installZip,manifest,pack,script,noHooks} from '../fixtures/plugins/index.js';
@@ -80,6 +81,60 @@ it('labels world injections by the active world installation without a plugin id
   expect(errors).toEqual([]);
 },30000);
 
+it('opens the full latest tool text for any entry in a batch and counts one load per call',async()=>{
+  const read=(...ids:string[])=>({name:'read_materials',args:{ids}});
+  const {frame,call,enter,errors,requests}=await browser([read('missing','manual','menu','manual'),'ok',
+    ...Array.from({length:6},()=>read('manual')),'ok']);
+  const path='/agent-definitions/items/narrative';
+  await call(path,'PUT',{definition:narrative,expectedRevision:(await call(path)).revision});
+  await call('/api-model-configs','POST',textConfig);
+  const world=card();
+  const lorebook=[
+    {id:'martial-world',prompt:'测试武力体系',load:{mode:'onMention',keywords:['武学']}},
+    {id:'manual',title:'手册',prompt:'店铺手册',load:{mode:'onDemand',description:'营业说明'}},
+    {id:'menu',title:'菜单',prompt:'今日🍜\n面条',load:{mode:'onDemand',description:'今日菜品'}},
+  ];
+  const {id:worldId,revision:expectedRevision}=await call('/worlds/import','POST',{...world,data:{...world.data,lorebook}});
+  const {sessionId}=await call('/world-sessions','POST',{worldId,expectedRevision,openingId:'first',userCharacterId:'me'});
+  const main='/sessions/'+sessionId+'/threads/main';
+  const run=(input:string)=>call(main+'/runs','POST',{agentId:'narrative',input});
+  await run('谈起武学');
+  expect((await call(main+'/contexts')).items).toHaveLength(1);
+  const list=await call(main+'/contexts?providerType=world&toolName=read_materials');
+  expect(list.items).toHaveLength(2);
+  const manual={id:'manual',type:'lorebook',title:'手册'},menu={id:'menu',type:'lorebook',title:'菜单'};
+  expect(list.items[1].provider).toEqual({providerType:'world',providerId:worldId,toolName:'read_materials',
+    data:{items:[manual,menu]}});
+  expect(JSON.stringify(list)).not.toContain('店铺手册');
+  await enter(sessionId);
+  const draft=frame.getByLabel('输入消息');
+  await draft.fill('/context');
+  await draft.press('Enter');
+  const dialog=frame.getByRole('dialog',{name:'上下文',exact:true});
+  await dialog.getByText('1 个来源 · 3 条资料').waitFor();
+  const row=dialog.getByRole('button',{name:/手册/});
+  expect(await row.innerText()).toBe('手册');
+  expect(requests.some(r=>r.path.includes('/contexts/'))).toBe(false);
+  const single='【世界书 · 手册】\n店铺手册';
+  const batch=['{"id":"missing","status":"unavailable"}',single,'【世界书 · 菜单】\n今日🍜\n面条'].join('\n\n');
+  const shown=()=>dialog.getByRole('article').getByText(/店铺手册/).textContent();
+  await dialog.getByRole('button',{name:'菜单'}).click();
+  expect(await shown()).toBe(batch);
+  await row.click();
+  expect(await shown()).toBe(batch);
+  await run('继续');
+  await row.getByText('×2').waitFor();
+  await expect.poll(shown).toBe(single);
+  expect(await dialog.locator('time,details').count()).toBe(0);
+  await call(main+'/runs/tail','DELETE');
+  await expect.poll(()=>row.innerText()).toBe('手册');
+  await expect.poll(shown).toBe(batch);
+  await call(main+'/runs/tail','DELETE');
+  await dialog.getByText('所选记录已移出有效历史').waitFor();
+  expect(await row.count()).toBe(0);
+  expect(errors).toEqual([]);
+},30000);
+
 it('refreshes the open dialog on admission and expires the selection on deletion',async()=>{
   const reply=response('done');
   const {page,frame,call,setup,enter,errors}=await browser([reply]);
@@ -131,7 +186,7 @@ it('paginates thread IDs and cancels obsolete reads when switching back to main'
   const item=dialog.getByRole('button',{name:'Example'});
   await item.waitFor();
   const gate=response('gate');
-  await page.route('**/threads/a1/contexts',async route=>{
+  await page.route('**/threads/a1/contexts?*',async route=>{
     gate.arrived();
     await gate.wait;
     await route.continue();

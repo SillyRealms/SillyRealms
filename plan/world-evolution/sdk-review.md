@@ -26,8 +26,8 @@
 - [平台事件](../../packages/contracts/src/session-events.ts)中的 `agent.finished` 由[执行生命周期](../../apps/server/src/platform/session-runtime/execution.ts)发布。使用 `events.subscribe(['agent.finished'], listener)` 限定平台来源。仅处理当前存档、`mode === 'run'`、`status === 'completed'`、`threadId === 'main'` 的通知。此时数据包含 `executionId`、`runId` 和 `agentId`，不含叙事正文。此前已经发布 `run.settled`，无需重复订阅。临时更新自身也有执行终态，由模式过滤。
 - [前端 SDK](../../packages/sr-sdk/src/types.ts)通过事件定位自动更新目标 T。手动入口通过 `useSRCommand` 获取 `rawArgs` 和 `signal`，用 `runs.query({threadId:'main',limit:1},{signal})` 读取当前尾轮。无世界时用 `useSRWorld({optional:true})` 安全跳过。两条路径都只处理已成功完成的主线叙事尾轮。
 - 调用 `state.previousRunSnapshot({threadId:'main',runId:T.id})` 取得 P，直接用 `previous.values` 生成[合并字段定义与实际值的指令](design.md#31-更新指令与内嵌示例)。[线程查询](../../apps/server/src/platform/threads/index.ts)先验证目标轮可见，再严格排除 T。快照读取与 `state.update` 不接收 `signal`，插件在异步读取完成后、写入前检查取消。
-- [手动重算](design.md#5-手动重算)跳过自动执行标记。命令参数仅用于构建模型指令。插件在 P 的副本上执行有效操作，将全部根字段一次提交到 T，无需读取 T 的原值参与合并。
-- `runs.setData` 以 [RunData 单行版本](../../apps/server/src/platform/threads/store/run-data.ts) 0 创建自动执行标记。只有创建成功的页面发起自动调用。该记录与 World 快照不能原子提交，也不能作为成功结算的证明。
+- [手动重算](design.md#5-手动重算)的命令参数仅用于构建模型指令。插件在 P 的副本上执行有效操作，将全部根字段一次提交到 T，无需读取 T 的原值参与合并。
+- 自动和手动更新通过 `useSRPlugin().pluginData` 共用[会话锁](design.md#21-触发与数据来源)。锁与 World 快照分别提交，同一轮可顺序重算。无需在私有 RunData 中登记执行历史。
 - [请求契约](../../packages/contracts/src/agent-ui.ts)的 `execute` 接收 `agentId`、`threadId`、`input` 和可选 `tag` 等参数，不能指定历史轮次。[执行入口](../../apps/server/src/platform/session-runtime/invoke.ts)读取调用开始时的最新历史，重新绑定预设和工具。[模型选择](../../apps/server/src/platform/session-runtime/plan.ts)在未提供模型 ID 时使用当前存档配置。T 只记录原预设 ID，不能保证模板、模型或上下文逐字复现。
 - `execute` 不写正式线程，断开会终止临时调用。正式叙事受理后可独立完成。插件不监听 `agentFinished`，服务端无结算或快照任务。重进后可手动重算最新成功轮。
 
@@ -59,7 +59,7 @@
 
 - [表结构](../../apps/server/src/platform/plugins/store.ts)以 `(plugin_id, scope, scope_id, key)` 唯一定位一行。宿主决定插件 ID，SDK 传 `scope`、`scopeId`、`key`。安装标识是 `world.worldId`，作品 ID 是 `world.id`。动态上下文可读 PluginData，完成回调、会话插件组件及插件页面可读写。
 - [数据接口](../../apps/server/src/platform/plugins/data.ts)的 `get` 读单条，`list` 限定相同的 scope 和 scopeId，按 sort、行 ID 升序，默认每页 50 条，用 nextCursor 继续。将安装 ID 放在同一关联分组的 key 上即可按卡直查或分页列出已有关联。按名称搜索全部已安装世界仍缺少来源。
-- `set`、`delete` 可带 `ifMatch: {id, version}`，其中 id 是返回的行 ID。无条件 set 会插入或覆盖，不能用 RunData 的 version 0 表示仅新建。接口没有跨行事务或批量按键读取。共享条目编辑、引用及初始化方案见[第 6.1 节](enhanced/design.md#61-配置存储)。
+- [PluginData.set](../../docs/runtime/plugins.md#插件私有数据) 省略 `ifMatch` 时仅新增，更新传 `ifMatch: {id, version}`，其中 id 是返回的行 ID。删除可指定相同条件。接口没有跨行事务或批量按键读取。共享条目编辑、引用及初始化方案见[第 6.1 节](enhanced/design.md#61-配置存储)。
 
 ## 4. 后续 · Home 与 Settings
 

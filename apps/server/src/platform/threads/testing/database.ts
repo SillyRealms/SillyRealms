@@ -44,7 +44,7 @@ export function batch(l:WriteLease,name:string,complete=true) {
   const {entryId}=l.record.assistant({...answer(name),calls:[{id:'1',modelName:'test_p',toolRef}],message:{role:'assistant',stopReason:'toolUse',timestamp:1,
     content:[{type:'toolCall',id:'1',name:'test_p',arguments:{}}]}});
   const result={assistantEntryId:entryId,toolRef,order:0,status:'success' as const,
-    references:[{providerType:'plugin' as const,providerId:'demo/p',refId:name},{providerType:'plugin' as const,providerId:'demo/p',refId:name}],message:{role:'toolResult' as const,timestamp:2,
+    data:{name},message:{role:'toolResult' as const,timestamp:2,
       toolCallId:'1',toolName:'test_p',isError:false,content:[{type:'text' as const,text:'result'}]}};
   if(complete) l.record.toolResult(result);
   return result;

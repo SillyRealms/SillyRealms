@@ -55,6 +55,17 @@ it('binds only the six settings data calls and rejects implicit or redirected ta
   expect(request.mock.calls.at(-1)?.[3]).not.toHaveProperty('token');
 });
 
+it('lists supported thinking levels in settings and sessions without exposing connection details',async()=>{
+  const text={id:'one',name:'Writer',providerId:'p',modelId:'m',taskTags:['text-generation'],thinkingLevels:['off','low','high']};
+  const audio={...text,id:'two',taskTags:['text-to-speech'],thinkingLevels:[]};
+  const items=[text,audio].map(item=>({...item,credentialStatus:'configured',apiKey:'secret',useProxy:true}));
+  const call=vi.fn().mockResolvedValue({items,hasMore:true,nextCursor:'2'});
+  for(const sid of [null,'s']){
+    const result=await dispatch({call} as unknown as Client,sid,plugin,'models.list',{limit:2},new AbortController().signal,()=>{});
+    expect(result).toStrictEqual({items:[text,audio],hasMore:true,nextCursor:'2'});
+  }
+});
+
 it('routes snapshot reads through the current session and rejects invalid targets before transport',async()=>{
   const snapshot={threadId:'side',runId:'first',version:1,values:{money:0}};
   const call=vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(snapshot);
@@ -78,7 +89,7 @@ it('routes snapshot reads through the current session and rejects invalid target
 });
 
 it('only request progress can represent temporary tool results and unpersisted compaction',()=>{
-  const tool={afterMessageId:'m',assistantEntryId:'m',toolCallId:'c',assistantSeq:1,order:0,label:'read',summary:'',status:'success'};
+  const tool={afterMessageId:'m',assistantEntryId:'m',toolCallId:'c',assistantSeq:1,order:0,label:'read',status:'success'};
   for(const mode of ['execute','complete'] as const){
     expect(readAgentProgress('agent.tool',{tool},mode)).toEqual({event:'agent.tool',data:{tool}});
     expect(()=>readAgentProgress('agent.tool',{tool:{...tool,resultEntryId:'invented'}},mode)).toThrow();

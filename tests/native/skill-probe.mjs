@@ -36,8 +36,7 @@ for(const first of [true,false]){
     if(first){
       const {installId}=await api('plugins/inspect',await readFile('demo.zip'));
       const {item}=await api('plugins/install',{installId});
-      assert.equal(item.enabled,false);
-      await api('plugins/studio/shop/enabled',{enabled:true},'PATCH');
+      assert.equal(item.enabled,true);
       await api('api-model-configs',{name:'Offline',providerId:'groq',modelId:'llama-3.1-8b-instant',apiKey:'offline'});
       const worldId='sr-world-driving-lesson';
       const {revision:expectedRevision}=await api('worlds/'+worldId);

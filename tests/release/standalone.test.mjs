@@ -77,7 +77,7 @@ test('Web starts after a port failure, streams events, and returns to the same s
   const {preinstalledPlugins}=JSON.parse(await readFile('apps/server/dist/bootstrap/index.json','utf8'));
   const plugins=(await api('/plugins')).items;
   const expected=preinstalledPlugins.map(p=>[p.id,'github',p.version,p.commit?{repository:p.repository,commit:p.commit}:
-    {repository:p.repository,releaseId:p.releaseId,assetId:p.assetId,sha256:p.sha256},false,null]).sort();
+    {repository:p.repository,releaseId:p.releaseId,assetId:p.assetId,sha256:p.sha256},true,null]).sort();
   assert.deepEqual(plugins.map(p=>[p.id,p.source,p.version,p.github,p.enabled,p.error]),
     expected);
   const {sessionId}=await api('/world-sessions',{expectedRevision:1,worldId:'sr-world-driving-lesson',userCharacterId:'brother',openingId:'harbor'});
@@ -91,7 +91,9 @@ test('Web starts after a port failure, streams events, and returns to the same s
   const view=await api(session+'/ui');
   assert.deepEqual(view.uiErrors,[]);
   assert.deepEqual(view.ui.find(row=>row.providerType==='world'&&row.providerId==='sr-world-driving-lesson').slots.map(s=>s.id),['driving']);
-  assert.equal(view.ui.length,1);
+  assert.deepEqual(view.ui.filter(row=>row.providerType==='plugin').map(row=>row.providerId).sort(),
+    preinstalledPlugins.map(plugin=>plugin.id).sort());
+  assert.equal(view.ui.length,1+preinstalledPlugins.length);
   controller.abort();
   first.child.kill('SIGKILL');
   await first.exit;

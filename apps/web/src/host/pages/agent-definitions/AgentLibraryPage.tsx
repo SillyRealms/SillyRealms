@@ -8,9 +8,10 @@ import { ErrorNotice, Loading } from '../../../ui/app/ui.js';
 import { useLibraryWorkspace, WorkspaceItem } from '../../../ui/components/ui/WorkspaceItem.js';
 import { Button, IconButton, UploadButton } from '../../../ui/components/ui/Button.js';
 import { ConfirmDeleteDialog } from '../../../ui/components/ui/ConfirmDeleteDialog.js';
-import { Badge, Field, Input, Textarea } from '../../../ui/components/ui/Field.js';
+import { Badge, Field, Input } from '../../../ui/components/ui/Field.js';
 import { Menu } from '../../../ui/components/ui/Menu.js';
 import { PageHeader } from '../../../ui/components/ui/PageHeader.js';
+import { AgentContext } from './AgentContext.js';
 import {AgentPlugins} from './AgentPlugins.js';
 import { Modal } from '../../../ui/components/ui/Modal.js';
 import { useNotify } from '../../../ui/components/ui/Notifications.js';
@@ -332,36 +333,11 @@ export function AgentLibraryPage() {
                     items={draft.instructions}
                     onChange={(instructions) => setDraft({ ...draft, instructions })}
                   />
-                  <section className={styles.stack}>
-                    <h3>{t('context')}</h3>
-                    <div className={styles.budgets}>
-                      {(['maxContextTokens', 'maxOutputTokens'] as const).map((key) => (
-                        <Field width="number" key={key} label={t(key)}>
-                          <Input
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={draft.context[key] || ''}
-                            onChange={(e) =>
-                              setDraft({ ...draft, context: { ...draft.context, [key]: Number(e.target.value) } })
-                            }
-                          />
-                        </Field>
-                      ))}
-                    </div>
-                    <Field width="summary" label={t('summaryPrompt')}>
-                      <Textarea
-                        placeholder={t('platformPrompt')}
-                        value={draft.context.summaryPrompt ?? ''}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            context: { ...draft.context, summaryPrompt: e.target.value },
-                          })
-                        }
-                      />
-                    </Field>
-                  </section>
+                  <AgentContext
+                    key={detail?.revision}
+                    context={draft.context}
+                    onChange={(context) => setDraft({ ...draft, context })}
+                  />
                   <AgentPlugins d={draft} change={setDraft}/>
                 </fieldset>
               </div>

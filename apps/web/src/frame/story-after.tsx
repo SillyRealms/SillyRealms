@@ -60,7 +60,9 @@ export function StoryAfter({items,initial,revealRef}:{items:StoryAfterItem[];ini
   if(!items.length)return null;
   // A disabled choice can come back. Only an explicit selection overwrites it.
   const index=Math.max(0,items.findIndex(item=>item.key===preferred));
-  const multiple=items.length>1,hidden=!turn||!expanded;
+  // Keep the selected plugin mounted and active while the next turn streams.
+  const settled=turn?.status==='completed'||turn?.status==='stopped';
+  const multiple=items.length>1,hidden=!settled||!expanded;
   function select({key,target}:StoryAfterItem){
     prefer(key);
     send({type:'ui.storyAfter.selected',target});

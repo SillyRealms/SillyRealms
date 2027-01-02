@@ -2,8 +2,7 @@ import type { ToolRef } from './definition.js';
 import type { Assistant,Diagnostic,ToolMessage,Usage,User } from './model.js';
 import type { JsonObject } from './values.js';
 
-import type {ProviderRef,Reference} from '@sillyrealms/contracts/plugin';
-export type {Reference};
+import type {ProviderRef,ToolProvider} from '@sillyrealms/contracts/plugin';
 export type EntryPosition={entryId:string;seq:number};
 export type Target=Readonly<{threadId:string;throughEntryId:string|null}>;
 export type ContextEntry={type:'context';provider:ProviderRef;payload:{key:string;title:string;detail?:string;message:User}};
@@ -11,15 +10,14 @@ export type RangeInfo={coveredThroughEntryId:string|null;firstKeptEntryId:string
 export type Compaction=RangeInfo & {summary:string;estimatedInput:number;usage:Usage};
 export type Summary=Compaction & {entryId:string};
 export type HistoryEntry=EntryPosition & {runId:string} & (
-  ContextEntry | {type:'message';role:'user'|'assistant'|'toolResult';payload:{message:User|Assistant|ToolMessage;references?:readonly Reference[]};
-    status:'streaming'|'complete'|'partial'|null;ext_data:JsonObject}
+  ContextEntry | {type:'message';role:'user'|'assistant'|'toolResult';payload:{message:User|Assistant|ToolMessage};
+    status:'streaming'|'complete'|'partial'|null;ext_data:JsonObject & {tool?:{status:ToolStatus};provider?:ToolProvider}}
 );
 export type FullEntry=HistoryEntry | EntryPosition & {runId:string;type:'compaction';role:null;payload:Compaction};
 export type PageOptions={view:'effective'|'full';type?:'context'|'message'|'compaction';role?:string;provider?:ProviderRef;cursor?:string;limit?:number};
 export type Visible={runId:string;entryId:string;role:'assistant'|'user';content:string;timestamp:number};
 export interface HistoryReader {
   seen(provider:ProviderRef,key:string):boolean;
-  successfulReferences(provider:ProviderRef,refIds:readonly string[]):ReadonlySet<string>;
   recent(turns:number):readonly Visible[];
   run(id:string):{status:string;stopReason:string|null;messages:readonly Visible[]};
   page(options:PageOptions):{items:readonly FullEntry[];cursor?:string;summary?:Summary};
@@ -34,7 +32,7 @@ export type Receipt={runId:string;contextIds:string[];userEntryId:string;tipEntr
 export type AssistantSnapshot={messageId:string;message:Assistant;status:'streaming'|'complete'|'partial';calls:readonly {id:string;modelName:string;toolRef:ToolRef}[]};
 export type ToolStatus='success'|'failed'|'interrupted';
 export type ToolRecord={assistantEntryId:string;order:number;toolRef:ToolRef;status:ToolStatus;message:ToolMessage;
-  display?:{label:string;summary:string};references?:readonly Reference[]};
+  data?:JsonObject;display?:{label:string}};
 export type Checkpoint={compactionId:string|null;throughEntryId:string;diagnostics:JsonObject};
 export type Outcome={usage:Usage;diagnostics:Diagnostic[]} & ({status:'completed';stopReason:null}|{status:'stopped';stopReason:string});
 export type Committed={entryId:string} & ({role:'user';status:'complete'}|{role:'assistant';status:'complete'|'partial'}|{role:'toolResult';status:ToolStatus});

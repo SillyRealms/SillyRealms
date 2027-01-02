@@ -12,7 +12,7 @@ it('routes two equal tool names in definition order, with independent variables 
     },`({
       variables({providerId}){ if(providerId!=='test/a')throw Error('unused');return {name:providerId} },
       dynamicContext({providerId}){return [{key:'shared',title:'Context',retention:'history',content:providerId,dedup:true}]},
-      tools:{search(args,{providerId}){return {text:'result '+providerId,references:[{refId:'shared'}]}}}
+      tools:{search(args,{providerId}){return {text:'result '+providerId,data:{id:'shared'}}}}
     })`));
   }
   await installAndEnable(plugins,await completedPack('test/h',"await ctx.events.emit({event:'done',data:{}})"));

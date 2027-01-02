@@ -53,7 +53,7 @@ test('service in a clean directory, startup, host authentication, frame, package
   assert.equal(install.status,201);
   const catalog=await (await fetch(api+'plugins',{headers})).json();
   const plugin=catalog.data.items.find(p=>p.id==='studio/shop');
-  assert.equal(plugin.enabled,false);
+  assert.equal(plugin.enabled,true);
   assert.deepEqual(plugin.skills.map(s=>s.name),['menu-pricing','receipt']);
   send({type:'stop'});
   assert.equal((await result)[0],0);

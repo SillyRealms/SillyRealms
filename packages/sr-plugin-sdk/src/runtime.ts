@@ -46,7 +46,7 @@ export type ToolCtx=ScriptContext & (
   | (Partial<BoundSession> & Readonly<{mode:'execute';state?:StateReader;pluginData:ReadData}>)
   | (Partial<Omit<BoundSession,'history'>> & Readonly<{mode:'complete';state?:StateReader;pluginData:ReadData}>)
 );
-export type ToolResult=Readonly<{text:string;data?:JsonObject;summary?:string;references?:readonly {refId:string}[]}>;
+export type ToolResult=Readonly<{text:string;data?:JsonObject}>;
 type Result<T>=T|Promise<T>;
 export type PluginTool=(args:JsonObject,scope:ToolScope,ctx:ToolCtx)=>Result<ToolResult>;
 export type PluginEntry={

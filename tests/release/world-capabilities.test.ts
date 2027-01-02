@@ -34,7 +34,9 @@ it('runs the inn through real EJS, keyword matching, raw material reads and repl
   expect(rows.map(e=>e.type==='context'?e.provider:e.role)).toEqual(['assistant',provider,'user','assistant','toolResult','assistant','toolResult','assistant']);
   expect(rows[1]).toMatchObject({type:'context',provider,payload:{message:{role:'user'},key:'lorebook:martial-world'}});
   expect(rows[4]?.payload).not.toHaveProperty('references');
-  expect(rows[6]).toMatchObject({payload:{references:[{...provider,refId:'lorebook:manual'}]}});
+  expect(Object.keys(rows[6]!.payload)).toEqual(['message']);
+  expect([...thread.history(target).effective().pages].flat()[6]).toHaveProperty('ext_data.provider',
+    {...provider,toolName:'read_materials',data:{items:[{id:'manual',type:'lorebook',title:'manual'}]}});
   await rt.run({agentId:'narrative',input:'再谈武学'},accepted);
   expect(history().filter(r=>r.type==='context')).toHaveLength(1);
   const count=history().length;

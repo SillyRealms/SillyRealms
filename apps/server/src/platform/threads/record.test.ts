@@ -46,13 +46,13 @@ it('freezes upper bound, latest assistant snapshot and last run status',async()=
   expect(()=>window.reader.recent(1)).toThrow();
 });
 
-it('pairs results by assistant and order, persists references, rolls summary over retained input',async()=>{
+it('pairs results by assistant and order, persists provider data, rolls summary over retained input',async()=>{
   const {threads:s}=await database();
   const l=start(s);
   const result=batch(l,'first');
   const duplicate=l.record.toolResult(result);
   expect(duplicate.inserted).toBe(false);
-  expect(()=>l.record.toolResult({...result,references:[]})).toThrow('RESULT_CONFLICT');
+  expect(()=>l.record.toolResult({...result,data:{name:'changed'}})).toThrow('RESULT_CONFLICT');
   batch(l,'second');
   const old=s.history(t);
   const cut={summary:'S',usage:zero(),estimatedInput:400,coveredThroughEntryId:duplicate.entryId,
@@ -69,7 +69,9 @@ it('pairs results by assistant and order, persists references, rolls summary ove
   const effective=history.reader.page({view:'effective'});
   expect(effective.summary?.summary).toBe('S');
   expect(effective.items.map(i=>i.seq)).toEqual([1,2,5,6,8]);
-  expect(effective.items[3]?.payload).toMatchObject({references:[{refId:'second'},{refId:'second'}]});
+  expect(Object.keys(effective.items[3]!.payload)).toEqual(['message']);
+  expect(effective.items[3]).not.toHaveProperty('ext_data.provider');
+  expect([...history.effective().pages].flat()[3]).toHaveProperty('ext_data.provider.data',{name:'second'});
   expect(history.reader.page({view:'full'}).items).toHaveLength(8);
   const next=start(s,'next');
   next.record.compaction({summary:'S2',usage:zero(),estimatedInput:20,firstKeptEntryId:'second',coveredThroughEntryId:duplicate.entryId});

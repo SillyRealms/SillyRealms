@@ -1,5 +1,6 @@
 import {dispatchAssets,type AssetCaller} from './assets.js';
 import {methods,type Method} from '@sillyrealms/contracts/frame';
+import type {ThinkingLevel} from '@sillyrealms/contracts/session';
 import {segment,query,type Client} from '../transport/http.js';
 import type {Receive} from '../transport/sse.js';
 import {infer} from './agent.js';
@@ -59,7 +60,10 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
     }
     case 'contexts.list':case 'contexts.detail':{
       if(providerType!=='platform'||caller.scope!=='platform')throw Error('INVALID_CALLER');
-      if(method==='contexts.list')return get(T(methods[method].parse(value).threadId)+'/contexts');
+      if(method==='contexts.list'){
+        const {threadId,tool}=methods[method].parse(value);
+        return get(T(threadId)+'/contexts'+(tool?query(tool):''));
+      }
       const {threadId,entryId}=methods[method].parse(value);
       return get(T(threadId)+'/contexts/'+segment(entryId));
     }
@@ -86,9 +90,9 @@ export function dispatch(client:Client,sid:string|null,caller:Caller,method:Meth
     }
     case 'state.latestRunSnapshot':case 'state.previousRunSnapshot':
     case 'state.query':case 'state.update':return post(S+'/world/state/'+method.slice(6),input);
-    case 'models.list':return client.call<{items:{id:string;name:string;providerId:string;modelId:string;taskTags:string[]}[];hasMore:boolean;nextCursor:string|null}>(
+    case 'models.list':return client.call<{items:{id:string;name:string;providerId:string;modelId:string;taskTags:string[];thinkingLevels:ThinkingLevel[]}[];hasMore:boolean;nextCursor:string|null}>(
       '/api-model-configs'+query(input),'GET',undefined,opts).then(({items,hasMore,nextCursor})=>({hasMore,nextCursor,
-        items:items.map(({id,name,providerId,modelId,taskTags})=>({id,name,providerId,modelId,taskTags}))}));
+        items:items.map(({id,name,providerId,modelId,taskTags,thinkingLevels})=>({id,name,providerId,modelId,taskTags,thinkingLevels}))}));
     case 'models.describe':return get('/api-model-configs/'+segment(methods[method].parse(value).modelConfigId)+'/parameters?operation=tts');
     case 'media.image':case 'media.tts':return post('/capabilities/'+method.slice(6),input);
     default:throw Error('UNKNOWN_METHOD');

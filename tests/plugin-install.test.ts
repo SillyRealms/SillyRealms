@@ -56,10 +56,8 @@ it('rejects direct upload and unsafe destinations, claims a pinned Release once,
   expect(downloads[0]).toBeGreaterThan(0);
   const path='/plugins/'+state.id;
   const get=async()=>(await call('/plugins')).items.find((v:{id:string})=>v.id===state.id);
-  expect(await get()).toMatchObject({version:'1.0.0'});
+  expect(await get()).toMatchObject({version:'1.0.0',enabled:true,instanceId:expect.any(String)});
   expect((await get()).github).toEqual(pinned);
-  expect((await get()).enabled).toBe(false);
-  await call(path+'/enabled','PATCH',{enabled:true});
   const key={scope:'settings',scopeId:'',key:'theme'};
   await call(path+'/data/set','POST',{...key,value:'night'});
   await call(path+'/enabled','PATCH',{enabled:false});
@@ -108,7 +106,7 @@ it('expires, cancels and invalidates stale previews without changing the publish
   await expect(confirm(cancelled.installId)).rejects.toThrow('PLUGIN_CONFIRMATION_EXPIRED');
   const a=await preview(),b=await preview();
   await expect(preview()).rejects.toThrow('PLUGIN_INSTALL_BUSY');
-  await confirm(a.installId);
+  expect((await confirm(a.installId)).item).toMatchObject({source:'local',enabled:true,instanceId:expect.any(String)});
   await expect(confirm(b.installId)).rejects.toThrow('PLUGIN_INSTALL_CONFLICT');
   const c=await preview();
   expect(c).toMatchObject({operation:'reinstall',agentChanges:[{revision:1}]});
@@ -138,6 +136,7 @@ it('records an online install, then checks disabled plugins only after 24h and r
   const {installId}=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId});
   const installed=(await target()).github;
+  await call(path+'/enabled','PATCH',{enabled:false});
   await app.close();
   requests.length=downloads.length=0;
   state.version='1.10.0';state.releaseId++;state.notes='Unverified notes';
@@ -456,8 +455,8 @@ it('coalesces manual checks with startup and preserves previews until the instal
   state.delay=undefined;
   const manual=Promise.all([next.call(check,'POST',{}),next.call(check,'POST',{})]);
   const prepare=async()=>{
-    await next.call(path+'/enabled','PATCH',{enabled:true});
     const instance=(await row()).instanceId;
+    expect(instance).toEqual(expect.any(String));
     const pending=await next.call(path+'/inspect','POST',{});
     expect(pending.operation).toBe('reinstall');
     expect(requests).toHaveLength(4);
@@ -510,7 +509,8 @@ it('uses the canonical API name and treats independent releases under the platfo
   state.fullName=state.repo;
   const next=await app.call(path+'/inspect','POST',{});
   expect(next.operation).toBe('reinstall');
-  await app.call('/plugins/inspect/'+next.installId,'DELETE');
+  const result=await app.call('/plugins/install','POST',{installId:next.installId});
+  expect(result.item).toMatchObject({enabled:false,instanceId:null});
   state.repositoryId++;
   await expect(app.call(path+'/inspect','POST',{})).rejects.toThrow('PLUGIN_ORIGIN_CONFLICT');
   const replacement=await app.call('/plugins/inspect','POST',{url});
@@ -538,7 +538,7 @@ it.each([
   if('fullName' in change)expect((await row()).newRelease).toBeUndefined();
   else expect((await row()).newRelease.version).toBe(state.version);
   await expect(call(path+'/inspect','POST',{})).rejects.toThrow(code);
-  expect(await row()).toMatchObject({source:'github',enabled:false,version:'1.0.0',error:null,github:{repository:id}});
+  expect(await row()).toMatchObject({source:'github',enabled:true,version:'1.0.0',error:null,github:{repository:id}});
   expect((await row()).newRelease).toBeUndefined();
   expect(downloads).toHaveLength('id' in change?1:0);
 });

@@ -4,6 +4,8 @@
 
 组件和插件页面采用[前端 SDK 0.6.0](authoring.md#前端-sdk-060) 和 Frame 16。主页与设置页通过 [RunAPI 指定存档](runtime/plugins.md)读取本插件的轮次数据。服务端使用 `@sillyrealms/plugin-sdk` 0.4.0，插件清单协议为 0.4，见[页面与固定](runtime/plugins.md#页面与固定)。
 
+写插件界面前先核对[设计规范](web-ui.md#界面设计规范)。插件主页、设置页和会话组件均可从 `@sillyrealms/sdk` 使用与世界卡相同的[基础界面组件](authoring.md#基础界面组件)。表单、标签面板和业务状态在插件内组合。下拉选择统一使用 `SR.Select`。
+
 ## 准备开发环境
 
 在平台仓库根目录使用 [package.json](../package.json) 指定的 Node.js 和 pnpm 版本。首次使用或升级平台后先构建本地 SDK 和宿主。
@@ -120,7 +122,7 @@ pnpm sr plugin build ../weather
 - 入口优先取清单指定位置的同名 `.ts`，否则取 `.js`。模块使用默认导出，可引用 `runtime/` 内的相对 JS、TS 文件和 `@sillyrealms/plugin-sdk`。构建使用平台固定编译选项，隔离工作目录内重新生成绑定，忽略上次生成的类型、作者构建钩子和项目依赖。模块打包为一份独立 JS 表达式。纯 JS 对象表达式保留原文。
 - ZIP 包含清单、编译后的入口、声明的预设和语言文件、图标、两种页面和组件依赖、技能、素材及标准许可文件。检查通过后仍应核对发行内容和第三方许可。避免把私有文件放进 `assets/` 或 `skills/` 等随包目录。输入拒绝符号链接。
 - `types` 和 `inspect` 允许查看要求更新宿主的清单。安装前检查会拒绝不满足的最低版本。宿主安装仍需先静态预检、用户确认，再在 QuickJS 中检查实际导出。CLI 通过校验不会在本机安装、启用、调用处理函数或授予任何额外权限。
-- 本地验证可直接上传构建后的 ZIP。安装后启用插件，将它加入预设即可测试 `run` 和 `execute` 的工具调用。测试 `complete` 时在请求的 `plugins` 中显式列出插件 ID。Hook 按已启用实例的声明分发。若通过 GitHub 发布，请将 `sr plugin build` 输出的 `dist/<publisher>--<name>-<version>.zip` 原样上传到 `v<version>` 正式 Release。先在草稿中上传附件，核对 GitHub 报告的大小与 SHA256 再发布。只上传源码或只创建标签无法在线安装。详见[公开仓库与版本](runtime/plugins.md#公开仓库与版本)。
+- 本地验证可直接上传构建后的 ZIP。新装插件自动启用，将它加入预设即可测试 `run` 和 `execute` 的工具调用。测试 `complete` 时在请求的 `plugins` 中显式列出插件 ID。Hook 按已启用实例的声明分发。若通过 GitHub 发布，请将 `sr plugin build` 输出的 `dist/<publisher>--<name>-<version>.zip` 原样上传到 `v<version>` 正式 Release。先在草稿中上传附件，核对 GitHub 报告的大小与 SHA256 再发布。只上传源码或只创建标签无法在线安装。详见[公开仓库与版本](runtime/plugins.md#公开仓库与版本)。
 
 ## 定位错误和升级
 

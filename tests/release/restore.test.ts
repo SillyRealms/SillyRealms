@@ -24,7 +24,8 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   expect(model.requests).toHaveLength(1);
   const {installId}=await call('/plugins/inspect','POST',await pack({...manifest,pages:{...manifest.pages,home:'components/Scene.tsx'}}));
   const {item:plugin}=await call('/plugins/install','POST',{installId});
-  expect(plugin.enabled).toBe(false);
+  expect(plugin.enabled).toBe(true);
+  await call('/plugins/'+plugin.id+'/enabled','PATCH',{enabled:false});
   await call('/plugins/'+plugin.id+'/pinned','PATCH',{installationRevision:plugin.installationRevision,pinned:true});
   await server.close();
   const root=options.dataRoot+'-restore';
@@ -62,7 +63,7 @@ it('restores a closed workspace with a real save, encrypted credential boundary 
   expect((await get('/api-model-configs/'+id)).credentialStatus).toBe('missing');
   const restored=await get('/plugins');
   expect(restored.items).toContainEqual(expect.objectContaining({id:plugin.id,enabled:false}));
-  expect(restored.items.every((item:{enabled:boolean})=>!item.enabled)).toBe(true);
+  expect(restored.items).toContainEqual(expect.objectContaining({id:'sillyrealms/state-memory',enabled:true}));
   expect(await get('/plugins/navigation')).toEqual({pinnedPlugins:[plugin.id],items:[]});
   expect(model.requests).toHaveLength(1);
 },30000);

@@ -116,17 +116,17 @@ gh release view "$tag" --repo SillyRealms/SillyRealms --json url,isDraft,isPrere
 
 从 0.1.2-beta 起支持[统一更新渠道](README.md#更新渠道)。0.1.1-beta.1 用户需手动安装一次新基线。Android 经系统确认覆盖安装。正式桌面版之间使用 macOS ZIP 或 Windows NSIS 自动安装。当前桌面包未启用系统签名自动安装，或目标为 Beta 时，下载验证后由用户点击「打开安装包」完成安装。
 
-清单 schema 2 将仓库、标签、提交、Release ID、说明摘要、兼容范围和各平台目标一并签名。每个目标包含应用身份、平台、资产 ID、名称、大小及 SHA-256，Android 还包含版本码。当前最低应用版本为 `0.1.2-beta`，数据库范围固定为 9 到 9。检查[数据库清单](../../apps/server/src/main/migrations.ts)和[签名清单生成器](../../tools/release/update-manifest.mjs)一致，并验证拒绝不匹配的版本与结构。服务负责[检查、下载与取消](../runtime/server.md#应用更新)，宿主负责最终核验与系统交接。
+清单 schema 2 将仓库、标签、提交、Release ID、说明摘要、兼容范围和各平台目标一并签名。每个目标包含应用身份、平台、资产 ID、名称、大小及 SHA-256，Android 还包含版本码。当前最低应用版本为 `0.1.2-beta`，数据库兼容范围为 V10 至 V12。检查[数据库清单](../../apps/server/src/main/migrations.ts)和[签名清单生成器](../../tools/release/update-manifest.mjs)一致，并验证拒绝不匹配的版本与结构。服务负责[检查、下载与取消](../runtime/server.md#应用更新)，宿主负责最终核验与系统交接。
 
 ## 存储与身份
 
 产品显示名称统一为 SillyRealms。Web 默认数据目录已调整，原生端的数据位置、安装身份和密钥标识保持不变。首次启动只安装[发行清单](../../distribution/manifest.json)中的内容，不导入旧版存档。
 
-数据库 application_id 保持 `0x53525633`，接受 V10 增量升级及布局匹配的 V11 数据库。版本或身份不符的库在开库前返回 `DATABASE_IDENTITY`，非空无库目录返回 `FOREIGN_DATA_ROOT`。请保留原件和对应程序。如需另行初始化，请指定独立空数据根。旧程序不能直接读取新库，回退时按[恢复说明](../recovery.md)成对恢复。
+数据库 application_id 保持 `0x53525633`，接受 V10 和 V11 增量升级及布局匹配的 V12 数据库。版本或身份不符的库在开库前返回 `DATABASE_IDENTITY`，非空无库目录返回 `FOREIGN_DATA_ROOT`。请保留原件和对应程序。如需另行初始化，请指定独立空数据根。旧程序不能直接读取新库，回退时按[恢复说明](../recovery.md)成对恢复。
 
-插件表使用 `deleted` 记录卸载状态，`source` 仅有 `github`、`local`。World 的安装和会话绑定独立维护，插件表无世界引擎条目或保留 ID。插件包只接受 `specVersion: "0.4"`。世界卡使用 `specVersion: "1.0"`，系统预设、用户预设和包内 Agent Definition 均使用 `specVersion: "1.1"`。不转换旧字段、ID 或历史业务数据。
+插件表使用 `deleted` 记录卸载状态，`source` 仅有 `github`、`local`。`pin_position` 为空表示未固定，已固定的插件按该列升序排列。唯一索引仅包含非空位置，卸载时清空该列。World 的安装和会话绑定独立维护，插件表无世界引擎条目或保留 ID。插件包只接受 `specVersion: "0.4"`。世界卡使用 `specVersion: "1.0"`，系统预设、用户预设和包内 Agent Definition 均使用 `specVersion: "1.1"`。不转换旧字段、ID 或历史业务数据。
 
-发行包携带 [GitHub 预装快照](../../distribution/README.md#插件来源)。首次预装无需联网。所有插件首次安装默认关闭，由玩家手动启用并在需要的预设中添加依赖。已卸载的插件不会在重启或升级后自动恢复。
+发行包携带 [GitHub 预装快照](../../distribution/README.md#插件来源)。首次预装无需联网。所有插件首次安装默认启用，标准叙事默认关联「状态与记忆」。升级保留已有开关及预设。已卸载的插件不会在重启或升级后自动恢复。
 
 | 环境 | 固定标识与默认位置 |
 |---|---|
@@ -144,7 +144,7 @@ Web 不会自动读取或搬迁原目录 `~/.sillyrealms-next/web`。如需重�
 
 同一次提交构建服务端、Contracts 0.4.0、[前端 SDK 0.6.0](../authoring.md#前端-sdk-060)、插件 SDK 0.4.0、Host 和 Frame，核对[桥协议 16](../../packages/contracts/src/frame.ts)。版本不一致时拒绝握手。重新加载已打开的页面，回退时恢复同一版本的程序与完整数据根。世界安装只读取当前版本目录，旧 package/source 布局不转换。
 
-发布前核对声明 `dynamicContext` 的脚本。临时和持久贡献均包含 key、title、content、retention，说明使用 detail。工具、历史引用、UI 和资源使用 `providerType` 与 `providerId` 确认身份。预设选择由 `useWorld` 和有序 `plugins` 数组决定。
+发布前核对声明 `dynamicContext` 的脚本。临时和持久贡献均包含 key、title、content、retention，说明使用 detail。工具、UI 和资源使用 `providerType` 与 `providerId` 确认身份。工具只接受 `text` 和可选的 `data`。升级前核对插件返回值和存档中的工具结果格式，平台不转换旧格式。预设选择由 `useWorld` 和有序 `plugins` 数组决定。
 
 核对 [Agent 请求与取消规则](../runtime/stage.md#agent-调用与取消)。`run` 与 `execute` 显式传入 `agentId` 和 `input`，`complete` 使用完整 `messages` 和可选的 `plugins`。确认断连时已受理的正式轮次继续结算，临时调用中止且不写线程。每次推理独立记录用量与观测。
 
@@ -152,9 +152,9 @@ Web 不会自动读取或搬迁原目录 `~/.sillyrealms-next/web`。如需重�
 
 ## 增量迁移
 
-[当前版本清单](../../apps/server/src/main/migrations.ts)基线为 V10，目标为 V11。升级前创建 .migration-backup.sqlite，事务内新增 plugin_pins，旧记录默认不固定。新库直接使用各模块完整 schema。重开同版库先检查身份、完整性和外键，再与同版新库核对对象、约束、列、索引、外键和表标志。同版本缺表返回 `DATABASE_INCOMPLETE`，其他布局差异返回 `DATABASE_SCHEMA_MISMATCH`。V10 以下或高于 V11 的工作区拒绝打开。请按[恢复说明](../recovery.md#数据库迁移失败)保留原有工作区。
+[当前版本清单](../../apps/server/src/main/migrations.ts)基线为 V10，目标为 V12。升级前创建 `.migration-backup.sqlite`，所有步骤在同一事务内执行。V10 升至 V11 时创建空的 `plugin_pins`，已有插件默认未固定。V11 升至 V12 时将固定位置写入 `plugins.pin_position`，保留停用插件的顺序，再删除旧表。新库直接使用各模块完整 schema。重开同版库先检查身份、完整性和外键，再与同版新库核对对象、约束、列、索引、外键和表标志。同版本缺表返回 `DATABASE_INCOMPLETE`，其他布局差异返回 `DATABASE_SCHEMA_MISMATCH`。V10 以下或高于 V12 的工作区拒绝打开。请按[恢复说明](../recovery.md#数据库迁移失败)保留原有工作区。
 
-通用[迁移执行器](../../apps/server/src/infra/sqlite/migrate.ts)和[执行器测试](../../apps/server/src/infra/sqlite/migrate.test.ts)继续保留，独立验证连续步骤、备份与事务回滚。[应用入口测试](../../tests/database-migrations.test.ts)使用冻结的 V7、V10 夹具及隔离测试库，验证拒绝旧版、未来版本、错误身份和同版结构漂移，核对原文件未改写。
+通用[迁移执行器](../../apps/server/src/infra/sqlite/migrate.ts)和[执行器测试](../../apps/server/src/infra/sqlite/migrate.test.ts)继续保留，独立验证连续步骤、备份与事务回滚。[应用入口测试](../../tests/database-migrations.test.ts)用冻结的 V7、V10 夹具和 V11 增量结构建立隔离测试库，核对固定顺序、备份、重开与回滚，验证拒绝旧版、未来版本、错误身份和同版结构漂移，核对原文件未改写。
 
 ## 本地原生验收
 

@@ -1,5 +1,5 @@
 import {providerKey,type ProviderRef} from '@sillyrealms/contracts/plugin';
-import type { HistoryReader,Reference,Target } from './history.js';
+import type { HistoryReader,Target } from './history.js';
 import type { Declaration,Diagnostic,ModelInfo } from './model.js';
 import { cancellable,copyJson,type JsonObject } from './values.js';
 
@@ -15,14 +15,16 @@ export type ToolScope=Scope|Readonly<{
 export type ContextContribution=Readonly<{key:string;title:string;detail?:string;content:string;retention:'temporary'|'history';dedup?:boolean}>;
 export type Body=Readonly<{key:string;prompt:string;nodeIds?:readonly string[];path?:readonly (string|number)[]}>;
 export type RenderBodies=(keys:readonly string[],signal:AbortSignal)=>Promise<readonly string[]>;
-export type ToolResult=Readonly<{text:string;data?:JsonObject;summary?:string;references?:readonly Reference[]}>;
+export type ToolResult=Readonly<{text:string;data?:JsonObject}>;
 type Maybe<T>=T|Promise<T>;
 export interface ToolCandidate extends Declaration {
-  execute(args:JsonObject,signal:AbortSignal,callId:string):Maybe<ToolResult>;
+  readonly title?:string;
+  /** Count all recent tool results, exposing only this tool's successful data. */
+  readonly recentResults?:number;
+  execute(args:JsonObject,signal:AbortSignal,callId:string,recent?:readonly JsonObject[]):Maybe<ToolResult>;
   compact?():ToolResult;
   beforeCommit?(result:ToolResult):ToolResult;
-  validateResult?(result:ToolResult,args:JsonObject):void;
-  display?(result:ToolResult):{label:string;summary:string};
+  validateResult?(result:ToolResult,args:JsonObject,recent?:readonly JsonObject[]):void;
 }
 export interface CapabilityProvider {
   readonly provider:ProviderRef;

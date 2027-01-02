@@ -90,31 +90,53 @@ it('consumes only prepared candidates and rejects duplicate dependencies or dupl
   await expect(execute({meta:temporaryMeta(),definition:def,model,providers:[p,p],input:'a'})).rejects.toThrow('INVALID_PROVIDER');
 });
 
-it('parallel completion order never changes pairing and display errors do not retry',async()=>{
-  const f=fixture(),order:string[]=[];
-  const done=await run({...f.task,definition:use,model:script(call('A_demo_p','B_demo_p'),text()).model,providers:[{...provider,
-    tools:()=>['A','B'].map(name=>({...tool(name),async execute(){
-      if(name==='A') await new Promise(resolve=>setTimeout(resolve,10));
-      order.push(name);
-      return {text:name,references:[{providerType:'plugin' as const,providerId:'demo/p',refId:name}]};
-    },display(){throw Error();}}))}]},f.observer);
+it('counts unrelated tools in the lookback and exposes only matching data from preceding batches',async()=>{
+  const f=fixture(),seen:unknown[]=[];
+  const {model,requests}=script(call('A_demo_p','A_demo_p'),call('B_demo_p'),call('A_demo_p'),
+    call('B_demo_p','B_demo_p'),call('A_demo_p'),text());
+  const done=await run({...f.task,model,definition:{...use,context:{...use.context,maxContextTokens:3800}},
+    providers:[{...provider,tools:()=>[
+      {...tool('A'),recentResults:2,execute(_args,_signal,id,recent){
+        seen.push(recent);
+        return {text:'ok',data:{secret:id}};
+      }},
+      {...tool('B'),execute:()=>({text:'ok',data:{secret:'unrelated'}})},
+    ]}]},f.observer);
   expect(done.status).toBe('completed');
-  expect(order).toEqual(['B','A']);
-  expect(f.results.map(r=>[r.order,r.message.toolCallId,r.references?.[0]?.refId])).toEqual([[0,'call0','A'],[1,'call1','B']]);
+  expect(seen).toEqual([[],[],[{secret:'call1'}],[]]);
+  expect(JSON.stringify(requests.map(q=>q.messages))).not.toContain('secret');
 });
 
-it.each(['invalid','unbound','duplicate','result','throw'] as const)('stops after %s without success references',async mode=>{
+it('pairs tool titles and data in call order despite parallel completion',async()=>{
+  const f=fixture(),order:string[]=[];
+  const done=await run({...f.task,definition:use,model:script(call('A_demo_p','B_demo_p'),text()).model,providers:[{...provider,
+    tools:()=>['A','B'].map(name=>({...tool(name),title:'Tool '+name,async execute(){
+      if(name==='A') await new Promise(resolve=>setTimeout(resolve,10));
+      order.push(name);
+      return {text:name,data:{name}};
+    }}))}]},f.observer);
+  expect(done.status).toBe('completed');
+  expect(order).toEqual(['B','A']);
+  expect(f.results.map(r=>r.display)).toEqual([{label:'Tool A'},{label:'Tool B'}]);
+  expect(f.results.map(r=>[r.order,r.message.toolCallId,r.data?.name])).toEqual([[0,'call0','A'],[1,'call1','B']]);
+});
+
+it.each(['invalid','unbound','duplicate','result','extra field','throw'] as const)('stops after %s without successful data',async mode=>{
   const f=fixture();
-  const fn=vi.fn(()=>{if(mode==='throw') throw Error();return {text:'ok',references:[{providerType:'plugin' as const,providerId:'demo/p',refId:''}]};});
+  const fn=vi.fn(()=>{
+    if(mode==='throw')throw Error();
+    if(mode==='extra field')return {text:'ok',summary:'unexpected'};
+    return {text:'ok',references:[]};
+  });
   const answer=mode==='unbound'?call('X'):mode==='duplicate'?call('A_demo_p','A_demo_p'):call('A_demo_p');
   if(mode==='duplicate') Object.assign(answer.content[1]!,{id:'call0'});
   const {model,requests}=script(answer);
   const done=await run({...f.task,model,definition:use,providers:[{...provider,tools:()=>[{...tool('A'),execute:fn,
     parameters:{type:'object',required:mode==='invalid'?['x']:[],properties:{x:{type:'string'}}}}]}]},f.observer);
   expect(done.status).toBe('stopped');
-  expect(fn).toHaveBeenCalledTimes(['throw','result'].includes(mode)?1:0);
+  expect(fn).toHaveBeenCalledTimes(['throw','result','extra field'].includes(mode)?1:0);
   expect(requests).toHaveLength(1);
-  expect(f.results.every(r=>!r.references && r.message.isError)).toBe(true);
+  expect(f.results.every(r=>!r.data && r.message.isError)).toBe(true);
 });
 
 it.each(['before','after'])('cancels %s receipt',async when=>{

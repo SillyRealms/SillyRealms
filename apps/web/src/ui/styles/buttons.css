@@ -26,12 +26,12 @@
   --button-bg:transparent;--button-hover:transparent;--button-pressed:transparent;--button-fg:var(--text-secondary);
   position:relative;flex:none;padding-inline:var(--space-1);border:0;border-radius:0;
 }
-.sr-button[data-variant="tab"][aria-current="page"]{--button-fg:var(--text);font-weight:var(--weight-strong)}
+.sr-button[data-variant="tab"]:is([aria-current="page"],[aria-selected="true"]){--button-fg:var(--text);font-weight:var(--weight-strong)}
 .sr-tab-indicator{
   visibility:hidden;pointer-events:none;position:absolute;inset-inline:var(--space-1);bottom:0;
   border-bottom:2px solid currentColor;transform-origin:left center;
 }
-.sr-button[aria-current="page"]>.sr-tab-indicator{visibility:inherit}
+.sr-button:is([aria-current="page"],[aria-selected="true"])>.sr-tab-indicator{visibility:inherit}
 @media(prefers-reduced-motion:reduce){
   .sr-tab-indicator{transition-property:none}
 }

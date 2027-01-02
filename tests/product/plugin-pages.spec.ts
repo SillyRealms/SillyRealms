@@ -16,6 +16,45 @@ const input=`import {useSRLocale,useSRPlugin} from '@sillyrealms/sdk';
 const files={[home]:input,[settings]:'export default ()=> <button>settings body</button>;',
   'assets/icon.svg':'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>',
   'locales/en.json':'{"name":"My pages"}'};
+it('uses the shared controlled picker in a settings frame with pointer and keyboard navigation',async()=>{
+  const {page,frame,webOrigin,call,errors}=await browser([]);
+  const picker=`import {SR} from '@sillyrealms/sdk';
+    import {useState} from 'react';
+    export default function Settings(){
+      const [value,set]=useState('');
+      return <div style={{overflow:'hidden',padding:'12px'}}>
+        <SR.Select aria-label="Choice" value={value} onValueChange={set}>
+          <option value="">Default</option>
+          <option value="old" disabled>Unavailable</option>
+          <option value="other">Other</option>
+        </SR.Select>
+        <output>{value||'default'}</output>
+        <button>Outside</button>
+      </div>;
+    }`;
+  await installZip(call,await pack(manifest,'',{...files,[settings]:picker}));
+  await page.goto(webOrigin+'/#'+path+'/settings');
+  const trigger=frame.getByRole('combobox',{name:'Choice'}),menu=frame.getByRole('listbox');
+  await trigger.click();
+  await menu.waitFor();
+  expect(await frame.locator('select').count()).toBe(0);
+  expect(await menu.getByRole('option',{selected:true}).innerText()).toBe('Default');
+  await menu.getByText('Other').click();
+  expect(await frame.locator('output').innerText()).toBe('other');
+  await trigger.press('Enter');
+  await trigger.press('ArrowUp');
+  await trigger.press('Enter');
+  expect(await frame.locator('output').innerText()).toBe('default');
+  await page.setViewportSize({width:390,height:760});
+  await trigger.press('Enter');
+  await menu.waitFor();
+  expect(await menu.evaluate(el=>el.getBoundingClientRect().right<=el.ownerDocument.documentElement.clientWidth)).toBe(true);
+  await trigger.press('Escape');
+  await menu.waitFor({state:'hidden'});
+  expect(await trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(errors).toEqual([]);
+},20000);
+
 it('keeps the same home frame across pin, theme, locale and unrelated changes, retiring it on replacement, disable and uninstall',async()=>{
   const {page,frame,call,webOrigin,stageOrigin,errors,requests}=await browser([]);
   await installZip(call,await pack(manifest,'',files));

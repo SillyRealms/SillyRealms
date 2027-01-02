@@ -19,7 +19,8 @@ it('selects a dice tool without base features and reads effective memories only 
   await open().run({agentId:'story',input:'again'},observer);
   const rows=thread.history(target).reader.page({view:'full'}).items;
   expect(rows.filter(r=>r.type==='context')).toHaveLength(1);
-  expect(rows.filter(r=>r.type==='message'&&r.role==='toolResult').at(-1)?.payload).toMatchObject({references:[{providerType:'plugin',providerId:notes,refId:'meal'}]});
+  const results=[...thread.history(target).effective().pages].flat().filter(r=>r.type==='message'&&r.role==='toolResult');
+  expect(results.at(-1)).toHaveProperty('ext_data.provider',{providerType:'plugin',providerId:notes,toolName:'search',data:{id:'meal'}});
   expect(requests.at(-1)?.tools.map(t=>t.name).sort()).toEqual(['roll_test_dice','search_test_memory']);
   expect(requests).toHaveLength(4);
 },20000);

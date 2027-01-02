@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {id,formal,temporary,direct} from './agent-ui.js';
 import {runtimeConfig,storyExpansion,sessionDetail,sessionInfo,type WorldPresentation,type StageView} from './session.js';
 import {directory,providerRef,type ComponentSource} from './stage.js';
-import type {ProviderRef} from './plugin.js';
+import {toolSelector,type ProviderRef} from './plugin.js';
 import {eventEnvelope,toolDetailQuery,type RunPage} from './session-events.js';
 
 const rows=z.array(providerRef.safeExtend({id,enabled:z.boolean()}));
@@ -69,7 +69,7 @@ export const methods={
   'agent.run':formal,'agent.execute':temporary,'agent.complete':direct,
   'threads.create':z.strictObject({id}),'threads.get':z.strictObject({id}),'threads.delete':z.strictObject({id}),
   'threads.list':z.strictObject(page),'runs.query':thread.extend(page),'runs.get':run,'runs.deleteTail':run,'threads.usage':thread,'runs.stop':run,
-  'contexts.list':z.strictObject({threadId:id}),'contexts.detail':z.strictObject({threadId:id,entryId:id}),
+  'contexts.list':z.strictObject({threadId:id,tool:toolSelector.optional()}),'contexts.detail':z.strictObject({threadId:id,entryId:id}),
   'runs.toolDetail':toolDetailQuery.extend({threadId:id,runId:id}),
   'runData.get':field.extend({sessionId:id.optional()}),
   'runData.query':thread.extend({...page,key:id,sessionId:id.optional()}),'runData.set':mutable.extend({value:z.json()}),'runData.delete':mutable,

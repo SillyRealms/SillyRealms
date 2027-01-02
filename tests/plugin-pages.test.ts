@@ -12,10 +12,12 @@ it('isolates the two dependency graphs, nav projection, binding and pin events',
   const {installId}=await call('/plugins/inspect','POST',await pack({...example,locales:{en:'locales/en.json'}},'',files));
   const {item}=await call('/plugins/install','POST',{installId});
   const navigation=()=>call('/plugins/navigation');
-  expect(await navigation()).toEqual({pinnedPlugins:[item.id],items:[]});
-  const active=await call(path+'/enabled','PATCH',{enabled:true});
+  expect(item.enabled).toBe(true);
   expect((await navigation()).items).toEqual([{id:item.id,name:'Example',installationRevision:item.installationRevision,
     page:'home',translations:{en:{name:'English'}}}]);
+  await call(path+'/enabled','PATCH',{enabled:false});
+  expect(await navigation()).toEqual({pinnedPlugins:[item.id],items:[]});
+  const active=await call(path+'/enabled','PATCH',{enabled:true});
   const a=await call(path+'/pages/home'),b=await call(path+'/pages/settings');
   expect(a.items).toHaveLength(2);
   expect(b.items).toHaveLength(1);

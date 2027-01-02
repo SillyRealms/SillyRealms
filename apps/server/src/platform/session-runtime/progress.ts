@@ -45,12 +45,12 @@ export function progress(observer:RequestObserver,connection:AbortSignal,provide
       if(status!=='complete')return;
       assistantSeq=seq??assistantSeq+1;
       calls.forEach((call,order)=>send('agent.tool',{tool:{assistantEntryId:messageId,
-        toolCallId:call.id,assistantSeq,order,afterMessageId:messageId,label:title(call.toolRef),summary:'',status:'running'}}));
+        toolCallId:call.id,assistantSeq,order,afterMessageId:messageId,label:title(call.toolRef),status:'running'}}));
     },
     tool(r){
       send('agent.tool',{tool:{assistantEntryId:r.assistantEntryId,toolCallId:r.message.toolCallId,assistantSeq,
         order:r.order,afterMessageId:r.assistantEntryId,label:r.display?.label??title(r.toolRef),
-        summary:r.display?.summary??'',status:r.status,...r.resultEntryId&&{resultEntryId:r.resultEntryId}}});
+        status:r.status,...r.resultEntryId&&{resultEntryId:r.resultEntryId}}});
     },
   };
 }

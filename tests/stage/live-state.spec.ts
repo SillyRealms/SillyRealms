@@ -1,5 +1,6 @@
 import {installZip} from '../fixtures/plugins/index.js';
 import {it,expect} from 'vitest';
+import type {Route} from 'playwright';
 import {buffer} from 'node:stream/consumers';
 import {ZipFile} from '@sillyrealms/server/testing';
 import {browser} from '../fixtures/browser.js';
@@ -21,7 +22,7 @@ export default function Edit(){
  if(c.ui.slots.length!==0||useSRWorld().id!=='demo'||['provider','observationEnabled','storyAfterExpanded','storyRunAsideExpanded','worldId','openingId','userCharacterId','characters','apiKey'].some(k=>k in c))throw Error('unexpected binding')
  return <button onClick={apply}>{label}</button>
 }`;
-it('lets both same-named components commit state while a model stream is held, with no inference dependencies',async()=>{
+it('lets both same-named components finish state updates while hidden during generation, with no inference dependencies',async()=>{
   const {frame,page,enter,model,requests,call,errors}=await browser(['hold']);
   const zip=new ZipFile(),body=buffer(zip.outputStream);
   const world=card();
@@ -44,17 +45,26 @@ it('lets both same-named components commit state while a model stream is held, w
     expect(view).not.toHaveProperty(key);
     expect(view.runtimeConfig).not.toHaveProperty(key);
   }
+  // Start both updates while the tabs are visible, then let them finish during the turn.
+  const pending:Route[]=[];
+  await page.route('**'+session+'/world/state/update',route=>{pending.push(route);});
+  const edits=[['world',6],['widget',7]] as const;
+  const tab=(label:string)=>frame.getByRole('tab',{name:'Edit · '+(label==='world'?world.data.name:'widget'),exact:true});
+  for(const [index,[label]] of edits.entries()){
+    await tab(label).click();
+    await frame.getByRole('button',{name:label,exact:true}).click();
+    await expect.poll(()=>pending.length).toBe(index+1);
+  }
   const draft=frame.getByLabel('输入消息');
   await draft.fill('hello');await draft.press('Control+Enter');
   const saved=async()=>(await call('/world-sessions')).items[0].sessions[0].updatedAt;
   try{
     await expect.poll(()=>model.requests.length).toBe(1);
     const before=await saved();
-    for(const [label,hp] of [['world',6],['widget',7]] as const){
-      const source=label==='world'?world.data.name:'widget';
-      await frame.getByRole('tab',{name:'Edit · '+source,exact:true}).click();
-      await frame.getByRole('button',{name:label,exact:true}).click();
-      await frame.getByText(label+' '+hp,{exact:true}).waitFor();
+    await frame.getByRole('tablist',{name:'叙事附属区'}).waitFor({state:'hidden'});
+    for(const [index,[label,hp]] of edits.entries()){
+      await pending[index]!.continue();
+      await frame.getByText(label+' '+hp,{exact:true}).waitFor({state:'attached'});
       expect(await saved()).toEqual(before);
       expect((await call(session+'/threads/main/runs')).items[0].status).toBe('running');
     }
@@ -64,6 +74,10 @@ it('lets both same-named components commit state while a model stream is held, w
     expect(requests.filter(r=>r.path.startsWith('/world-sessions'))).toHaveLength(0);
   }finally{model.release();}
   await expect.poll(async()=>(await call(session+'/threads/main/runs')).activeRunId).toBeNull();
+  for(const [label,hp] of edits){
+    await tab(label).click();
+    await frame.getByRole('button',{name:label+' '+hp,exact:true}).waitFor();
+  }
   expect(model.requests).toHaveLength(1);
   expect(errors).toEqual([]);
 },30000);

@@ -33,12 +33,14 @@ export const script=`({
           return {text:'readonly-'+(await ctx.pluginData.list(target)).items.length};
         }
         const prior=await ctx.pluginData.get(addr);
-        const item=await ctx.pluginData.set({...addr,value:scope.input});
+        const item=await ctx.pluginData.set({...addr,value:scope.input,
+          ...prior&&{ifMatch:{id:prior.id,version:prior.version}}});
         const rows=await ctx.pluginData.list(target);
         if(rows.items[0].version!==item.version)throw Error();
         if(scope.input==='fail')throw Error('after commit');
         if(scope.input==='delete')await ctx.pluginData.delete(addr);
-        return {text:'saved-'+(prior?.version??0),summary:'已保存',references:[{...scope.input==='fake'&&{providerId:'world'},refId:'item'}]};
+        if(scope.input==='fake')return {text:'obsolete',references:[{refId:'item'}]};
+        return {text:'saved-'+(prior?.version??0),data:{id:'item'}};
       },
       other(){throw Error('not selected')}
     },

@@ -25,6 +25,7 @@
     "enabled",
     "id",
     "metadata",
+    "pin_position",
     "source",
     "version"
   ],
@@ -113,10 +114,6 @@
     "timestamp",
     "type",
     "updated_at"
-  ],
-  "plugin_pins": [
-    "plugin_id",
-    "position"
   ],
   "plugin_data": [
     "created_at",

@@ -74,7 +74,8 @@ export function selectExecution(s:Services,lease:Acquired,target:Target|undefine
   for(const [index,id] of plugins.entries()){
     const status=s.pluginStatus?.(id)??(lease.lookup(id)?'active':'missing');
     dependencies.set(id,status);
-    if(status==='missing'||status==='failed'||!definition&&status!=='active'){
+    // Presets retain unavailable references. Only complete() requires every explicit plugin.
+    if(!definition&&status!=='active'){
       initial?.put('dependency',{index,id,status});
       const error=status==='missing'?'PLUGIN_MISSING':status==='disabled'?'PLUGIN_DISABLED':'PLUGIN_UNAVAILABLE';
       throw Object.assign(Error(error),{index,pluginId:id,packageField:'plugins['+index+']/'+id});
@@ -107,6 +108,7 @@ export async function bind(plan:ReturnType<typeof selectExecution>,target:Target
   for(const [root,id,field] of paths){
     if(root!=='variables'||typeof id!=='string')continue;
     if(!plan.dependencies.has(id))throw Object.assign(Error('PLUGIN_DEPENDENCY_REQUIRED'),{pluginId:id,packageField:'variables['+id+']'});
+    if(plan.dependencies.get(id)!=='active')continue;
     const source=lease.bound.get(id)?.source;
     if(source&&(!source.variableNames?.length||typeof field==='string'&&!source.variableNames.includes(field)))
       throw Object.assign(Error('INVALID_VARIABLE'),{pluginId:id,field,packageField:'variables['+id+'].'+field});

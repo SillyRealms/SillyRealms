@@ -6,7 +6,7 @@ test('strict event dictionary, target and media namespace',()=>{
   const thread={sessionId,threadId};
   const run={...thread,runId,timestamp,model:null,provider:null};
   const message={id:'m',role:'user',timestamp,status:'complete',content:'我'};
-  const tool={afterMessageId:'m',assistantEntryId:'m',toolCallId:'c',assistantSeq:3,order:0,label:'read',summary:''};
+  const tool={afterMessageId:'m',assistantEntryId:'m',toolCallId:'c',assistantSeq:3,order:0,label:'read'};
   const media={sessionId,invocationId:'i',componentId:'v',seq:1,timestamp};
   const saved={...run,tipEntryId:'m',savedMessageIds:['m']};
   const execution={...thread,executionId:'exec',timestamp,caller:{type:'platform'},mode:'run',agentId:'story'};
@@ -55,6 +55,7 @@ test('strict event dictionary, target and media namespace',()=>{
   }
   expect(()=>readSessionEvent({provider:null,event:'world.tts.created',data:media},sessionId)).toThrow();
   const read=(event:string,data:unknown)=>readSessionEvent({provider:null,event,data},sessionId);
+  expect(()=>read('run.tool',{...run,tool:{...tool,status:'success',resultEntryId:'k',summary:'unexpected'}})).toThrow();
   expect(()=>read('run.compacted',{...run,entryId:null})).toThrow();
   expect(read('run.settled',{...saved,status:'stopped',stopReason:'cancelled'})).toMatchObject({data:{status:'stopped'}});
   for(const bad of [{status:'completed',stopReason:'length'},{status:'stopped',stopReason:null},{status:'stopped',stopReason:''}])

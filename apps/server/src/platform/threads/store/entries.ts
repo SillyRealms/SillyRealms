@@ -9,15 +9,16 @@ export function entries(sql:SQL,t:ThreadRef) {
   const present=(entryId:string,seq:number)=>!!sql.get('SELECT 1 FROM entries WHERE '+target+' AND id=? AND seq=?',...args,entryId,seq);
   const byId=(entryId:string)=>sql.one<Row>('SELECT * FROM entries WHERE '+target+' AND id=?',...args,entryId);
   function toolPair(runId:string,assistantId:string,resultId:string){
-    return sql.one<{blocks:string;content:string;orderIndex:number;name:string;callId:string}>(
+    return sql.one<{blocks:string;content:string;orderIndex:number;name:string;callId:string;provider:string}>(
       `SELECT a.payload->'$.message.content' AS blocks, r.payload->'$.message.content' AS content,
         r.payload->>'$.message.toolName' AS name, r.payload->>'$.message.toolCallId' AS callId,
-        json_extract(r.ext_data,'$.tool.order') AS orderIndex
+        json_extract(r.ext_data,'$.tool.order') AS orderIndex,
+        r.ext_data->'$.provider' AS provider
        FROM entries a JOIN entries r
          ON r.session_id=a.session_id AND r.thread_id=a.thread_id AND r.run_id=a.run_id
        WHERE a.session_id=? AND a.thread_id=? AND a.run_id=? AND a.id=? AND r.id=?
          AND a.type='message' AND a.role='assistant' AND a.status='complete'
-         AND r.type='message' AND r.role='toolResult'
+         AND r.type='message' AND r.role='toolResult' AND json_type(r.ext_data,'$.provider')='object'
          AND json_extract(r.ext_data,'$.tool.assistantEntryId')=a.id`,
       ...args,runId,assistantId,resultId);
   }

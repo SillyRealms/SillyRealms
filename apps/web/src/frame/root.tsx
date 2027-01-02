@@ -4,7 +4,7 @@ import {TurnDialog} from './copy-dialog.js';
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import type {RunView} from '@sillyrealms/contracts/session-events';
 import '../ui/styles/tokens.css';
-import '../ui/styles/buttons.css';
+import '../ui/styles/components.css';
 import '../ui/markdown/default.css';
 import {applyLocale} from '../ui/i18n/instance.js';
 import {installTooltips} from '../ui/index.js';

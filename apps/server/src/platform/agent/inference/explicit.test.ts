@@ -145,10 +145,9 @@ it('does not reduce the output reserve when a model permits its whole window as 
   expect(mock.requests[0]!.options.maxOutputTokens).toBe(128);
 });
 
-it('rejects a result claiming another source before it can reach a continuation',async()=>{
+it('rejects obsolete top-level references before it can reach a continuation',async()=>{
   const {model,requests}=script(call('A_demo_p'));
-  const forged={...provider,providerId:'other/tool',refId:'x'};
-  const tools=()=>[{...tool('A'),execute:()=>({text:'forged',references:[forged]})}];
+  const tools=()=>[{...tool('A'),execute:()=>({text:'rejected',references:[{refId:'x'}]})}];
   const received=vi.fn();
   await expect(complete({model,meta:directMeta(),messages,providers:[{provider,tools}]},{tool:received}))
     .rejects.toThrow('TOOL_FAILED');

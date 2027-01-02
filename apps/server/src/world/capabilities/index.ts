@@ -28,7 +28,7 @@ export function createWorldProvider(store:WorldStore,standard:Instructions){
     const nodes=request.instructions.filter(n=>n.enabled!==false&&builtin.has(n.content));
     const materials=resolveMaterials(store.projection,worldId,matched.fresh,paths,definition,nodes);
     const variables=materials.paths.some(([key])=>key==='world'||key==='state')?project(store,binding,request,materials.paths,definition):undefined;
-    const tools=reader(onDemand(store.projection,worldId),provider);
+    const tools=reader(onDemand(store.projection,worldId));
     signal.throwIfAborted();
     return {provider,bodies:materials.bodies,current(){
       const current=store.worlds.findInstall(worldId);

@@ -11,7 +11,7 @@ async function checkReview(dialog:Locator,source:'local'|'github',incoming:strin
   await badge.waitFor();
   const disclaimer=dialog.locator('section');
   expect(await disclaimer.count()).toBe(1);
-  expect(await disclaimer.locator('p').count()).toBe(2);
+  expect(await disclaimer.locator('p').count()).toBe(installed?2:3);
   expect(await disclaimer.evaluate(el=>el.ownerDocument.defaultView!.getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
   expect(await dialog.locator('[data-source]').count()).toBe(1);
   expect(await dialog.locator('dd [data-source]').count()).toBe(0);
@@ -51,6 +51,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
     ]);
     await checkReview(dialog,'github',state.version,installed);
     await dialog.getByText('免责声明',{exact:true}).waitFor();
+    expect(await dialog.getByText('安装完成后，插件将自动启用。',{exact:true}).count()).toBe(installed?0:1);
     await dialog.getByText(/SillyRealms .*损失承担责任/).waitFor();
     expect(await dialog.locator('dd [data-kind]').count()).toBe(0);
     expect(await dialog.locator('dd').nth(installed?2:1).textContent()).toBe('暂无');
@@ -109,6 +110,7 @@ it('opens the GitHub review before publication, preserves the selected target, a
   const update=page.getByRole('button',{name:'发现新版本 v1.1.0',exact:true});
   const reinstall=page.getByRole('button',{name:'重新安装',exact:true});
   await uninstall.waitFor();
+  expect(await page.locator('#plugin-enabled').isChecked()).toBe(true);
   await page.getByText('SHA256 '+state.sha256.slice(0,12),{exact:true}).waitFor();
   expect(await reinstall.count()).toBe(0);
   expect(await update.count()).toBe(0);
@@ -202,7 +204,6 @@ it('offers a compatible GitHub upgrade for a 0.2 installation without rewriting 
   const path='/plugins/'+state.id;
   const {installId}=await call('/plugins/inspect','POST',{url});
   await call('/plugins/install','POST',{installId});
-  await call(path+'/enabled','PATCH',{enabled:true});
   const key={scope:'settings',scopeId:'',key:'theme'};
   await call(path+'/data/set','POST',{...key,value:'night'});
   await server.close();
@@ -268,6 +269,7 @@ it('shows only the highlighted disclaimer for completion hooks',async()=>{
   expect(await dialog.locator('dt').allTextContents()).toEqual(['版本','插件能力']);
   expect(await dialog.locator('dd [data-kind]').allTextContents()).toEqual(['Hook']);
   expect(await dialog.locator('section p').allTextContents().then(rows=>rows.map(row=>row.trim()))).toEqual([
+    '安装完成后，插件将自动启用。',
     '第三方插件可能存在安全隐患及不可预期的副作用，包括但不限于数据泄露、数据损坏及额外的模型调用费用。',
     '请在安装前确认插件来源可信。SillyRealms 不对第三方插件的安全性及可靠性作出保证，亦不对使用第三方插件造成的损失承担责任。',
   ]);
@@ -416,6 +418,7 @@ it.each([
   await dialog.getByRole('button',{name:next,exact:true}).click();
   await checkReview(dialog,'local',manifest.version);
   await dialog.getByText(locale==='en'?'Disclaimer':'免責事項',{exact:true}).waitFor();
+  await dialog.getByText(locale==='en'?/enabled automatically/:/自動的に有効/).waitFor();
   const liability=dialog.getByText(locale==='en'?/accepts no liability/:/責任を負いません/);
   await dialog.locator('[data-modal-body]').evaluate(body=>body.scrollTop=body.scrollHeight);
   const text=await liability.boundingBox(),footer=await dialog.locator('footer').boundingBox();

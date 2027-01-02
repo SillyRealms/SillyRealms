@@ -58,4 +58,4 @@ pnpm test:release
 
 [社区承诺](docs/community-promise.md) · [创作者权益](docs/creator-rights.md) · [许可问答](docs/licensing-faq.md) · [品牌使用](TRADEMARK.md)
 
-SDK、插件 SDK 和 Contracts 采用 Apache-2.0。作品与素材另行授权。分发前请核对[授权范围](LICENSING.md)和[第三方声明](THIRD-PARTY-NOTICES.md)。当前发行输入含待核实和受限内容，请勿直接对外发布整包或完整源码快照。
+SDK、插件 SDK 和 Contracts 采用 Apache-2.0。作品与素材另行授权。分发前请核对[授权范围](LICENSING.md)、[第三方声明](THIRD-PARTY-NOTICES.md)和[发行授权记录](distribution/rights.json)，运行 `pnpm license:publish`。若发行输入含待核实或受限内容，请勿对外发布整包或完整源码快照。

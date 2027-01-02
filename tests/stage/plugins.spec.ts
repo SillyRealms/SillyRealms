@@ -56,13 +56,20 @@ export default function Panel(){
    await state.update(local,[{path:'hp',value:6}])
    check((await state.query(local,['hp']))[0].value===6)
    const record=await pluginData.set({...key,value:'abc'})
+   check(await pluginData.set({...key,value:'overwrite'}).then(()=>false,e=>e.code==='VERSION_CONFLICT'))
    check((await pluginData.list({scope:key.scope,scopeId:''})).items.length===1)
    check((await pluginData.get(key)).id===record.id)
+   const ifMatch={id:record.id,version:record.version}
+   const updated=await pluginData.set({...key,value:'updated',ifMatch})
+   check(updated.id===record.id&&updated.version===record.version+1)
+   check(await pluginData.set({...key,value:'stale',ifMatch}).then(()=>false,e=>e.code==='VERSION_CONFLICT'))
    await pluginData.delete(key)
    const removed=await models.list({task:'text-to-speech'}).then(()=>false,()=>true)
    check(removed)
    const list=(await models.list()).items
    check(list.length===3&&list.every(m=>!('apiKey' in m)&&!('credentialStatus' in m)))
+   check(list.every(m=>Array.isArray(m.thinkingLevels)))
+   check(list.find(m=>m.id===session.runtimeConfig.apiModelConfigId).thinkingLevels.includes('off'))
    const voice=list.find(m=>m.providerId==='minimax-cn').id
    check((await models.describe({operation:'tts',modelConfigId:voice})).requestSchema)
    check((await caps.tts({modelConfigId:voice,text:'hello',voiceId:'sample'})).result.audio)

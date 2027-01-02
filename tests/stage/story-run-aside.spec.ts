@@ -3,7 +3,7 @@ import {ZipFile} from '@sillyrealms/server/testing';
 import {card,choice} from '../fixtures/world.js';
 import {expect,it} from 'vitest';
 import {resolve} from 'node:path';
-import {browser,shippedGithub} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {author} from '../fixtures/extensions/index.js';
 import {installZip} from '../fixtures/plugins/index.js';
 
@@ -81,7 +81,7 @@ it('restores independent story switches per session without saving width changes
 
 it('sticks within each turn, shares selection across visible turns and evicts distant instances',async()=>{
   const {frame,page,call,setup,enter,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
-  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
+  await disablePreinstalled(call);
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   const {sessionId,runs}=await setup();
   await installZip(call,await plugin());
@@ -303,7 +303,7 @@ it.each([
   const {page,frame,setup,call,webOrigin,errors}=await browser(['ok'],resolve('apps/server/dist/bootstrap'));
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
-  for(const {id} of await shippedGithub())await call('/plugins/'+id+'/enabled','PATCH',{enabled:false});
+  await disablePreinstalled(call);
   const saved:boolean[]=[];
   page.on('response',response=>{
     const request=response.request();

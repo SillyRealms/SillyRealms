@@ -2,6 +2,73 @@
 
 世界卡把界面写进 `data.ui`。插件把界面写进 `manifest.json` 顶层 `ui`。会话中所有启用的贡献共享平台提供的阅读区和输入框。服务端脚本负责变量、上下文、工具和生命周期 Hook。纯 UI 插件只需清单和用到的组件文件。
 
+## 基础界面组件
+
+先查阅[平台设计规范](web-ui.md#界面设计规范)和[公共组件目录](../apps/web/src/ui/components/ui/)。世界卡、会话插件、插件主页和设置页统一从 `@sillyrealms/sdk` 引用组件。可以写 `<SR.Button>`，也可以具名导入 `Button`。平台在 Frame 内提供实现、主题和交互，无需引入宿主源码或复制 CSS。服务端插件脚本不渲染这些组件。
+
+| 组件 | 用法 |
+| --- | --- |
+| `Button` | 默认 `type="button"`。外观 `variant` 可取 `primary`、`secondary`、`ghost`、`text`。提交期间用 `loading` 禁用重复操作。 |
+| `IconButton` | 通过子元素或 `icon` 传入图标，必填 `aria-label`。 |
+| `RowButton` | 可点击的一行，内容由子元素排版。与其他按钮并排使用。 |
+| `Field` | 为一个输入控件关联 `label`、可选的 `description` 和 `error`。原有世界状态类型 `Field` 仍可使用。 |
+| `Input`、`Textarea` | 单行和多行输入，支持 React 原生属性和 `ref`。用 `event.currentTarget.value` 读值。 |
+| `Select` | [受控单选](#公共选择器)，提供 `aria-label`、`value` 和 `onValueChange`。 |
+| `Switch`、`Checkbox` | 传入 `label`、`checked` 和 `onChange(boolean)`。开关的可见标题由调用方排版，复选框同时展示标签。说明文字可用 `describedBy` 关联。 |
+| `Range` | 用 `min`、`max`、`step` 设置范围，`event.currentTarget.valueAsNumber` 读取数值。 |
+| `Panel` | 带主题背景、边框和内边距的区块，内容与操作区自行组合。 |
+| `Badge` | 简短状态，`intent` 可取 `neutral`、`success`、`warning`、`danger`。长文可用 `overflow="wrap"` 或 `"truncate"`。 |
+| `Loading` | 加载状态，`text` 省略时使用平台本地化文案。 |
+| `InfoHelp` | `label` 命名帮助按钮，`text` 提供简短解释。支持悬停、键盘和触屏。 |
+| `Tabs` | 受控标签栏，`variant` 支持 `underline` 和 `segmented`。每项提供唯一 `value`、`label`、目标面板的 `panelId` 和可选的 `disabled`。 |
+| `Alert` | 行内反馈，`intent` 可取 `info`、`success`、`warning`、`error`。错误使用 `role="alert"`，其他状态使用 `role="status"`。 |
+
+各组件的属性类型均可具名导入，如 `ButtonProps`、`SelectProps`、`TabsProps`。完整定义见[前端 SDK](../packages/sr-sdk/src/controls.ts)。
+
+### 标签栏与草稿
+
+`Tabs` 只渲染标签栏。用 `useId()` 区分同一页面上的多个实例。按左右方向键、Home 或 End 移动焦点，按回车或空格切换。下面的例子让两个面板保持挂载，切换后仍保留输入内容。
+
+```tsx
+import {useId, useState} from 'react'
+import {SR} from '@sillyrealms/sdk'
+
+export default function Notes() {
+  const id = useId()
+  const [tab, select] = useState('edit')
+  const [note, change] = useState('')
+  return <SR.Panel>
+    <SR.Tabs label="笔记" variant="segmented" value={tab} onValueChange={select} items={[
+      {value:'edit', label:'编辑', panelId:id+'-edit'},
+      {value:'view', label:'预览', panelId:id+'-view'},
+    ]}/>
+    <div id={id+'-edit'} role="tabpanel" aria-label="编辑" hidden={tab!=='edit'}>
+      <SR.Field label="内容">
+        <SR.Textarea value={note} onChange={event=>change(event.currentTarget.value)}/>
+      </SR.Field>
+    </div>
+    <div id={id+'-view'} role="tabpanel" aria-label="预览" hidden={tab!=='view'}>{note}</div>
+  </SR.Panel>
+}
+```
+
+### 公共选择器
+
+禁止使用原生下拉框。用 `option` 声明字符串值、文字和禁用状态。组件通过 `onValueChange` 返回选中的字符串，调用方负责更新 `value`。长列表可加 `searchable`。
+
+```tsx
+import {useState} from 'react'
+import {SR} from '@sillyrealms/sdk'
+
+export default function Settings() {
+  const [size, setSize] = useState('medium')
+  return <SR.Select aria-label="字号" value={size} onValueChange={setSize}>
+    <option value="medium">标准</option>
+    <option value="large">大</option>
+  </SR.Select>
+}
+```
+
 ## 前端 SDK 0.6.0
 
 组件从 `@sillyrealms/sdk` 导入以下 17 个 Hook。Host 与 Frame 同步使用协议 16。服务端脚本使用 `@sillyrealms/plugin-sdk` 0.4.0。升级时需更新源码并重新生成声明，旧入口没有别名。
@@ -19,7 +86,7 @@
 | 输入与命令 | `useSRComposer()`、`useSRCommand()` | setDraft、offerPrediction 及声明式命令 |
 | 界面 | `useSRUI()`、`useSRUIState()`、`useSRLocale()` | 面板定位、来源内临时状态、当前语言 |
 
-`useSRSession()` 仅返回 sessionId、title、runtimeConfig、thread。无会话时抛出 SESSION_REQUIRED。快照深度只读，包括 ui 内的数组和每个元素。runtimeConfig 包含 agentId、apiModelConfigId、thinkingLevel、fontSize、ui。agentId 只表示存档选择的预设仍然存在，缺失时为 null。模型与插件依赖在执行时校验。thread 包含 id、status、latestRunId、activeRunId。status 为 unknown、idle 或 generating。线程参数省略时使用 main，查询单轮、停止、删尾及单轮数据操作都需要 runId。累计用量通过 `useSRThreadAPI().usage()` 查询，单轮用量见 RunView。
+`useSRSession()` 仅返回 sessionId、title、runtimeConfig、thread。无会话时抛出 SESSION_REQUIRED。快照深度只读，包括 ui 内的数组和每个元素。runtimeConfig 包含 agentId、apiModelConfigId、thinkingLevel、fontSize、ui。agentId 只表示存档选择的预设仍然存在，缺失时为 null。执行时校验模型，按预设顺序使用可用插件。thread 包含 id、status、latestRunId、activeRunId。status 为 unknown、idle 或 generating。线程参数省略时使用 main，查询单轮、停止、删尾及单轮数据操作都需要 runId。累计用量通过 `useSRThreadAPI().usage()` 查询，单轮用量见 RunView。
 
 在组件顶层调用 Hook，命令回调只接收 rawArgs 和 signal。普通异步任务可显式传入 AbortSignal。撤销输入预测时调用 `offerPrediction(text)` 返回的函数。注销命令会取消该注册的调用，已受理的正式推理仍会继续，主动停止使用 `runs.stop({runId,threadId})`。
 
@@ -94,6 +161,8 @@ export function useStoryActions() {
 
 三种方法均可传 `modelConfigId`、`tag` 和生成参数 `options.temperature`、`options.thinkingLevel`。省略模型时使用存档选择。用途标记 `tag` 只向发起插件实例的 Hook 公开，不能用于鉴权。调用控制 `signal`、`timeoutMs`、`onEvent` 放在第二个参数。只有 `run` 接受 `onAccepted`。
 
+组件或插件设置页可以通过 `useSRModelConfigAPI().list()` 分页读取[模型连接](runtime/models-and-agents.md)。根据连接的 `taskTags` 筛选文本生成用途，再用该连接的 `thinkingLevels` 构建思考深度选项。它列出支持的档位，当前会话的选择见 `runtimeConfig.thinkingLevel`。提交时将连接的 `id` 作为 `modelConfigId`，自动选择的字段直接省略。
+
 `onEvent` 只接收本次请求的 `agent.delta`、`agent.tool`、`agent.usage`。`run`、`execute` 还支持 `agent.compacting`、`agent.compacted`。通过 `await` 取得本次调用结果或捕获异常。要观察当前会话内的其他调用，订阅[平台事件](runtime/session-runtime.md#平台事件)。
 
 ```tsx
@@ -122,7 +191,7 @@ useEffect(() => events.subscribe(['agent.finished'], ({ data }) => {
 
 ## 最小插件
 
-将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后手动启用插件，打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统预设时，无需在叙事预设中添加此插件。预设的插件列表控制 `run` 和 `execute` 使用的模板变量、动态上下文、工具和技能。
+将下面的 manifest.json 和 components/Scene.tsx 放进 ZIP。安装后插件自动启用。打开会话，场景按钮出现在正文末尾。仅使用 UI 和系统预设时，无需在叙事预设中添加此插件。预设的插件列表控制 `run` 和 `execute` 使用的模板变量、动态上下文、工具和技能。
 
 ```json
 {
@@ -190,7 +259,7 @@ export default defineRuntime(plugin => {
 
 ## 给插件添加 Skill
 
-可直接参考[报价演示包](../tests/fixtures/extensions/demo/manifest.json)。从仓库根目录运行 `node tests/fixtures/extensions/skill-demo.mjs dist/skill-demo.zip`，将生成的 ZIP 导入插件页，确认安装随包预设，手动启用插件。选择 `Demo · Menu` 后输入「两碗米饭多少钱」。报价脚本读取包内价格表，每碗 4 个点数。测试使用受控模型，普通模型自行决定是否调用。
+可直接参考[报价演示包](../tests/fixtures/extensions/demo/manifest.json)。从仓库根目录运行 `node tests/fixtures/extensions/skill-demo.mjs dist/skill-demo.zip`，将生成的 ZIP 导入插件页，确认安装随包预设。新装插件自动启用。选择 `Demo · Menu` 后输入「两碗米饭多少钱」。报价脚本读取包内价格表，每碗 4 个点数。测试使用受控模型，普通模型自行决定是否调用。
 
 在插件包内新增 `skills/menu-pricing/SKILL.md`。入口不需要写进清单。描述用于模型决定何时读取，正文指导使用已索引的文件。
 
@@ -254,12 +323,12 @@ import type { StoryAfterProps } from '@sillyrealms/sdk'
 
 export default function Notes({ runId, status, active }: StoryAfterProps) {
   if (!active || runId === null) return null
-  if (status === 'running' || status === 'stopping') return <small>本轮尚未结束</small>
+  if (status === 'running' || status === 'stopping') return null
   return <small>{status === 'completed' ? '本轮已完成' : '本轮已停止'}</small>
 }
 ```
 
-需要正文时可通过 `const runs = useSRRunAPI()` 取得轮次服务，按 `runs.get({runId, threadId})` 读取，或订阅事件。切换标签、收起容器和开始新一轮时，已启用的实例保留，订阅与任务可能继续运行。组件自行处理数据刷新、过期请求、空状态和资源释放。即使返回 `null`，已启用的声明仍计入标签数量。
+需要正文时可通过 `const runs = useSRRunAPI()` 取得轮次服务，按 `runs.get({runId, threadId})` 读取，或订阅事件。主线生成期间，平台隐藏整个附属区，完成或停止后恢复显示。临时隐藏不改变 `active`。切换标签、收起容器和开始新一轮时，已启用的实例保留，订阅与任务可能继续运行。组件自行处理数据刷新、过期请求、空状态和资源释放。即使返回 `null`，已启用的声明仍计入标签数量。
 
 需要随历史回读逐轮展示时，可声明 `{"id":"scene","name":"场景","slot":"story.run.aside","component":"Scene"}`。世界卡和插件使用同一格式。平台默认提供 [StoryRunAsideProps](runtime/stage.md#叙事伴随栏)，无需增加清单字段。只读需要的参数，也可以完全忽略。
 
@@ -432,7 +501,7 @@ async function removeLastPrivateTurn(runId: string) {
 - 服务端脚本按需要在清单 `runtime` 声明 variables、dynamicContext、tools、hooks，导出同名实现。`variables` 提供结构化值，明确引用时才读取。`dynamicContext` 返回数组，每项含 key、title、content、retention，可选 detail 和 dedup。平台填写来源和消息。详见[贡献与历史查询](runtime/plugins.md#上下文贡献与历史查询)。
 - 变量阶段可暂存本轮 RunData，动态上下文阶段可覆盖或删除它。已成功暂存的变量阶段操作仅随正式受理提交，未受理不落库。`execute` 有真实线程时可读取历史窗口，`complete` 没有线程窗口。
 - 在 `runtime.hooks` 声明 `"agentFinished"` 并绑定 `plugin.hook('agentFinished', handler)`。执行通知按启用实例投递，无须加入预设。回调使用 `(param, ctx)`，从 `ctx.execution` 读取身份。只有正式成功结算的终态能按版本写入原轮。临时成功的正文只交付直接调用方及发起插件实例。服务端 Hook 无法发起推理。前端主动发起的每次推理都有独立的[观测与用量](runtime/trace.md)。
-- 业务结果可用 runs.setData 存到已有轮次。世界 global、session、run 数据走 useSRStateAPI。插件私有数据按插件 ID 组织。这三者独立提交。需要重复检测时由业务选择版本条件与恢复策略。
+- 业务结果可用 runs.setData 存到已有轮次。世界 global、session、run 数据走 useSRStateAPI。[插件私有数据](runtime/plugins.md#插件私有数据)按插件 ID 组织，`pluginData.set` 默认仅新增，更新须传 `ifMatch`。这三者独立提交。
 - [插件清单与脚本](runtime/plugins.md) · [世界能力](runtime/world-capabilities.md) · [组件与命令](runtime/stage.md) · [作者测试包](../tests/fixtures/extensions/index.ts) · [行动建议](https://github.com/SillyRealms/action-suggestions/blob/main/manifest.json)
 
 ## 世界卡轮次状态

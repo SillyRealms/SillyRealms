@@ -1,7 +1,7 @@
 import {installZip,pack} from '../fixtures/plugins/index.js';
 import {resolve} from 'node:path';
 import {it,expect,vi} from 'vitest';
-import {bundle,browser} from '../fixtures/browser.js';
+import {bundle,browser,disablePreinstalled} from '../fixtures/browser.js';
 import {author} from '../fixtures/extensions/index.js';
 
 const pkg=(id:string,slot:string,source:string)=>author('demo/'+id,undefined,'',{'components/View.tsx':source},undefined,{
@@ -144,6 +144,7 @@ it('previews rule order while dragging, cancels with Escape and supports touch o
 
 it('highlights from the list without intercepting stage clicks and preserves an unavailable rule position',async()=>{
   const {setup,enter,frame,page,requests,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   const {sessionId,session}=await setup();
   const toggle=page.getByRole('button',{name:'会话面板',exact:true});
   const panel=page.locator('#session-panel');

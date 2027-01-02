@@ -111,9 +111,7 @@ it('rejects unlisted paths, preserves duplicates and keeps executable source sep
   expect(executed.result).toEqual({blocked:true,bytes:'AGFiYw==',isolated:true});
   expect(invalid.status).toBe('unavailable');
   const entries=rows().filter(e=>e.type==='message').filter(e=>e.role==='toolResult');
-  expect(entries[0]?.payload.references).toHaveLength(5);
-  expect(entries[1]?.payload.references?.[0]?.refId).toContain('skill-script');
-  expect(entries[2]?.payload.references??[]).toHaveLength(0);
+  expect(entries.map(e=>Object.keys(e.payload))).toEqual([['message'],['message'],['message']]);
 });
 it('skips changed files independently and retains original files after same-version replacement',async()=>{
   const {open,plugins,deps,latest,results,batches,opts}=await setup();
@@ -212,7 +210,7 @@ it.each([150,300])('fits %i KiB results in a parallel batch before committing an
   expect(messages[0].status??'ok').toBe(kb===150?'ok':'too_large');
   expect(messages[1]).toEqual({status:'too_large'});
   const result=rows().filter(e=>e.type==='message').filter(e=>e.role==='toolResult').at(-1)!;
-  expect(result.payload.references??[]).toEqual([]);
+  expect(Object.keys(result.payload)).toEqual(['message']);
   expect(JSON.stringify(result)).not.toContain('A'.repeat(100));
   expect((await open().run(req,observer)).status).toBe('completed');
 },15000);

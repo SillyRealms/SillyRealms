@@ -113,17 +113,18 @@ flowchart TD
     E -->|停止或失败| F[不自动结算]
     E -->|成功| G[会话组件收到平台 agent.finished]
     G --> H[过滤模式、状态、线程并核对目标 T]
-    H --> I[读取 T 之前的最近快照 P 和字段定义]
-    I -->|已有基准| J[为 T 创建自动执行标记]
+    H --> J[获取当前存档的世界状态更新锁]
+    J -->|已占用| F
+    J -->|成功| I[读取 T 之前的最近快照 P 和字段定义]
+    I -->|已有基准| K[用本轮原预设调用一次 agent.execute]
     I -->|没有快照| M[按所选开局计算初值]
-    M --> J
-    J -->|创建成功| K[用本轮原预设调用一次 agent.execute]
-    J -->|标记冲突或结果不明| F
+    M --> K
     K --> L[逐项验证并在 P 的副本上执行 OP]
-    L --> N[复核目标并写入 T 的完整状态]
+    L --> N[复核目标与锁版本并写入 T 的完整状态]
+    N --> O[按持有的版本释放锁]
 ```
 
-会话组件顶层获取 `useSRSession()`、`useSRWorld({optional:true})`、`useSRRunAPI()`、`useSRStateAPI()`、`useSRAgentAPI()` 和 `useSRSessionEvents()`。组件卸载时释放订阅，取消尚未提交的任务。
+会话组件顶层获取 `useSRSession()`、`useSRPlugin()`、`useSRWorld({optional:true})`、`useSRRunAPI()`、`useSRStateAPI()`、`useSRAgentAPI()` 和 `useSRSessionEvents()`。组件卸载时释放订阅，取消尚未提交的任务。
 
 ```ts
 const unsubscribe = events.subscribe(['agent.finished'], ({data}) => {
@@ -136,7 +137,7 @@ const unsubscribe = events.subscribe(['agent.finished'], ({data}) => {
 
 - 数组形式的订阅只接受平台事件。`run`、`execute` 和 `complete` 在会话内都会产生 `agent.finished`。只处理成功的正式主线叙事，更新调用自身的 `execute` 通知会被过滤。无需按 `tag` 或插件 ID 判断，也不再监听 `run.settled`。
 - 自动入口直接从事件取得 T 的 `runId` 和 `agentId`。核对 T 仍为当前主线已完成的叙事尾轮，忽略过期事件。轮次查询只用于核对目标，无需查询最近两轮来定位 P。
-- `startAutoUpdate` 表示插件内调度函数。以下片段在核对 T 后执行。两端的快照接口均返回 `{threadId, runId, version, values}` 或 `null`。
+- `startAutoUpdate` 表示插件内调度函数。以下片段在核对 T 并取得会话锁后执行。两端的快照接口均返回 `{threadId, runId, version, values}` 或 `null`。
 
 ```ts
 const fields = world?.state?.run
@@ -156,14 +157,11 @@ const instruction = buildInstruction(fields, values)
 
 `previousRunSnapshot` 必须显式传入 T 的 ID。即使 T 已经保存过状态，读取仍严格排除 T。它会跳过没有快照的轮次，校验目标的存档、线程和可见范围。每个快照读取独立完成，读取、推理、写入不在同一事务中。
 
-自动调用前通过插件私有 RunData 在第 10 轮创建一次性标记，避免重复事件或多个窗口重复发起。标记只表示已认领，只有创建成功的页面继续。冲突或回执不明时不再发起，手动命令跳过这一步。
+**会话互斥**　自动更新和手动重算共用一条 [PluginData](../../docs/runtime/plugins.md#插件私有数据) 记录，地址为 `{scope: 'session', scopeId: sessionId, key: 'update-lock'}`，值为 `{expiresAt}`。每次任务完成后，同一轮可再次执行，后一次成功结果覆盖该轮状态。
 
-```ts
-await runs.setData({
-  threadId: 'main', runId: T.id,
-  key: 'auto-update', version: 0, value: {status: 'requested'}
-}, {signal})
-```
+1. 缺行时直接创建。过期时以读到的 `ifMatch: {id, version}` 原子接管。锁被占用或写入冲突时，自动更新静默跳过，手动命令提示正在更新。无法确认取得锁时不调用模型。
+2. 读取 P、推理和提交都在持锁期间完成。锁有效期 3 分钟，每分钟按版本续期一次，提交前再次核对目标并续期。续期失败时中止任务。锁只协调本插件的更新，不能阻止其他来源写入世界状态。
+3. 成功、失败和取消均按最后持有的行 ID 和版本尝试删除锁。页面退出导致清理中断时，下次执行可在过期后接管。锁与快照分开提交，锁本身不表示更新成功。
 
 ### 2.2 结算调用与上下文
 
@@ -312,7 +310,7 @@ type UpdateResult = Change[]
 
 ### 4.1 从操作到快照
 
-World 在 `run_data` 的 `namespace = world`、`key = state` 保存原生状态。插件通过公开 State API 更新它，不直接访问该命名空间。私有 RunData 只保存自动执行标记。
+World 在 `run_data` 的 `namespace = world`、`key = state` 保存原生状态。插件通过公开 State API 更新它，不直接访问该命名空间。更新过程无需插件私有 RunData。
 
 1. 在 `previous.values` 的深拷贝上应用通过校验的操作。按根字段汇总终值，背包的两项操作合并成一个完整数组。插件只解释数据结构，不核算价格或判断剧情。
 2. 写前检查取消信号、会话、世界定义和最新轮 ID。目标已变则丢弃结果。State API 没有调用方版本条件，检查与写入之间仍可能有并发修改。
@@ -333,7 +331,7 @@ const results = await state.update(target, updates)
 const success = results.length === updates.length && results.every(item => item.success)
 ```
 
-第 9 轮保持原样。第 11 轮正式叙事读取第 10 轮当时已保存的值。删掉第 10 轮后，其原生快照和插件标记随轮清除，最新值恢复到第 9 轮。重新生成使用新 ID，旧请求不得写入新轮。
+第 9 轮保持原样。第 11 轮正式叙事读取第 10 轮当时已保存的值。删掉第 10 轮后，其原生快照随轮清除，最新值恢复到第 9 轮。重新生成使用新 ID，旧请求不得写入新轮。
 
 ### 4.2 错误隔离
 
@@ -381,7 +379,7 @@ useSRCommand({
 })
 ```
 
-1. 用 `runs.query({threadId:'main',limit:1},{signal})` 只取主线尾轮 T。要求 T 已成功完成，含玩家输入和完整的最终叙事。开局或未成功完成时退出，不向前寻找其他目标。手动命令跳过自动执行标记。
+1. 用 `runs.query({threadId:'main',limit:1},{signal})` 只取主线尾轮 T。要求 T 已成功完成，含玩家输入和完整的最终叙事。开局或未成功完成时退出，不向前寻找其他目标。核对目标后按[会话互斥规则](#21-触发与数据来源)取得更新锁。
 2. 用 `state.previousRunSnapshot({threadId:'main',runId:T.id})` 读取 P，严格排除 T。无快照时见[第 4.3 节](#43-开局与快照缺失)。
 3. 使用 T 的 `agentId` 调用一次 `agent.execute`，由运行时按当前主线窗口组装历史。无参时原样复用[自动更新指令](#31-更新指令与内嵌示例)。有参时保留截至 `World State` 的全部内容，将 `rawArgs` 原文序列化为一个字符串写入 `User Correction`，替换末尾的 `Instruction`。插件不判断模型是否满足用户修正要求。
 4. 按[同一套校验与写入规则](#4-完整快照与失败处理)，在 P 的副本上执行有效操作。未被操作修改的值沿用 P。复核目标后，将所有根字段一次提交给 `state.update`，覆盖 T。查询尾轮和临时执行传入 `signal`，快照读取后和提交前检查取消。已提交的写入无法通过取消撤销。
@@ -489,7 +487,8 @@ plugins/state-memory/
 │   ├── WorldState.tsx、StateValue.tsx、panelStyles.js       最新快照、详情和布局
 │   ├── usePanel.tsx、changes.js                           临时界面状态和根字段比较
 │   ├── baseline.js、yaml.js、prompt.js                     开局取值、序列化、模型指令
-│   └── settle.js、operations.js、save.js                   去重、推理、OP 校验与完整快照提交
+│   ├── updateLock.js                                     会话互斥、续期和条件释放
+│   └── settle.js、operations.js、save.js                   推理、OP 校验与完整快照提交
 ├── tests/                                                 作者测试与宿主验收步骤
 ├── tools/build.mjs                                        生成并核对 QuickJS 入口
 └── README.md                                              使用、费用、恢复与发布
@@ -501,9 +500,9 @@ plugins/state-memory/
 
 | 维度 | 结论 | 边界 |
 |---|---|---|
-| 数据库 | 不涉及 | 复用平台世界状态与插件私有 RunData，无新表或迁移 |
+| 数据库 | 不涉及 | 复用平台世界状态与 PluginData，无新表或迁移 |
 | 架构 | 涉及 | 独立插件内分开服务端动态注入、会话组件调度和纯数据计算 |
-| 接口 | 不涉及 | 复用现有公开 API。JSON 操作仅用于模型输出，平台不接收 OP |
+| 接口 | 涉及 | PluginData.set 默认仅新增，更新须传 ifMatch。JSON 操作仅用于模型输出，平台不接收 OP |
 | 依赖 | 涉及 | 世界卡 1.0、插件清单 0.4、前端 SDK 0.6.0、插件 SDK 0.4.0、Frame 16，插件自带序列化能力 |
 | 安全 | 涉及 | 模型不能选择世界、存档、轮次或作用域。逐项限制可写字段、路径、类型和边界 |
 | 兼容策略 | 不涉及 | 平台不回填历史状态，不迁移存档 |

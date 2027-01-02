@@ -66,13 +66,6 @@ export function windowAt(s:Store,anchor:Anchor,signal:AbortSignal):ThreadHistory
         }
         return identities.has(JSON.stringify([encodeRole(provider),key]));
       },
-      successfulReferences(provider,refIds){
-        check();
-        const hits=new Set<string>();
-        if(refIds.length)for(const {start,end} of ranges)
-          for(const row of s.references(start,end,provider.providerType,provider.providerId,refIds))hits.add(row.refId);
-        return hits;
-      },
       recent(turns) {
         check();
         if(turns===0||!run) return [];

@@ -11,7 +11,7 @@ const lore:Material & {prompt:string}={kind:'lorebook',id:'x',name:'Library',pro
 const signal=new AbortController().signal;
 function scope(texts:string[]){
   const recent=vi.fn(()=>texts.map((content,i)=>({role:'assistant' as const,content,runId:'r',entryId:String(i),timestamp:1})));
-  const history={recent,seen:vi.fn(()=>false),successfulReferences:vi.fn(()=>new Set<string>()),
+  const history={recent,seen:vi.fn(()=>false),
     page:vi.fn(()=>{throw Error('unexpected');}),run(){throw Error('unexpected');}};
   const value:Scope={signal,executionId:'e',mode:'run',input:'here',history,
     definition:{id:'a',name:'a'},model:{id:'m',reasoning:false,contextWindow:1,maxTokens:1}};
@@ -24,7 +24,6 @@ it('checks per-message matches with all and exclusions and avoids history work o
     expect(await mention(select())(value,render)).toEqual([]);
     expect(recent).toHaveBeenCalledExactlyOnceWith(2);
     expect(history.seen).not.toHaveBeenCalled();
-    expect(history.successfulReferences).not.toHaveBeenCalled();
   }
   const {value,recent,select}=scope(['Test']);
   expect(await mention(select([]))(value,render)).toEqual([]);
@@ -40,7 +39,6 @@ it('reports configured keywords in order even when only the first one matches',a
     content:'<material kind="character" id="x">\n【角色 · A】\ncharacter:x\n</material>',
   }]);
   expect(recent).toHaveBeenCalledExactlyOnceWith(2);
-  expect(history.successfulReferences).toHaveBeenCalledExactlyOnceWith(provider,['character:x']);
   expect(history.page).not.toHaveBeenCalled();
 });
 it('suppresses only the bound provider and material key, skipping renders and full history reads',async()=>{
@@ -49,32 +47,41 @@ it('suppresses only the bound provider and material key, skipping renders and fu
   const render=vi.fn(async()=>[]);
   expect(await mention(select())(value,render)).toEqual([]);
   expect(history.seen).toHaveBeenCalledWith(provider,'character:x');
-  expect(history.successfulReferences).not.toHaveBeenCalled();
-  history.successfulReferences.mockReturnValueOnce(new Set(['character:x']));
-  expect(await mention(select())(value,render)).toEqual([]);
   expect(render).not.toHaveBeenCalled();
   expect(history.page).not.toHaveBeenCalled();
 });
 it('validates against the actual catalog, rejects invented results and propagates abort',async()=>{
-  const tool=reader([lore],provider)[0]!;
+  const tool=reader([lore])[0]!;
   const args={ids:['x','missing']};
   const result=await tool.execute(args,signal,'c');
   tool.validateResult!(result,args);
-  expect(()=>tool.validateResult!({...result,references:[]},args)).toThrow();
+  expect(()=>tool.validateResult!({...result,data:{items:[]}},args)).toThrow();
   expect(()=>tool.validateResult!(result,{ids:['missing','x']})).toThrow();
   expect(()=>tool.execute(args,AbortSignal.abort(),'c')).toThrow();
   expect(()=>tool.execute({...args,extra:1},signal,'c')).toThrow();
 });
 it('omits an empty catalog and scopes concurrent replies to requested IDs of both kinds',async()=>{
-  expect(reader([],provider)).toEqual([]);
-  const tool=reader([lore,{...lore,id:'y',kind:'character',prompt:'<%= unrendered %>'}],provider)[0]!;
+  expect(reader([])).toEqual([]);
+  const tool=reader([lore,{...lore,id:'y',kind:'character',prompt:'<%= unrendered %>'}])[0]!;
   const result=await Promise.all([['x'],['y','missing'],['missing']].map(async(ids,i)=>{
     const reply=await tool.execute({ids},signal,'c'+i);
     tool.validateResult!(reply,{ids});
     return reply;
   }));
-  expect(result.map(r=>r.references)).toEqual([[{...provider,refId:'lorebook:x'}],[{...provider,refId:'character:y'}],[]]);
+  expect(result.map(r=>r.data?.items)).toEqual([[{id:'x',type:'lorebook',title:'Library'}],[{id:'y',type:'character',title:'Library'}],[]]);
   expect(result[1]?.text).toContain('<%= unrendered %>');
   expect(result[0]?.text).not.toContain('unrendered');
   expect(result[2]?.text).toContain('unavailable');
+  expect(result[2]?.data).toEqual({items:[]});
+});
+it('keeps complete tool text and returns only identifiers and titles for delivered materials',async()=>{
+  const person={...lore,id:'y',kind:'character' as const,name:'访客',prompt:'🌍\n资料'};
+  const tool=reader([lore,person])[0]!;
+  const value=await tool.execute({ids:['y','absent','x','y']},signal,'c');
+  const visitor='【角色 · 访客】\n🌍\n资料';
+  const delivered=[person,lore];
+  expect(value).toEqual({
+    text:[visitor,'{"id":"absent","status":"unavailable"}','【世界书 · Library】\ntext'].join('\n\n'),
+    data:{items:delivered.map(({id,name,kind})=>({id,type:kind,title:name}))},
+  });
 });

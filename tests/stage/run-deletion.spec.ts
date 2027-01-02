@@ -1,6 +1,6 @@
 import {resolve} from 'node:path';
 import {expect,it} from 'vitest';
-import {browser} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {author} from '../fixtures/extensions/index.js';
 import {installZip,pack,manifest,script} from '../fixtures/plugins/index.js';
 
@@ -10,6 +10,7 @@ it.each([
   {locale:'ja',width:340,theme:'neutral-gray',label:'このターンを削除'},
 ])('confirms only the last turn and preserves drafts at $width px',async({width,theme,locale,label})=>{
   const {frame,call,setup,page,model,requests,errors,webOrigin}=await browser(['ok','unicode'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   const {sessionId,runs}=await setup();
   await call('/app-settings','PATCH',{locale});
   await page.setViewportSize({width,height:800});

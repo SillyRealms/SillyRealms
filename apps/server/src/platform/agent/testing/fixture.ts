@@ -37,7 +37,6 @@ export function fixture(pages:HistoryEntry[][]=[]) {
   const target={threadId:'one',throughEntryId:items.at(-1)?.entryId??null};
   const history:HistoryWindow={target,reader:{
     seen:(p,key)=>items.some(e=>e.type==='context'&&e.payload.key===key&&e.provider.providerId===p.providerId),
-    successfulReferences:()=>new Set(),
     page:()=>({items}),recent:()=>[],run:()=>({status:'completed',stopReason:null,messages:[]})},
     effective(){log.push('history');return {pages};},
   };

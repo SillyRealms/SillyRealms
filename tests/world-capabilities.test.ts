@@ -64,42 +64,88 @@ it('keeps character-only onDemand catalogs and skips disabled books',async()=>{
   expect(system(requests[0]!)).not.toContain('Visitor profile');
   expect(requests[0]!.messages.at(-2)?.content).toContain('school me');
 });
-it('provides literal tool material only, validates ordered partial and repeated results and no missing references',async()=>{
-  const {rt,definition,steps,requests,rows}=await story();
+it('delivers each requested ID once and stores only delivered items in provider data',async()=>{
+  const {rt,definition,steps,requests,rows,thread,target}=await story();
   definition.instructions=[];
-  steps.push(['school','normal','school'],['absent','visitor','off']);
+  steps.push(['school','normal','school'],['absent','school','visitor','off']);
   const result=await rt.run({agentId:'narrative',input:'read'},accepted);
   expect(result.stopReason).toBeNull();
   expect(system(requests[0]!)).not.toContain('Player');
   expect(JSON.stringify(requests[0]!.tools)).not.toContain(raw);
   const first=requests[1]!.messages.at(-1)!;
   expect(first).toMatchObject({role:'toolResult',toolName:'read_materials'});
-  expect(JSON.stringify(first.content).split(raw)).toHaveLength(3);
+  expect(first).not.toHaveProperty('details');
+  expect(JSON.stringify(first.content).split(raw)).toHaveLength(2);
   const saved=rows().filter(e=>e.type==='message'&&e.role==='toolResult');
-  const ref={providerType:'world',providerId:'demo',refId:'lorebook:school'};
-  expect(saved[0]?.payload).toMatchObject({message:{toolName:'read_materials'},references:[ref,ref]});
-  expect(saved[1]?.payload).toMatchObject({references:[{...ref,refId:'character:visitor'}]});
+  expect(saved.map(entry=>Object.keys(entry.payload))).toEqual([['message'],['message']]);
+  const results=[...thread.history(target).effective().pages].flat().filter(e=>e.type==='message'&&e.role==='toolResult');
+  expect(results[0]).toHaveProperty('ext_data.provider.data',{items:[{id:'school',type:'lorebook',title:'S<&'}]});
+  expect(results[1]).toHaveProperty('ext_data.provider.data',{items:[{id:'visitor',type:'character',title:'Visitor'}]});
   expect(saved[1]?.payload).toHaveProperty('message.content',[{type:'text',
     text:[JSON.stringify({id:'absent',status:'unavailable'}),'【角色 · Visitor】\nVisitor profile',
       JSON.stringify({id:'off',status:'unavailable'})].join('\n\n')}]);
 });
-it('deduplicates by effective scope across upgrades, allowing re-entry after compaction',async()=>{
+it('skips recent IDs across runs and reloads after five intervening results',async()=>{
+  const {rt,steps,thread,target,requests,runtime}=await story();
+  const run=()=>rt.run({agentId:'narrative',input:'read'},accepted);
+  steps.push(['school']);
+  await run();
+  const latest=()=>requests.at(-1)!.messages.at(-1)!.content;
+  const full=latest();
+  expect(JSON.stringify(full)).toContain(raw);
+  runtime.createThread(target.sessionId,'other');
+  steps.push(['school']);
+  await rt.execute({agentId:'narrative',threadId:'other',input:'read'});
+  expect(latest()).toEqual(full);
+  steps.push(...Array.from({length:5},()=>['school']));
+  expect((await run()).status).toBe('completed');
+  expect(latest()).toEqual([{type:'text',text:''}]);
+  const results=[...thread.history(target).effective().pages].flat().filter(r=>r.type==='message'&&r.role==='toolResult');
+  expect(results).toHaveLength(6);
+  for(const row of results.slice(1)){
+    expect(row).toHaveProperty('ext_data.provider.data',{items:[]});
+    expect(row).toHaveProperty('payload.message.content',[{type:'text',text:''}]);
+  }
+  steps.push(['school']);
+  await run();
+  expect(latest()).toEqual(full);
+});
+it('allows a fresh read if the current budget has just compacted the prior result',async()=>{
+  const {rt,steps,requests,definition}=await story();
+  steps.push(['school']);
+  await rt.run({agentId:'narrative',input:'read'},accepted);
+  await rt.run({agentId:'narrative',input:'z'.repeat(6000)},accepted);
+  definition.instructions=[];
+  definition.context.maxContextTokens=900;
+  steps.push(['school']);
+  expect((await rt.run({agentId:'narrative',input:'again'},accepted)).status).toBe('completed');
+  expect(requests.some(q=>q.phase==='compaction')).toBe(true);
+  expect(JSON.stringify(requests.at(-2)?.messages)).not.toContain(raw);
+  expect(JSON.stringify(requests.at(-1)!.messages.at(-1)?.content)).toContain(raw);
+});
+it('keeps keyword injection independent of tool reads, allowing re-entry after compaction',async()=>{
   const {rt,replace,definition,steps,rows,requests,thread,target}=await story();
   steps.push(['school']);
   expect((await rt.run({agentId:'narrative',input:'first'},accepted)).status).toBe('completed');
+  const selector={providerType:'world',toolName:'read_materials'} as const;
+  const [loaded]=thread.contexts(target,selector).items;
+  expect(loaded?.provider).toMatchObject({...selector,providerId:'demo',data:{items:[{id:'school',title:'S<&'}]}});
+  expect(thread.contextDetail(target,loaded!.entryId).content).toContain(raw);
   await replace();
   await rt.run({agentId:'narrative',input:'学校'.repeat(1250)},accepted);
-  expect(rows().filter(e=>e.type==='context')).toHaveLength(0);
+  expect(rows().filter(e=>e.type==='context')).toHaveLength(1);
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain(raw);
   definition.instructions=[];
   definition.context.maxContextTokens=840;
   await rt.run({agentId:'narrative',input:'学校'},accepted);
   expect(rows().some(e=>e.type==='compaction')).toBe(true);
+  expect(thread.contexts(target,selector).items).toEqual([]);
+  expect(()=>thread.contextDetail(target,loaded!.entryId)).toThrow('RECORD_NOT_FOUND');
   expect(thread.history(target).reader.page({view:'effective'}).items.some(e=>e.type==='message'&&e.role==='toolResult')).toBe(false);
   definition.context.maxContextTokens=4096;
   await rt.run({agentId:'narrative',input:'学校'},accepted);
   const matched=rows().filter(e=>e.type==='context');
-  expect(matched).toHaveLength(1);
+  expect(matched).toHaveLength(2);
   expect(matched[0]).toMatchObject({provider:{providerType:'world',providerId:'demo'},payload:{key:'lorebook:school',title:'S<&',detail:'学校'}});
   expect(matched[0]?.payload.message.content).toContain('S&lt;&amp;】\nschool me &amp;');
 });
@@ -119,26 +165,27 @@ it('keeps admitted material after inference failure, replays without the source 
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain('school me');
   expect(rows().filter(r=>r.type==='context')).toHaveLength(1);
 });
-it('does not create a successful reference on a malformed tool request',async()=>{
-  const {rt,replace,steps,rows}=await story();
+it('does not store provider data on a malformed tool request',async()=>{
+  const {rt,replace,steps,rows,thread,target}=await story();
   steps.push([]);
   expect((await rt.run({agentId:'narrative',input:'read'},accepted)).status).toBe('stopped');
   const result=rows().find(e=>e.type==='message'&&e.role==='toolResult');
-  expect(result?.payload).not.toHaveProperty('references');
+  expect(Object.keys(result!.payload)).toEqual(['message']);
+  expect([...thread.history(target).effective().pages].flat().find(r=>r.entryId===result!.entryId)).toHaveProperty('ext_data.provider.data',null);
   await replace();
   await rt.run({agentId:'narrative',input:'学校'},accepted);
   expect(rows().some(e=>e.type==='context')).toBe(true);
 });
 
-it('filters successful and admitted roots before template analysis, retaining shared dependencies only once',async()=>{
-  const {rt,definition,steps,store,library,runtime,requests,target}=await story();
+it('filters previously admitted keyword roots before template analysis, retaining shared dependencies only once',async()=>{
+  const {rt,definition,replace,store,library,runtime,requests,target}=await story();
   const weather=vi.fn(()=>({value:'sunny'})),memory=vi.fn(()=>({value:'never'}));
   for(const [id,variables] of [['sample/weather',weather],['sample/memory',memory]] as const){
     runtime.register(id,{source:{id,title:id,variableNames:['value'],variables:true,tools:[],
       bind:()=>({provider:{provider:{providerType:'plugin',providerId:id},variables}})}});
   }
-  steps.push(['school']);
-  await rt.run({agentId:'narrative',input:'read'},accepted);
+  await replace();
+  await rt.run({agentId:'narrative',input:'学校'},accepted);
   const c=sample('onMention');
   const shared='<%- variables["sample/weather"].value %>';
   const hidden='<%- variables["sample/memory"].value %> <%- variables["sample/missing"].value %>';

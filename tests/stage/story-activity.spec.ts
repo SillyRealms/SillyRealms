@@ -1,13 +1,14 @@
 import {resolve} from 'node:path';
 import {it,expect} from 'vitest';
 import {standard} from '../fixtures/model-credentials.js';
-import {browser} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {installZip,pack,manifest,script} from '../fixtures/plugins/index.js';
 
 it('loads just the selected call, bounds long results and arguments, and keeps the story in place',async()=>{
   const args={item:'argument'.repeat(300)};
   const invocation={name:'note_demo_test',args};
   const {page,frame,setup,enter,call,requests,errors}=await browser([invocation,invocation,'unicode'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   const {sessionId,runs}=await setup();
   const extension=structuredClone(manifest);

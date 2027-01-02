@@ -12,6 +12,27 @@ function gate(){
   return {promise,resolve};
 }
 const headers=(token:string)=>({'X-SR-Binding':token});
+it('allows only one plugin data creator and one writer per version across settings requests',async()=>{
+  const {call,request}=await service();
+  await installZip(call,await pack());
+  const settings=headers((await call(plugin+'/pages/settings')).binding.token);
+  const path=plugin+'/data/';
+  async function race(ifMatch?:{id:string;version:number}){
+    const responses=await Promise.all(['first','second'].map(value=>
+      request(path+'set','POST',{...address,value,ifMatch},settings)));
+    expect(responses.map(r=>r.status).sort()).toEqual([200,409]);
+    const success=responses.find(r=>r.ok)!;
+    expect(await responses.find(r=>!r.ok)!.json()).toMatchObject({errorCode:'VERSION_CONFLICT'});
+    const stored=await call(path+'get','POST',address,settings);
+    expect(await success.json()).toMatchObject({data:stored});
+    expect(stored.value).toBe(responses[0]!.ok?'first':'second');
+    return stored;
+  }
+  const {id,version}=await race();
+  expect(version).toBe(1);
+  expect(await race({id,version})).toMatchObject({id,version:2});
+});
+
 it('authorizes settings data by purpose, active instance, plugin and target on each request',async()=>{
   let denied='',wait=false;
   const entered=gate(),resume=gate();

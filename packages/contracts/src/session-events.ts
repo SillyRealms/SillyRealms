@@ -1,5 +1,6 @@
 import {z} from 'zod';
-import {isProviderRef,type ProviderRef} from './plugin.js';
+import {isProviderRef,type ProviderRef,type ToolProvider} from './plugin.js';
+export type {ToolProvider} from './plugin.js';
 import type {Json,JsonObject} from './stage.js';
 import type {ImageResult,TtsResult} from './media.js';
 import type {AgentCaller} from './hooks.js';
@@ -8,16 +9,19 @@ export type ThreadTarget = { threadId?: string }
 export type PageQuery = { cursor?: string, limit?: number }
 export type ThreadRef = { id: string }
 export type ContextItem = {entryId:string;runId:string;timestamp:number;provider:ProviderRef;key:string;title:string}
-export type ContextEntries = {threadId:string;throughEntryId:string|null;items:ContextItem[]}
+export type ContextToolItem = Pick<ContextItem,'entryId'|'runId'|'timestamp'> & {
+  provider:ToolProvider & ProviderRef;key?:never;title?:never
+}
+export type ContextEntries = {threadId:string;throughEntryId:string|null;items:(ContextItem|ContextToolItem)[]}
 export type ContextList = ContextEntries & {providerNames:(ProviderRef & {name:string})[]}
-export type ContextDetail = {entryId:string;title:string|null;detail?:string;content:string}
+export type ContextDetail = {entryId:string;title:string|null;detail?:string;content:string;provider?:ToolProvider}
 export type Message = { id: string, content: string, timestamp: number } & (
   | { role: 'user', status: 'complete' }
   | { role: 'assistant', status: 'streaming' | 'complete' | 'partial', reasoning_content?: string }
 )
 export type ToolView = {
   assistantEntryId: string, toolCallId: string, assistantSeq: number
-  order: number, afterMessageId: string, label: string, summary: string
+  order: number, afterMessageId: string, label: string
 } & ({ status: 'running' } | {
   status: 'success' | 'failed' | 'interrupted', resultEntryId: string
 })
@@ -152,6 +156,7 @@ export type ToolDetail={
   toolCallId:string;
   arguments:JsonObject;
   content:{type:'text';text:string}[];
+  provider:ToolProvider;
 };
 export const eventName=z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/);
 export const eventProvider=z.custom<ProviderRef>(isProviderRef);

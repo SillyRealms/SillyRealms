@@ -43,7 +43,7 @@ it.each([
   expect(errors).toEqual([]);
 },25000);
 
-it('shows one tag each for a skill-only and a hook-only plugin',async()=>{
+it('shows all plugin tags but only allows model-callable skills and rechecks picks after an update',async()=>{
   const {page,webOrigin,call,errors}=await browser([],resolve('apps/server/dist/bootstrap'));
   await installZip(call,await completedPack('demo/events',''));
   await installZip(call,await pack({id:'demo/skills',name:'Skills',specVersion:"0.4",version:'1.0.0'},'',{
@@ -63,15 +63,27 @@ it('shows one tag each for a skill-only and a hook-only plugin',async()=>{
   await page.locator('dd').getByText('demo/manual',{exact:true}).waitFor();
   expect(await badges.allTextContents()).toEqual(['技能']);
   await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
-  await page.getByRole('button',{name:'更多配置'}).click();
   await page.getByRole('button',{name:'添加插件'}).click();
   const dialog=page.getByRole('dialog',{name:'添加插件'});
-  await dialog.locator('[data-plugin="demo/skills"]').getByText('技能',{exact:true}).waitFor();
+  const skills=dialog.locator('[data-plugin="demo/skills"]');
+  const confirm=dialog.getByRole('button',{name:'添加',exact:true});
+  await skills.getByText('技能',{exact:true}).waitFor();
   for(const id of ['demo/events','demo/manual']){
     const row=dialog.locator('[data-plugin="'+id+'"]');
     expect(await row.locator('[data-kind]').count()).toBe(0);
-    expect(await row.getByText('此插件没有可供预设使用的能力').isVisible()).toBe(true);
+    expect(await row.getByText('此插件无需添加到预设，启用后即可使用。').isVisible()).toBe(true);
+    expect(await row.getByRole('checkbox').isDisabled()).toBe(true);
   }
+  expect(await confirm.isDisabled()).toBe(true);
+  const checkbox=skills.getByRole('checkbox');
+  await checkbox.check();
+  expect(await confirm.isEnabled()).toBe(true);
+  await installZip(call,await completedPack('demo/skills','',undefined,'2.0.0'));
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await skills.getByText('此插件无需添加到预设，启用后即可使用。').waitFor();
+  expect(await checkbox.isDisabled()).toBe(true);
+  expect(await checkbox.isChecked()).toBe(false);
+  expect(await confirm.isDisabled()).toBe(true);
   expect(errors).toEqual([]);
 },20000);
 

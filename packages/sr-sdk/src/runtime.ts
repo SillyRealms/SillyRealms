@@ -1,13 +1,15 @@
-import {createContext,useContext,useSyncExternalStore,type ReactNode} from 'react';
+import {createContext,useContext,useSyncExternalStore,type ComponentType,type ReactNode} from 'react';
 import type {Identity,Invoke,Locale,Draft} from '@sillyrealms/contracts/frame';
 import type {Message,RunPage,SessionEvent} from '@sillyrealms/contracts/session-events';
 import type {StageView} from '@sillyrealms/contracts/session';
+import type {ControlProps} from './controls.js';
 import type {SessionView,SessionCommand,SRUI,WorldView} from './types.js';
 export {quoteParts} from './markdown.js';
 export type Live={view:StageView|null;status:SessionView['thread']['status'];latestRunId:string|null};
 export type Watch=(fn:()=>void)=>()=>void;
 export type Mount=import('@sillyrealms/contracts/plugin').ProviderRef & {id:string;props?:Record<string,unknown>|undefined;fallback?:ReactNode};
 export type Runtime={
+  controls:{[K in keyof ControlProps]:ComponentType<ControlProps[K]>};
   api:string;locale:Locale;invoke:Invoke<AbortSignal>;
   read:()=>Live;watch:Watch;
   session:()=>SessionView|null;watchSession:Watch;

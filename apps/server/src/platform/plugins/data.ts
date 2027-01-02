@@ -51,15 +51,14 @@ export function privateData(db:Storage,plugin:string):PluginDataAPI{
       const {scope,scopeId,key,ifMatch,sort,value}=set.parse(raw);
       return db.transaction(()=>{
         const json=JSON.stringify(value),now=Date.now();
-        if(ifMatch){
-          const result=db.prepare(`UPDATE plugin_data SET value_json=?,sort=coalesce(?,sort),version=version+1,updated_at=?
+        const result=ifMatch
+          ? db.prepare(`UPDATE plugin_data SET value_json=?,sort=coalesce(?,sort),version=version+1,updated_at=?
             WHERE plugin_id=? AND scope=? AND scope_id=? AND key=? AND id=? AND version=?`)
-            .run(json,sort??null,now,plugin,scope,scopeId,key,BigInt(ifMatch.id),ifMatch.version);
-          if(!result.changes) throw Error('VERSION_CONFLICT');
-        }else db.prepare(`INSERT INTO plugin_data(plugin_id,scope,scope_id,key,value_json,sort,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(plugin_id,scope,scope_id,key) DO UPDATE SET
-          value_json=excluded.value_json,sort=coalesce(?,sort),version=version+1,updated_at=excluded.updated_at`)
-          .run(plugin,scope,scopeId,key,json,sort??0,now,now,sort??null);
+            .run(json,sort??null,now,plugin,scope,scopeId,key,BigInt(ifMatch.id),ifMatch.version)
+          : db.prepare(`INSERT INTO plugin_data(plugin_id,scope,scope_id,key,value_json,sort,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(plugin_id,scope,scope_id,key) DO NOTHING`)
+            .run(plugin,scope,scopeId,key,json,sort??0,now,now);
+        if(!result.changes)throw Error('VERSION_CONFLICT');
         return get({scope,scopeId,key})!;
       });
     },

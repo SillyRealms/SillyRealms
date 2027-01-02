@@ -72,8 +72,7 @@ it('uninstalls without sweeping sessions, retains sparse preferences on read and
   expect(preview).toMatchObject({operation:'install',previous:null,versionChange:0,retainedData:true,agentChanges:[{revision:selected.revision}]});
   expect(JSON.stringify(preview)).not.toContain('private theme');
   await next.call('/plugins/install','POST',{installId:preview.installId});
-  expect(await get(next.call)).toMatchObject({enabled:false,source:'local'});
-  await next.call(path+'/enabled','PATCH',{enabled:true});
+  expect(await get(next.call)).toMatchObject({enabled:true,source:'local'});
   expect(await next.call(path+'/data/get','POST',key)).toMatchObject({value:'private theme'});
   await expect(next.call(path+'/data/get','POST',key,headers)).rejects.toThrow();
   expect((await next.call(copyPath)).definition.plugins).toEqual([]);
@@ -107,8 +106,7 @@ it('requires a fresh installation identity, invalidates candidates and clears al
   const next=await call('/plugins/inspect','POST',zip);
   expect(next).toMatchObject({operation:'install',retainedData:false});
   await call('/plugins/install','POST',{installId:next.installId});
-  expect((await get(call)).enabled).toBe(false);
-  await call(path+'/enabled','PATCH',{enabled:true});
+  expect((await get(call)).enabled).toBe(true);
   for(const address of keys){
     expect(await call(path+'/data/get','POST',address)).toBeNull();
     expect(await call('/plugins/'+other+'/data/get','POST',address)).toMatchObject({value:other});

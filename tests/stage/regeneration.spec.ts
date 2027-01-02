@@ -1,10 +1,11 @@
 import {it,expect} from 'vitest';
 import {resolve} from 'node:path';
-import {browser} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {installZip,pack} from '../fixtures/plugins/index.js';
 
 it('replaces only the latest reply using literal text, keeps drafts and records one new formal trace',async()=>{
   const {page,frame,setup,enter,call,model,requests,errors}=await browser(['ok','unicode','hold'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   const {sessionId,runs,session}=await setup();
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
   await enter(sessionId);
@@ -67,6 +68,7 @@ it('replaces only the latest reply using literal text, keeps drafts and records 
 
 it('regenerates after cancel with no text, provider failure and interrupted output on a narrow stage',async()=>{
   const {page,frame,setup,enter,call,model}=await browser(['delay','failed','partial','ok'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   const {sessionId,runs}=await setup();
   await page.setViewportSize({width:390,height:760});
   await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'neutral-gray'})));

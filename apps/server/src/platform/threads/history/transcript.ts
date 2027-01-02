@@ -4,7 +4,7 @@ import type {Row,ReadingRow,RunRow,Usage,Checkpoint} from '../types.js';
 
 export function project(row:Row,publicOnly:boolean,effective:boolean):FullEntry|null {
   const base={entryId:row.id,runId:row.run_id,seq:row.seq};
-  const payload=JSON.parse(row.payload);
+  let payload=JSON.parse(row.payload);
   if(row.type==='compaction') return {...base,type:'compaction',role:null,payload};
   let ext_data=JSON.parse(row.ext_data);
   if(row.type==='context') return {...base,type:'context',provider:decodeRole(row.role!),payload};
@@ -20,11 +20,13 @@ export function project(row:Row,publicOnly:boolean,effective:boolean):FullEntry|
       ext_data={};
     }
   }
-  if(publicOnly && row.role==='toolResult') {
+  if(row.role==='toolResult') {
     const {toolCallId,toolName,isError,timestamp,content}=payload.message;
-    payload.message={role:'toolResult',toolCallId,toolName,isError,timestamp,content};
-    const {status,display}=ext_data.tool;
-    ext_data={tool:{status,...(display && {display})}};
+    payload={message:{role:'toolResult',toolCallId,toolName,isError,timestamp,content}};
+    if(publicOnly){
+      const {status,display}=ext_data.tool;
+      ext_data={tool:{status,...(display && {display:{label:display.label}})}};
+    }
   }
   return {...base,type:'message',role:row.role,payload,status:row.status,ext_data} as HistoryEntry;
 }
@@ -40,8 +42,11 @@ export function visible(rows:(Row|ReadingRow)[]):Visible[] {
 }
 export function runView(row:RunRow,rows:ReadingRow[]) {
   const tools=rows.filter(r=>r.role==='toolResult').map(r=>{
-    const {status,display,toolRef,assistantEntryId,order}=JSON.parse(r.ext_data).tool;
-    return {entryId:r.id,assistantEntryId,order,status,toolRef,...(display&&{display})};
+    const {tool,provider}=JSON.parse(r.ext_data);
+    const {status,display,assistantEntryId,order}=tool;
+    const toolRef=provider.providerType==='builtin'?{builtin:true,name:provider.toolName}:
+      {providerType:provider.providerType,providerId:provider.providerId,name:provider.toolName};
+    return {entryId:r.id,assistantEntryId,order,status,toolRef,...(display&&{display:{label:display.label}})};
   });
   return {runId:row.id,agentId:row.agent_id,status:row.status,stopReason:row.stop_reason,createdAt:row.created_at,finishedAt:row.finished_at,
     origin:rows.some(r=>r.role==='user')?'agent':'opening',usage:JSON.parse(row.usage) as Usage,

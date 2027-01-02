@@ -14,7 +14,7 @@ import {pluginId} from './manifest.js';
 import {installed} from './store.js';
 import {privateData,hasPrivateData,clearPrivateData} from './data.js';
 export {preinstalledPlugin} from './preinstall.js';
-export {schema,addPluginPins} from './store.js';
+export {schema,addPluginPins,movePluginPins} from './store.js';
 export {inspectScript} from './signature.js';
 export {parseManifest} from './manifest.js';
 export type {Package} from './files.js';
@@ -192,7 +192,6 @@ export function createPlugins(db:Storage,root:string,host:Host,{github:client=cr
       if(deleteData&&host.inUse(id))throw Error('PLUGIN_IN_USE');
       const files=withdraw(root,id,item.version,()=>db.transaction(()=>{
         records.remove(id);
-        records.pin(id,false);
         if(deleteData)clearPrivateData(db,id);
       }));
       retire(id);
@@ -216,7 +215,7 @@ export function createPlugins(db:Storage,root:string,host:Host,{github:client=cr
       return await serial(id,async()=>{
         const prior=items.get(id);
         if(confirmation&&confirmation.prior!==prior)throw Error('PLUGIN_INSTALL_CONFLICT');
-        const enabled=prior?.enabled??false;
+        const enabled=prior?.enabled??true;
         signal.throwIfAborted();
         await host.inspect(stage.candidate,signal);
         signal.throwIfAborted();

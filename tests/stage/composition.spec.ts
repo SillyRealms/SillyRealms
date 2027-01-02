@@ -1,4 +1,4 @@
-import {installZip} from '../fixtures/plugins/index.js';
+import {installZip,pack} from '../fixtures/plugins/index.js';
 import {it,expect} from 'vitest';
 import {buffer} from 'node:stream/consumers';
 import {ZipFile} from '@sillyrealms/server/testing';
@@ -19,6 +19,95 @@ const component=(id:string)=>({id,path:'components/'+id+'.tsx'});
 const worldComponent=(id:string)=>({id,path:'sr-asset://'+component(id).path});
 const plugin=(name:string,ui:object,files:Record<string,string>)=>author('demo/'+name,undefined,'',files,undefined,ui);
 const slot=(component:string,slot='header',name=component)=>({id:component,name,slot,component});
+
+it.each(['world','plugin'])('renders shared SDK controls in a %s frame',async owner=>{
+  const {call,enter,page,webOrigin,frame,errors}=await browser([]);
+  if(owner==='plugin')await page.addInitScript(()=>localStorage.setItem('sr:appearance',JSON.stringify({id:'warm-white'})));
+  const source=`import {useRef,useState} from 'react';
+    import {Field,Input,SR} from '@sillyrealms/sdk';
+    export default function Controls(){
+      const [tab,change]=useState('edit'),[check,toggle]=useState(false),[choice,select]=useState('');
+      const note=useRef(null);
+      return <SR.Panel aria-label="Preferences" style={{maxWidth:620,margin:'auto'}}>
+        <SR.Tabs label="Preferences" variant="${owner==='world'?'underline':'segmented'}" value={tab} onValueChange={change} items={[
+          {value:'edit',label:'Editor',panelId:'editor'},
+          {value:'hidden',label:'Disabled',panelId:'disabled',disabled:true},
+          {value:'view',label:'Details',panelId:'details'}
+        ]}/>
+        <div id="editor" role="tabpanel" aria-label="Editor" hidden={tab!=='edit'}>
+          <div style={{display:'grid',gap:8,paddingBlock:8}}>
+            <Field label="Name" description="A short name" error={check?'Required':undefined}><Input/></Field>
+            <Field label="Note"><SR.Textarea ref={note}/></Field>
+            <SR.Field label="Size"><SR.Select aria-label="Size" value={choice} onValueChange={select}>
+              <option value="">Default</option><option value="l">Large</option>
+            </SR.Select></SR.Field>
+            <div><SR.Checkbox label="Public" checked={check} onChange={toggle}/>
+              <SR.Switch label="Visible" checked={check} onChange={toggle}/>
+              <SR.InfoHelp label="About" text="Shared settings"/>
+              <SR.Badge intent="success">{choice||'Default'}</SR.Badge></div>
+            <SR.Range aria-label="Amount" min={0} max={5} defaultValue={1}/>
+            <div><SR.Button onClick={()=>note.current.focus()}>Edit note</SR.Button>
+              <SR.IconButton aria-label="Clear" onClick={()=>select('')}>×</SR.IconButton>
+              <SR.RowButton onClick={()=>change('view')}>Show details</SR.RowButton></div>
+          </div>
+        </div>
+        <div id="disabled" role="tabpanel" aria-label="Disabled" hidden/>
+        <div id="details" role="tabpanel" aria-label="Details" hidden={tab!=='view'}>
+          <SR.Loading text="Reading"/><SR.Alert intent="error">Read failed</SR.Alert>
+        </div>
+      </SR.Panel>;
+    }`;
+  const file='components/Controls.tsx';
+  if(owner==='world'){
+    await call('/worlds/import','POST',await work({components:[worldComponent('Controls')],slots:[slot('Controls')]},{[file]:source}));
+    const {sessionId}=await call('/world-sessions','POST',choice);
+    await enter(sessionId);
+  }else{
+    await installZip(call,await pack({id:'demo/controls',name:'Controls',version:'1.0.0',specVersion:'0.4',
+      pages:{settings:file}},'',{[file]:source}));
+    await page.goto(webOrigin+'/#/plugins/demo/controls/settings');
+  }
+  const panel=frame.getByRole('region',{name:'Preferences'});
+  const editor=panel.getByRole('tab',{name:'Editor'}),details=panel.getByRole('tab',{name:'Details'});
+  const note=panel.getByLabel('Note',{exact:true});
+  await note.fill('Unsaved');
+  expect(await editor.getAttribute('aria-controls')).toBe(await panel.getByRole('tabpanel').getAttribute('id'));
+  await panel.getByRole('button',{name:'Edit note'}).click();
+  expect(await note.evaluate(el=>el.matches(':focus'))).toBe(true);
+  if(process.env.SR_CONTROLS_SHOTS)await panel.screenshot({path:process.env.SR_CONTROLS_SHOTS+'/'+owner+'-wide.png'});
+  await editor.press('ArrowRight');
+  expect(await details.evaluate(el=>el.matches(':focus'))).toBe(true);
+  expect(await editor.getAttribute('aria-selected')).toBe('true');
+  await details.press('Enter');
+  expect(await panel.getByRole('alert').innerText()).toBe('Read failed');
+  expect(await panel.getByRole('status').innerText()).toBe('Reading');
+  await details.press('Home');
+  await page.keyboard.press('Space');
+  expect(await note.inputValue()).toBe('Unsaved');
+  await panel.getByRole('checkbox').check();
+  expect(await panel.getByLabel('Name',{exact:true}).getAttribute('aria-invalid')).toBe('true');
+  expect(await panel.getByRole('switch').isChecked()).toBe(true);
+  await panel.getByRole('switch').click();
+  expect(await panel.getByRole('checkbox').isChecked()).toBe(false);
+  await panel.getByRole('button',{name:'About'}).click();
+  await panel.getByRole('tooltip').waitFor();
+  await page.keyboard.press('Escape');
+  await panel.getByRole('tooltip').waitFor({state:'hidden'});
+  await panel.getByRole('slider').press('ArrowRight');
+  expect(await panel.getByRole('slider').inputValue()).toBe('2');
+  await page.setViewportSize({width:390,height:840});
+  await panel.getByRole('combobox').click();
+  await frame.getByRole('option',{name:'Large'}).click();
+  expect(await panel.getByRole('combobox').innerText()).toContain('Large');
+  await panel.getByText('l',{exact:true}).waitFor();
+  if(process.env.SR_CONTROLS_SHOTS)await panel.screenshot({path:process.env.SR_CONTROLS_SHOTS+'/'+owner+'-narrow.png'});
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await panel.getByRole('button',{name:'Clear'}).click();
+  expect(await panel.getByRole('combobox').innerText()).toContain('Default');
+  await panel.getByRole('button',{name:'Show details'}).click();
+  expect(await details.getAttribute('aria-selected')).toBe('true');
+  expect(errors).toEqual([]);
+},30000);
 
 it('exposes resource character links and author metadata to both world and plugin components',async()=>{
   const {call,enter,frame,errors}=await browser([]);

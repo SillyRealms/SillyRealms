@@ -26,7 +26,7 @@ export const memory=`({
   },
   tools:{async search(_,scope,ctx){
     const row=await ctx.pluginData.get({scope:'notes',scopeId:ctx.sessionId,key:'meal'});
-    return {text:row.value,references:[{refId:'meal'}]};
+    return {text:row.value,data:{id:'meal'}};
   }}
 })`;
 export const phone=`({

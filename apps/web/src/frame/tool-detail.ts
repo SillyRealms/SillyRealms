@@ -37,7 +37,8 @@ export function toolDetails(invoke:Invoke<AbortSignal>){
     const promise=invoke<ToolDetail>('platform','runs.toolDetail',target,{signal:controller.signal})
       .then(detail=>{
         controller.signal.throwIfAborted();
-        const size=JSON.stringify(detail.arguments).length+detail.content.reduce((n,v)=>n+v.text.length,0);
+        const size=JSON.stringify(detail.arguments).length+JSON.stringify(detail.provider).length+
+          detail.content.reduce((n,v)=>n+v.text.length,0);
         if(size<=limit){
           cache.set(key,{runId,detail,size});total+=size;
           while(cache.size>16||total>limit)drop(cache.keys().next().value!);

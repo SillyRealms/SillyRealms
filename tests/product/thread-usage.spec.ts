@@ -1,11 +1,12 @@
 import {resolve} from 'node:path';
 import {expect,it} from 'vitest';
-import {browser} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {card,choice} from '../fixtures/world.js';
 import {installZip,manifest,pack,noHooks} from '../fixtures/plugins/index.js';
 
 it.each(['warm-white','neutral-gray'])('charts the latest request, last run and cumulative usage for the main thread in %s',async theme=>{
   const {page,frame,call,setup,enter,requests,model,errors}=await browser(['ok','note','cached','ok','cached','missing','note','missing'],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(call);
   await page.addInitScript(id=>localStorage.setItem('sr:appearance',JSON.stringify({id})),theme);
   const {session,sessionId,runs}=await setup();
   await call(runs,'POST',{agentId:'narrative',input:'first'});

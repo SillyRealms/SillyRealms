@@ -2,6 +2,16 @@ import {it,expect} from 'vitest';
 import * as sdk from '@sillyrealms/sdk';
 import {loader} from './loader.js';
 
+it('exports the same public controls by name and on SR without mounting a Frame',()=>{
+  for(const name of ['Button','IconButton','RowButton','Field','Input','Textarea','Select','Switch',
+    'Range','Panel','Badge','Loading','InfoHelp','Tabs','Checkbox','Alert'] as const){
+    expect(typeof sdk[name]).toBe('function');
+    expect(sdk.SR[name]).toBe(sdk[name]);
+  }
+  const state:sdk.Field={path:'hp',value:5};
+  expect(state.path).toBe('hp');
+});
+
 it('exposes the 17 component hooks and rejects removed imports before running a module',async()=>{
   expect(Object.keys(sdk).filter(k=>k.startsWith('useSR')).sort()).toEqual([
     'Session','World','State','SessionEvents','RunAPI','ThreadAPI','StateAPI','AgentAPI','ModelConfigAPI',

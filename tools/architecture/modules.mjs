@@ -27,7 +27,7 @@ export const modules = [
   ]),
   {path:'apps/desktop/tests',name:'desktop-tests',imports:{main:['index'],desktop:['config','credentials','speech'],contracts:['native']}},
   ...Object.keys(controls).map(name=>({path:web+'host/'+name,name,imports:product})),
-  ...Object.keys(pages).map(name=>({path:web+'host/'+name,name,imports:{...product,...controls,stage:['index'],...name==='pages/plugins'&&{'plugin-pages':['index']}}})),
+  ...Object.keys(pages).map(name=>({path:web+'host/'+name,name,imports:{...product,...controls,stage:['index'],...['pages/plugins','pages/agent-definitions'].includes(name)&&{'plugin-pages':['index']}}})),
   {path:web+'host/plugin-pages',imports:{...product,...controls,stage:['index']}},
   {path:'distribution',name:'distribution',imports:{},testImports:{tests:['fixtures/browser','fixtures/model-credentials','fixtures/plugins/index']}},
   {path:'packages/sr-sdk/src',name:'sdk',imports:{contracts:['type:world','type:frame','type:stage','type:session','type:agent-ui','plugin','session-events','type:stream','type:media','type:assets']}},

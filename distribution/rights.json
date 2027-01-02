@@ -1,7 +1,7 @@
 {
   "preinstall/worlds/driving": {
-    "status": "pending",
-    "evidence": "驾驶世界 1.2.5 的当前摘要待确认。上版记录为「项目维护者确认《教妹妹开车》由 SR 官方制作，world.json 署名 SR 世界创作组。保留 assets 中 THREE 与 CANNON 的许可及其他第三方声明。维护者确认随 SR 社区版发行。」",
+    "status": "cleared",
+    "evidence": "项目维护者确认《教妹妹开车》1.2.5 由 SR 世界创作组制作，保留 assets 中 THREE、CANNON 的许可及第三方声明。项目维护者已确认此摘要对应的内容可随 SR 社区版公开分发。",
     "sha256": "fdefea7715fb276cdffe07dc6557173f82a86c3d092da5bb78b0d9268c8d9624"
   },
   "builtin/themes/neutral-gray": {
@@ -20,23 +20,18 @@
     "sha256": "55d6362bdc6521880a7c5089c5b09f2817e4c3824803c7891144e14bbb896fc9"
   },
   "builtin/templates/narrative-template.json": {
-    "status": "pending",
-    "evidence": "标准叙事模板 1.2.0 的当前摘要待确认。上版记录为「项目维护者确认 narrative 是 SR 默认标准叙事预设，见 builtin/templates/narrative-template.json。维护者确认随 SR 社区版发行。」",
-    "sha256": "2382077864603d5d446abbf5284fc9a150cc5be778392734898d9bf6b608fd88"
+    "status": "cleared",
+    "evidence": "项目维护者确认标准叙事模板 1.3.0 由 SR 制作，默认关联状态与记忆。项目维护者已确认此摘要对应的内容可随 SR 社区版公开分发。",
+    "sha256": "b0997100d6f90528c586446c57ffe77cfa740d0a81fee3588ae605e9f6813dba"
   },
   "preinstall/plugins/sillyrealms--action-suggestions.zip": {
-    "status": "pending",
-    "evidence": "SillyRealms/action-suggestions 0.0.10，提交 0be401fe6fe712236dd9ef3f8215479167533be2。已核对正式 Release 归档内的 Apache-2.0 LICENSE、编辑器和图标许可。社区版随包再发行审核待确认。",
+    "status": "cleared",
+    "evidence": "SillyRealms/action-suggestions 0.0.10，提交 0be401fe6fe712236dd9ef3f8215479167533be2。提交快照与正式 Release 附件的 20 个文件内容一致，保留 Apache-2.0 LICENSE 和编辑器、图标许可。项目维护者已确认此摘要对应的内容可随 SR 社区版公开分发。",
     "sha256": "a852131184cf2a6068ab5aa5917a0d4978c36492a17eb5aa20b2216c9f078971"
   },
   "preinstall/plugins/sillyrealms--state-memory.zip": {
-    "status": "pending",
-    "evidence": "SillyRealms/state-memory 0.0.3，提交 fd28fff2e212bd5a67afea1fa1cc9a63c2a352c3。已逐文件核对正式 Release 附件与标签源码。归档保留插件的 Apache-2.0 LICENSE。社区版随包再发行审核待确认。",
+    "status": "cleared",
+    "evidence": "SillyRealms/state-memory 0.0.3，提交 fd28fff2e212bd5a67afea1fa1cc9a63c2a352c3。正式 Release 附件与发行清单摘要一致，保留 Apache-2.0 LICENSE。项目维护者已确认此摘要对应的内容可随 SR 社区版公开分发。",
     "sha256": "7903dfff8dc3f3e5792321cff9c846c55c9cabf1b03612918e1358684e1dd52c"
-  },
-  "preinstall/plugins/sillyrealms--story-illustrations.zip": {
-    "status": "pending",
-    "evidence": "SillyRealms/story-illustrations 0.0.4，提交 510352bfc0b86a19391d160a0cfaa49ece4cb379。已逐文件核对正式 Release 附件与标签源码。该版本未声明许可。社区版随包再发行审核待确认。",
-    "sha256": "84b71439a2d77f6a421f8726895eb13ee2dff42ae92685c71ea0b4cdaec2f896"
   }
 }

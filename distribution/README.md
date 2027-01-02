@@ -7,9 +7,9 @@
 | `builtin/themes/` | 中性灰、暖白、奶油。主题可带阅读样式 | 每次启动补缺、修复和整包同步，保留用户选择 |
 | `builtin/templates/` | 只读的 `narrative-template.json` | 供新建、补齐系统预设和主动恢复使用。已有预设保留修改 |
 | `preinstall/worlds/driving/` | 《教妹妹开车》1.2.5 及素材许可 | 新工作区安装一次，之后由用户管理 |
-| `preinstall/plugins/` | [插件来源](#插件来源)中锁定的三份 GitHub ZIP | 新工作区离线安装，均默认关闭。玩家可分别启用、停用、卸载或手动更新 |
+| `preinstall/plugins/` | [插件来源](#插件来源)中锁定的 GitHub ZIP | 新工作区离线安装，均默认启用。玩家可分别启用、停用、卸载或手动更新 |
 
-资源使用 `version` 表示版本。世界卡使用 `specVersion: "1.0"`，Agent Definition 使用 `specVersion: "1.1"`，插件使用 `specVersion: "0.4"`。标准叙事模板版本为 `1.2.0`，默认 `useWorld: true`、`plugins: []`。世界卡版本取自作品的 `publication.release.version`。打包去除代码文件的 `.txt` 后缀。只处理清单选中的原件。小饭馆仅用于外部专项验收，详见[测试样本](../tests/scenarios.md)。
+资源使用 `version` 表示版本。世界卡使用 `specVersion: "1.0"`，Agent Definition 使用 `specVersion: "1.1"`，插件使用 `specVersion: "0.4"`。标准叙事模板版本为 `1.3.0`，默认 `useWorld: true`、`plugins: ["sillyrealms/state-memory"]`。初始化及主动恢复标准叙事采用该列表，新建自定义预设的插件列表为空。世界卡版本取自作品的 `publication.release.version`。打包去除代码文件的 `.txt` 后缀。只处理清单选中的原件。小饭馆仅用于外部专项验收，详见[测试样本](../tests/scenarios.md)。
 
 ## 插件来源
 
@@ -21,9 +21,8 @@ World 由平台直接提供。构建后的 bootstrap 索引使用 `schemaVersion
 | --- | --- | --- |
 | [行动建议](https://github.com/SillyRealms/action-suggestions) | [0.0.10](https://github.com/SillyRealms/action-suggestions/releases/tag/v0.0.10) | 保留原有提交快照，以 `commit` 标识 |
 | [状态与记忆](https://github.com/SillyRealms/state-memory) | [0.0.3](https://github.com/SillyRealms/state-memory/releases/tag/v0.0.3) | 正式 Release 附件，以 `releaseId` 和 `assetId` 标识 |
-| [剧情插画](https://github.com/SillyRealms/story-illustrations) | [0.0.4](https://github.com/SillyRealms/story-illustrations/releases/tag/v0.0.4) | 正式 Release 附件，以 `releaseId` 和 `assetId` 标识 |
 
-三项的安装来源均为 GitHub。预装不改变标准叙事模板的插件列表。平台升级不会向已有工作区追加新插件、覆盖已有安装或恢复已卸载插件。已有工作区可按[插件管理说明](../docs/product.md#管理插件)手动安装或更新。
+预装插件的安装来源均为 GitHub。插件安装和卸载都保留已有预设的插件列表。平台升级不会向已有工作区追加新插件、覆盖已有安装或恢复已卸载插件。移出预装清单的插件也会保留已有安装。已有工作区可按[插件管理说明](../docs/product.md#管理插件)手动安装或更新。
 
 ### 维护快照
 
@@ -34,7 +33,6 @@ pnpm install --frozen-lockfile
 pnpm --filter '@sillyrealms/server...' build
 node tools/release/prepare-preinstalled.mjs SillyRealms/action-suggestions
 node tools/release/prepare-preinstalled.mjs SillyRealms/state-memory
-node tools/release/prepare-preinstalled.mjs SillyRealms/story-illustrations
 ```
 
 只有维护命令需要联网。命令从最新正式 Release 选取[标准 ZIP 附件](../docs/runtime/plugins.md#公开仓库与版本)，检查仓库 ID、版本、附件大小与 SHA256 并保留原始字节。维护者复核清单、SDK 和授权后再提交发行输入。禁止手改 ZIP、从相邻仓库复制开发包或跳过检查。普通构建只校验已锁定的本地文件。更新后从独立检出运行 `pnpm build`、`pnpm test:stage` 和 `pnpm test:release`。

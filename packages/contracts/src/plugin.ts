@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {Json} from './stage.js';
+import type {Json,JsonObject} from './stage.js';
 export {hookNames,executionHookNames,type HookName} from './hooks.js';
 export const pluginSpec='0.4';
 export type PluginPage=keyof import('./plugin-manifest.js').PluginPages;
@@ -15,8 +15,19 @@ export const providerRef=z.strictObject({
 }).refine(v=>v.providerType==='world'||pluginIdPattern.test(v.providerId));
 export type ProviderType='world'|'plugin';
 export type ProviderRef=Readonly<{providerType:ProviderType;providerId:string}>;
-export type Reference=ProviderRef & {refId:string};
 export type UsedTool=(ProviderRef & {name:string})|{builtin:true;name:string};
+export type ToolProvider=(ProviderRef | {providerType:'builtin';providerId:null}) & {
+  toolName:string;
+  data:JsonObject|null;
+};
+export function toolProvider(ref:UsedTool,data:ToolProvider['data']=null):ToolProvider{
+  const source='builtin' in ref?{providerType:'builtin' as const,providerId:null}:
+    {providerType:ref.providerType,providerId:ref.providerId};
+  return {...source,toolName:ref.name,data};
+}
+
+export const toolSelector=z.strictObject({providerType:providerRef.shape.providerType,toolName:z.string().min(1).refine(v=>v.trim()===v)});
+export type ToolSelector=z.infer<typeof toolSelector>;
 function identifier(v:unknown):v is string {
   return typeof v==='string'&&v.length>0&&v.trim()===v;
 }
@@ -29,9 +40,6 @@ function providerFields(v:Record<string,unknown>){
 }
 export function isProviderRef(v:unknown):v is ProviderRef{
   return record(v)&&Object.keys(v).length===2&&providerFields(v);
-}
-export function isReference(v:unknown):v is Reference{
-  return record(v)&&Object.keys(v).length===3&&Object.hasOwn(v,'refId')&&identifier(v.refId)&&providerFields(v);
 }
 export function isUsedTool(v:unknown):v is UsedTool{
   if(!record(v)||!Object.hasOwn(v,'name')||!identifier(v.name))return false;
@@ -48,6 +56,7 @@ export type PluginRow=Address & Match & {value:Json;sort:number;createdAt:number
 export interface PluginDataAPI {
   get(k:Address):Promise<PluginRow|null>;
   list(q:Group & {limit?:number;cursor?:string}):Promise<{items:readonly PluginRow[];nextCursor:string|null}>;
+  /** Creates a new row, or updates the exact row and version specified by ifMatch. Rejects on conflict. */
   set(v:Address & {value:Json;sort?:number;ifMatch?:Match}):Promise<PluginRow>;
   delete(k:Address & {ifMatch?:Match}):Promise<void>;
 }

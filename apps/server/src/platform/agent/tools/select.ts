@@ -26,10 +26,11 @@ export async function select<S extends ToolScope>({byId,invoke,diagnostics}:Boun
             if(p.current?.()===false)throw Error('SOURCE_REVOKED');
             return item.execute(...args);
           },
+          ...(item.recentResults && {recentResults:item.recentResults}),
           ...(item.compact&&{compact:item.compact.bind(item)}),
           ...(item.beforeCommit&&{beforeCommit:item.beforeCommit.bind(item)}),
           ...(item.validateResult && {validateResult:item.validateResult.bind(item)}),
-          ...(item.display && {display:item.display.bind(item)})}));
+          ...(item.title && {title:item.title})}));
       }
       return candidates;
     });

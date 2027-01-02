@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
 import {pluginSpec} from '@sillyrealms/contracts/plugin';
 
-it.each([true,false])('rejects a legacy package without replacing the files, opt-in (%s) or private data',async enabled=>{
+it.each([true,false])('rejects a legacy package without replacing the files, enabled flag (%s) or private data',async enabled=>{
   const dir=await createScratch(),db=openDatabase(dir);
   db.exec(schema);
   const id='test/legacy',version='1.0.0',file=join(dir.root,'plugins',id,version,'manifest.json');
@@ -155,7 +155,32 @@ it('isolates mismatched legacy GitHub metadata without executing, migrating or l
   expect(app.list()).toEqual([]);
 });
 
-it('requires a local or GitHub installation with an explicit opt-in',async()=>{
+it('stores unique positive pin positions on installations and clears them on uninstall',async()=>{
+  const dir=await createScratch(),db=openDatabase(dir);
+  onTestFinished(async()=>{db.close();await dir.dispose();});
+  db.exec(schema);
+  const records=installed(db),a='demo/a',b='demo/b';
+  for(const id of [a,b])records.put(id,'1.0.0','local',false);
+  const position=(id:string)=>db.prepare('SELECT pin_position FROM plugins WHERE id=?').get(id)?.pin_position;
+  expect([position(a),position(b)]).toEqual([null,null]);
+  records.pin(b,true);
+  const update=db.prepare('UPDATE plugins SET pin_position=? WHERE id=?');
+  for(const invalid of [0,-1,1.5,'invalid'])expect(()=>update.run(invalid,a)).toThrow(/CHECK/);
+  expect(()=>update.run(1,a)).toThrow(/UNIQUE/);
+  records.pin(a,true);
+  records.pin(b,true);
+  expect([position(b),position(a)]).toEqual([1,2]);
+  records.pin(b,false);
+  expect(position(b)).toBeNull();
+  records.pin(b,true);
+  expect(position(b)).toBe(3);
+  records.remove(b);
+  expect(position(b)).toBeNull();
+  records.put(b,'1.0.0','local',false);
+  expect(records.pins()).toEqual([a]);
+});
+
+it('restricts sources to local or GitHub and keeps raw rows without an enabled flag inactive',async()=>{
   const dir=await createScratch(),db=openDatabase(dir);
   onTestFinished(async()=>{db.close();await dir.dispose();});
   db.exec(schema);

@@ -61,7 +61,8 @@ export function runs(sql:SQL,t:ThreadRef) {
   // The reader pairs results by the recorded assistant and call order. Never
   // materialize result bodies or transfer tool arguments into a history page.
   const messages=(ids:string[])=>ids.length?sql.all<ReadingRow>(
-    `SELECT id,type,run_id,seq,role,status,timestamp,ext_data,
+    `SELECT id,type,run_id,seq,role,status,timestamp,
+       CASE WHEN role='toolResult' THEN json_remove(ext_data,'$.provider.data') ELSE ext_data END AS ext_data,
        CASE WHEN role='toolResult' THEN NULL
          WHEN role='assistant' AND (status!='complete' OR json_array_length(ext_data,'$.calls')>0)
            THEN (SELECT json_object('message',json_object('content',

@@ -8,8 +8,9 @@ import type {AppLocale} from '../../../ui/locale.js';
 import {ErrorNotice,Loading} from '../../../ui/app/ui.js';
 import {DEFAULT_MOSAIC_DENSITY,MIN_MOSAIC_DENSITY,MAX_MOSAIC_DENSITY} from './cover-mosaic.js';
 
-export {PluginCapabilityBadges} from './PluginCapabilityBadges.js';
+export {PluginCapabilityBadges,hasPresetCapabilities} from './PluginCapabilityBadges.js';
 export {PluginSourceBadge} from './PluginSourceBadge.js';
+export {PluginStatusBadge} from './PluginStatusBadge.js';
 export type AppSettings=import('../../client/index.js').Prefs;
 function useData(){
   const updates=useAppUpdate();

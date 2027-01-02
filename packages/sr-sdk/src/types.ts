@@ -1,14 +1,13 @@
 import type {ProviderRef} from '@sillyrealms/contracts/plugin';
 import type {Asset,AssetSources,AssetPage} from '@sillyrealms/contracts/assets';
 import type {Json} from '@sillyrealms/contracts/stage';
-import type {ComponentConfig} from '@sillyrealms/contracts/session';
+import type {ComponentConfig,ThinkingLevel} from '@sillyrealms/contracts/session';
 import type {RunRequest,TemporaryRequest,DirectRequest} from '@sillyrealms/contracts/agent-ui';
 import type {ThreadTarget,ThreadRef,PageQuery,RunPage,RunView,RunDeleted,RunDataKey,RunDataRow,RunDataPage,SessionEventData,SessionEvent,
   PlatformEvent,ProviderEvent,ThreadUsage} from '@sillyrealms/contracts/session-events';
 import type {AgentProgress,CompleteProgress,TextResult,RunResult} from '@sillyrealms/contracts/stream';
 import type {ImageInput,ImageResult,TtsInput,TtsResult,TtsDescription} from '@sillyrealms/contracts/media';
 import type {Locale} from '@sillyrealms/contracts/frame';
-
 export type RequestOptions={signal?:AbortSignal}
 export type ImageControls=RequestOptions & {timeoutMs?:number}
 export type TtsControls=RequestOptions & {timeoutMs?:number}
@@ -119,6 +118,7 @@ export interface StateAPI extends StateAccess {
 }
 export type ModelConnection = {
   id: string, name: string, providerId: string, modelId: string, taskTags: readonly string[]
+  readonly thinkingLevels: readonly ThinkingLevel[]
 }
 export interface ModelConfigAPI {
   list(q?: PageQuery & RequestOptions): Promise<{

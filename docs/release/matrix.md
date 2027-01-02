@@ -2,17 +2,17 @@
 
 本页保留各阶段的验收证据和复验入口。发布新版本时按[发布规范](README.md)核对本次提交、目标平台和实际验收范围。不要把历史结果填作本版结论。
 
-## V11 复验入口
+## V12 复验入口
 
 使用独立临时目录，从[发行清单](../../distribution/manifest.json)完整构建。下表给出本版应核对的行为，历史结果按原版本保留。完整场景和命令见[产品行为对照](../../tests/scenarios.md)。
 
 | 范围 | 本版验证内容 | 入口 |
 | --- | --- | --- |
-| 数据库与重开 | 空根直建 V11，备份并升级 V10，拒绝更早旧库、未来版本和同版结构漂移，单独遗留初始化记录时保留原件 | `tests/database-migrations.test.ts`、`tests/initialization.test.ts` |
+| 数据库与重开 | 空根直建 V12，备份并升级 V10 和 V11，核对插件固定顺序及失败回滚，拒绝更早旧库、未来版本和同版结构漂移，单独遗留初始化记录时保留原件 | `tests/database-migrations.test.ts`、`tests/initialization.test.ts` |
 | 世界与存档 | 建档与正式叙事不自动写入世界轮次状态，读取目标 Thread 最近一次实际保存值，关闭 World 推理时仍可加载组件 | `tests/world-opening-state.test.ts`、`tests/stage/world.spec.ts` |
 | 推理与资料 | 显式 Agent ID、手动插件依赖、关键词提前去重、角色和世界书原文工具、技能按需读取 | `tests/session-runtime.test.ts`、`tests/world-capabilities.test.ts`、`tests/release/world-capabilities.test.ts`、`tests/skills.test.ts` |
 | 插件页面 | 四种组合、独立页面依赖、绑定、Pin 顺序、错误恢复、跨窗口变化与未保存输入保护 | `tests/plugin-pages.test.ts`、`tests/product/plugin-pages.spec.ts` |
-| 预装与插件 | 按[插件来源](../../distribution/README.md#插件来源)核对提交快照和正式 Release 附件。离线首次安装三项，均默认关闭。分别启用，卸载一项后重启，确认其余项保留且不恢复已卸载项。已有工作区升级不补装新插件。区分包内定义和用户副本 | `tools/release/build-resources.test.mjs`、`tests/initialization.test.ts`、`tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
+| 预装与插件 | 按[插件来源](../../distribution/README.md#插件来源)核对提交快照和正式 Release 附件。离线首次启动仅安装行动建议、状态与记忆，均默认启用。检查标准叙事已关联状态与记忆。分别停用，卸载一项后重启，确认另一项保留停用状态且不恢复已卸载项。已有工作区升级不补装新插件，保留曾经预装的插件及其启停状态。区分包内定义和用户副本 | `tools/release/build-resources.test.mjs`、`tests/initialization.test.ts`、`tests/distribution.test.ts`、`tests/preinstall.test.ts`、`tests/plugin-agents.test.ts` |
 | 会话与舞台 | 订阅先于三个独立查询，GET 零写入，用户偏好稀疏存储，变更后局部刷新，按来源和 Thread 隔离 | `tests/session-ui.test.ts`、`tests/stage/session-opening.spec.ts`、`tests/stage/thread-context.spec.ts` |
 
 <a id="v9-checks"></a>

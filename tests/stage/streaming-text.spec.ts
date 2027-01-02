@@ -1,6 +1,6 @@
 import {resolve} from 'node:path';
 import {expect,it,onTestFinished} from 'vitest';
-import {browser} from '../fixtures/browser.js';
+import {browser,disablePreinstalled} from '../fixtures/browser.js';
 import {installZip,manifest,pack,noHooks} from '../fixtures/plugins/index.js';
 import {author} from '../fixtures/extensions/index.js';
 
@@ -33,6 +33,7 @@ type RecordEntry={text:string;duration:number;delay:number};
 async function reader({theme='neutral-gray',width=1200,withTool=false,style=''}={}){
   const reply=stream();
   const env=await browser(withTool?['note',reply.answer]:[reply.answer],resolve('apps/server/dist/bootstrap'));
+  await disablePreinstalled(env.call);
   onTestFinished(reply.finish);
   const {sessionId,runs}=await env.setup();
   const {frame,page}=env;

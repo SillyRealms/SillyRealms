@@ -17,7 +17,7 @@ async function start(page:Page,name?:string){
 }
 import {it,expect} from 'vitest';
 import {resolve} from 'node:path';
-import {browser,bundle,shippedGithub} from '../fixtures/browser.js';
+import {browser,bundle,disablePreinstalled,shippedCommandCount,shippedGithub} from '../fixtures/browser.js';
 import {card,choice} from '../fixtures/world.js';
 import {textConfig} from '../fixtures/model-credentials.js';
 import {installZip,manifest,pack} from '../fixtures/plugins/index.js';
@@ -179,6 +179,7 @@ it('enters the imported and built-in worlds, edits settings without a session an
   }
   await start(page,'开张');
   const input=frame.getByLabel('输入消息');
+  await expect.poll(()=>frame.getByLabel('命令',{exact:true}).getAttribute('data-command-count')).toBe(String(shippedCommandCount));
   await input.fill('开门');await input.press('Control+Enter');
   await frame.getByRole('alert').waitFor();
   expect(await input.textContent()).toBe('开门');
@@ -216,7 +217,6 @@ it('updates preset dependencies from a five-tool catalog and resets a renamed st
   }
   await page.goto(webOrigin+'/?page=agent-definitions&id=narrative');
   await page.locator('input[data-definition]').fill('故事');
-  await page.getByRole('button',{name:'更多配置'}).click();
   expect(await page.getByRole('switch',{name:'世界资料'}).isChecked()).toBe(true);
   await page.getByRole('button',{name:'添加插件'}).click();
   for(const id of ['demo/p1','demo/p3'])await page.locator('[data-plugin="'+id+'"]').getByRole('checkbox').check();
@@ -237,17 +237,17 @@ it('updates preset dependencies from a five-tool catalog and resets a renamed st
   await expect.poll(async()=>(await call('/agent-definitions/items/narrative')).definition.name).toBe('故事');
   const path='/agent-definitions/items/narrative';
   const saved=await call(path);
-  expect(saved.definition.plugins).toEqual(['demo/p1','demo/p3']);
+  expect(saved.definition.plugins).toEqual(['sillyrealms/state-memory','demo/p1','demo/p3']);
   expect(saved).not.toHaveProperty('requiredProviders');
   expect(saved.definition.instructions[2].name).toBe('片段');
   expect(saved.definition.instructions[0].enabled).toBe(false);
   await call('/plugins/demo/p3/enabled','PATCH',{enabled:false});
   await page.reload();
-  await page.getByRole('button',{name:'更多配置'}).click();
-  await page.locator('[data-plugin="demo/p3"]').getByText('已全局停用').waitFor();
+  await page.locator('[data-plugin="demo/p3"]').getByText('已停用',{exact:true}).waitFor();
   await page.getByLabel('更多操作',{exact:true}).click();
   await page.getByRole('menuitem',{name:'恢复默认',exact:true}).click();await page.getByText('确认恢复').click();
   await expect.poll(async()=>(await call(path)).definition.instructions.length).toBe(3);
+  expect((await call(path)).definition.plugins).toEqual(['sillyrealms/state-memory']);
   expect((await call(path)).definition.instructions.map((n:{id:string})=>n.id)).toEqual(['main','characterInfo','worldInfo']);
   expect(errors).toEqual([]);
 },45000);
@@ -318,6 +318,7 @@ it.each([
 
 it('preserves a stale editor and applies the selected tools only to the intended session',async()=>{
   const {page,frame,webOrigin,call,model,errors}=await browser(['ok','unicode'],dist);
+  await disablePreinstalled(call);
   await call('/worlds/import','POST',await bundle('inn'));
   await call('/api-model-configs','POST',textConfig);
   const template=await call('/agent-definitions/items/narrative');
@@ -331,7 +332,6 @@ it('preserves a stale editor and applies the selected tools only to the intended
   await page.getByText('保存',{exact:true}).click();
   await page.getByText('放弃修改并重新加载').waitFor();
   expect(await title.inputValue()).toBe('我的草稿');
-  await page.getByRole('button',{name:'更多配置'}).click();
   await page.getByRole('switch',{name:'世界资料'}).click();
   await page.getByLabel('更多操作',{exact:true}).click();
   await page.getByRole('menuitem',{name:'另存为',exact:true}).click();
@@ -370,6 +370,7 @@ it('preserves a stale editor and applies the selected tools only to the intended
 
 it('reopens the original save after installing a model and handles a disabled tool without prompting',async()=>{
   const {page,call,frame,webOrigin,model,errors}=await browser(['ok'],dist);
+  await disablePreinstalled(call);
   await call('/worlds/import','POST',await bundle('inn'));
   const {sessionId}=await call('/world-sessions','POST',{expectedRevision:1,worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper'});
   const path='/sessions/'+sessionId;
@@ -377,7 +378,7 @@ it('reopens the original save after installing a model and handles a disabled to
   const {id}=await call('/api-model-configs','POST',textConfig);
   await installZip(call,await pack());
   const old=await call('/agent-definitions/items/narrative');
-  const definition={...old.definition,useWorld:false,instructions:[{id:'main',content:'Describe.'}],plugins:[]};
+  const definition={...old.definition,useWorld:false,instructions:[{id:'main',content:'Describe.'}],plugins:[manifest.id]};
   const copy=await call('/agent-definitions/items/narrative/copy','POST',{definition});
   const preset='/agent-definitions/items/'+copy.definition.id;
   await call(path,'PATCH',{agentId:copy.definition.id,expectedAgentId:'narrative'});
